@@ -29,19 +29,21 @@ struct RootView: View {
 
 /// Owns the `Library` for one signed-in stretch. It is dropped whenever the state leaves `.signedIn`
 /// (sign-out, re-sign-in), so no bookmarks outlive their account.
-private struct SignedInLibrary: View {
-    let client: (any KarakeepAPI)?
+struct SignedInLibrary: View {
     @State private var library: Library?
 
+    init(client: (any KarakeepAPI)?) {
+        _library = State(initialValue: client.map { Library(client: $0) })
+    }
+
     var body: some View {
-        Group {
-            if let library {
-                LibraryView(library: library)
-                    .task { await library.load() }
-            }
-        }
-        .onAppear {
-            if library == nil, let client { library = Library(client: client) }
+        if let library {
+            LibraryView(library: library)
+                .task { await library.load() }
+        } else {
+            Text("Not signed in.")
+                .font(.kk.body)
+                .foregroundStyle(Color.kk.inkMuted)
         }
     }
 }

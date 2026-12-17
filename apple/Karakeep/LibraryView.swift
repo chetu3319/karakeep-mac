@@ -8,7 +8,7 @@ struct LibraryView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(library: library)
-                .navigationSplitViewColumnWidth(220)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
         } content: {
             BookmarkListView(library: library)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)

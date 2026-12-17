@@ -93,7 +93,7 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         await library.load()
         #expect(library.phase == .loaded)
         #expect(library.bookmarks.count == 3)
-        #expect(library.total == 120)
+        #expect(library.total == 105)
         #expect(library.nextCursor == "c")
         #expect(library.hasMore)
         library.selectedBookmarkID = "b"
@@ -128,7 +128,7 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         stub.setPage(.success(threePage))
         await library.load()
         #expect(library.phase == .loaded)
-        #expect(library.total == 120)
+        #expect(library.total == 105)
     }
 
     @Test func failureKeepsPreviousData() async {
@@ -139,7 +139,7 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         await library.load()
         #expect(library.phase == .failed(.unreachable))
         #expect(library.bookmarks.count == 3)
-        #expect(library.total == 120)
+        #expect(library.total == 105)
     }
 
     @Test func cancelledLoadChangesNothing() async {
@@ -168,7 +168,7 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         await task.value
         #expect(library.phase == .loaded)
         #expect(library.bookmarks.count == 3)
-        #expect(library.total == 120)
+        #expect(library.total == 105)
     }
 }
 

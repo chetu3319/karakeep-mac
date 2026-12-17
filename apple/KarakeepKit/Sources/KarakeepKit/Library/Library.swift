@@ -43,7 +43,7 @@ public final class Library {
         switch (statsResult, pageResult) {
         case (.success(let stats), .success(let page)):
             bookmarks = page.items
-            total = stats.numBookmarks
+            total = max(0, stats.numBookmarks - stats.numArchived)
             nextCursor = page.nextCursor
             phase = .loaded
         case (.failure(let error), _), (_, .failure(let error)):
