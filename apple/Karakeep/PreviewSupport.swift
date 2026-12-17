@@ -4,12 +4,40 @@ import SwiftUI
 /// Network-free sessions for previews.
 struct PreviewAPI: KarakeepAPI {
     var result: Result<User, KarakeepError>
+    var bookmarks: [Bookmark] = PreviewBookmarks.all
+    var libraryError: KarakeepError?
+
     func me() async throws(KarakeepError) -> User {
         switch result {
         case .success(let user): return user
         case .failure(let error): throw error
         }
     }
+
+    func stats() async throws(KarakeepError) -> UserStats {
+        if let libraryError { throw libraryError }
+        return UserStats(numBookmarks: bookmarks.count, numFavorites: 0, numArchived: 0,
+                         numTags: 0, numLists: 0, numHighlights: 0)
+    }
+
+    func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
+        if let libraryError { throw libraryError }
+        return Page(items: bookmarks, nextCursor: nil)
+    }
+}
+
+/// Invented bookmarks: a link, a text note and a PDF.
+enum PreviewBookmarks {
+    static let link = Bookmark(
+        id: "b1", createdAt: .now, title: "Notes on a quieter interface",
+        content: .link(LinkContent(url: URL(string: "https://www.example.com/essays/quiet?ref=1")!)))
+    static let note = Bookmark(
+        id: "b2", createdAt: .now,
+        content: .text(TextContent(text: "Ask about the reading list export\nand the shelf order")))
+    static let pdf = Bookmark(
+        id: "b3", createdAt: .now,
+        content: .asset(AssetContent(assetType: "pdf", assetId: "a1", fileName: "field-guide-to-paper.pdf")))
+    static let all = [link, note, pdf]
 }
 
 @MainActor
@@ -27,5 +55,27 @@ enum PreviewSession {
             defaults.set(parsed.string, forKey: "serverAddress")
         }
         return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result) })
+    }
+}
+
+extension PreviewSession {
+    /// A signed-in session whose library calls fail with `error`, or succeed with the invented bookmarks.
+    static func makeLibrary(error: KarakeepError? = nil) -> Library {
+        Library(client: PreviewAPI(result: .success(user), libraryError: error))
+    }
+}
+
+/// Builds a preview library and loads it from the stub.
+struct Loaded<Content: View>: View {
+    @State private var library: Library
+    private let content: (Library) -> Content
+
+    init(error: KarakeepError? = nil, @ViewBuilder content: @escaping (Library) -> Content) {
+        _library = State(initialValue: PreviewSession.makeLibrary(error: error))
+        self.content = content
+    }
+
+    var body: some View {
+        content(library).task { await library.load() }
     }
 }

@@ -12,5 +12,10 @@ struct KarakeepApp: App {
                 .task { await session.restore() }
         }
         .defaultSize(width: 960, height: 660)
+
+        Settings {
+            SettingsView()
+                .environment(session)
+        }
     }
 }
