@@ -32,6 +32,14 @@ private final class StubAPI: KarakeepAPI, @unchecked Sendable {
 
     func release() { lock.withLock { gate.take() }?.resume() }
 
+    func stats() async throws(KarakeepError) -> UserStats {
+        UserStats(numBookmarks: 0, numFavorites: 0, numArchived: 0, numTags: 0, numLists: 0, numHighlights: 0)
+    }
+
+    func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
+        Page(items: [], nextCursor: nil)
+    }
+
     func me() async throws(KarakeepError) -> User {
         if lock.withLock({ gated }) {
             await withCheckedContinuation { c in
@@ -161,6 +169,27 @@ private func seeded(api: StubAPI, store: InMemoryCredentialStore = InMemoryCrede
         #expect(session.savedAddress == host)
         #expect(session.hasSavedKey == false)
         #expect(try store.key(for: ServerAddress.parse(host)) == nil)
+    }
+
+    @Test func signInSetsClient() async {
+        let session = makeSession()
+        #expect(session.client == nil)
+        await session.signIn(address: host, apiKey: secret)
+        #expect(session.client != nil)
+    }
+
+    @Test func failedSignInLeavesNoClient() async {
+        let session = makeSession(api: StubAPI(.failure(.unauthorized)))
+        await session.signIn(address: host, apiKey: secret)
+        #expect(session.client == nil)
+    }
+
+    @Test func restoreSetsClientAndSignOutClearsIt() async throws {
+        let (session, _, _) = try seeded(api: StubAPI(.success(alice)))
+        await session.restore()
+        #expect(session.client != nil)
+        session.signOut()
+        #expect(session.client == nil)
     }
 
     @Test func addressNeverHoldsKey() async throws {

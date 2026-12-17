@@ -2,6 +2,8 @@ import Foundation
 
 public protocol KarakeepAPI: Sendable {
     func me() async throws(KarakeepError) -> User
+    func stats() async throws(KarakeepError) -> UserStats
+    func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark>
 }
 
 /// Read-only Karakeep client. Has no way to send anything but GET.
@@ -22,6 +24,10 @@ public struct KarakeepClient: KarakeepAPI {
 
     public func me() async throws(KarakeepError) -> User {
         try await fetch(User.self, path: "/api/v1/users/me", isProbe: true)
+    }
+
+    public func stats() async throws(KarakeepError) -> UserStats {
+        try await fetch(UserStats.self, path: "/api/v1/users/me/stats")
     }
 
     public func bookmarks(cursor: String? = nil, limit: Int = 50, archived: Bool? = nil,

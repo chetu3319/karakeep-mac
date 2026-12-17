@@ -10,6 +10,8 @@ public final class Session {
 
     public private(set) var state: State
     public private(set) var savedAddress: String?
+    /// The authorised client while signed in; nil otherwise.
+    public private(set) var client: (any KarakeepAPI)?
 
     /// Whether the store holds a key for the saved address.
     public var hasSavedKey: Bool {
@@ -43,6 +45,7 @@ public final class Session {
 
     public func restore() async {
         guard let savedAddress, let address = try? ServerAddress.parse(savedAddress) else {
+            client = nil
             state = .signedOut
             return
         }
@@ -50,23 +53,27 @@ public final class Session {
         do {
             key = try store.key(for: address)
         } catch {
+            client = nil
             state = .failed(.storage)
             return
         }
         guard let key else {
+            client = nil
             state = .signedOut
             return
         }
         let previous = state
         state = .signingIn
-        let client = makeClient(address, key)
+        let newClient = makeClient(address, key)
         do {
-            let user = try await client.me()
+            let user = try await newClient.me()
             // A cancelled call surfaces as .unreachable; don't let that change state or touch the key.
             if Task.isCancelled { state = previous; return }
+            client = newClient
             state = .signedIn(user)
         } catch {
             if Task.isCancelled { state = previous; return }
+            client = nil
             if error == .unauthorized { try? store.deleteKey(for: address) }
             state = .failed(error)
         }
@@ -77,18 +84,20 @@ public final class Session {
         do {
             address = try ServerAddress.parse(input)
         } catch {
+            client = nil
             state = .failed(error)
             return
         }
         let previous = state
         state = .signingIn
-        let client = makeClient(address, apiKey)
+        let newClient = makeClient(address, apiKey)
         do {
-            let user = try await client.me()
+            let user = try await newClient.me()
             if Task.isCancelled { state = previous; return }
             do {
                 try store.save(key: apiKey, for: address)
             } catch {
+                client = nil
                 state = .failed(.storage)
                 return
             }
@@ -97,9 +106,11 @@ public final class Session {
             }
             defaults.set(address.string, forKey: Self.addressDefaultsKey)
             savedAddress = address.string
+            client = newClient
             state = .signedIn(user)
         } catch {
             if Task.isCancelled { state = previous; return }
+            client = nil
             state = .failed(error)
         }
     }
@@ -112,6 +123,7 @@ public final class Session {
         if let savedAddress, let address = try? ServerAddress.parse(savedAddress) {
             try? store.deleteKey(for: address)
         }
+        client = nil
         state = .signedOut
     }
 }
