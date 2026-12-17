@@ -19,6 +19,24 @@ public struct LinkContent: Sendable, Equatable, Decodable {
         self.author = author
         self.publisher = publisher
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case url, title, description, imageAssetId, favicon, author, publisher
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = try c.decode(URL.self, forKey: .url)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        imageAssetId = try c.decodeIfPresent(String.self, forKey: .imageAssetId)
+        // A malformed or empty favicon must not fail the whole bookmark (and page).
+        favicon = (try? c.decodeIfPresent(String.self, forKey: .favicon)).flatMap { $0 }.flatMap {
+            $0.isEmpty ? nil : URL(string: $0)
+        }
+        author = try c.decodeIfPresent(String.self, forKey: .author)
+        publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
+    }
 }
 
 public struct TextContent: Sendable, Equatable, Decodable {

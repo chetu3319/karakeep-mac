@@ -7,10 +7,6 @@ private func fixture(_ name: String) throws -> Data {
     return try Data(contentsOf: url)
 }
 
-private struct BookmarksEnvelope: Decodable { let bookmarks: [Bookmark]; let nextCursor: String? }
-private struct HighlightsEnvelope: Decodable { let highlights: [Highlight] }
-private struct TagsEnvelope: Decodable { let tags: [KarakeepKit.Tag] }
-private struct ListsEnvelope: Decodable { let lists: [BookmarkList] }
 
 @Suite struct ModelDecodingTests {
     @Test func userDecodes() throws {
@@ -78,5 +74,17 @@ private struct ListsEnvelope: Decodable { let lists: [BookmarkList] }
         let env = try JSON.decoder.decode(ListsEnvelope.self, from: fixture("lists"))
         #expect(env.lists[1].parentId == "list_1")
         #expect(env.lists[1].query == "#swift")
+    }
+
+    @Test func emptyOrMalformedFaviconDecodesAsNil() throws {
+        for favicon in ["\"\"", "\"http://exa mple\"", "null", "42"] {
+            let json = """
+            {"type":"link","url":"https://example.test/a","favicon":\(favicon)}
+            """
+            let content = try JSON.decoder.decode(BookmarkContent.self, from: Data(json.utf8))
+            guard case .link(let link) = content else { Issue.record("expected link"); return }
+            #expect(link.favicon == nil)
+            #expect(link.url.absoluteString == "https://example.test/a")
+        }
     }
 }
