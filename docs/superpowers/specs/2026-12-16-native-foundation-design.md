@@ -170,8 +170,10 @@ refuse `http://`.
 
 - The server address is stored in `UserDefaults`. The API key is stored in the Keychain as a
   generic password (service `com.chetu3319.karakeep`, account = normalised server address),
-  `kSecAttrAccessibleAfterFirstUnlock`, using the data-protection keychain
-  (`kSecUseDataProtectionKeychain`) so the item is tied to the signed app.
+  in the login keychain; the item's access list is tied to the app's code signature.
+  *Changed during build (2026-12-16):* the data-protection keychain needs a provisioning profile,
+  which Xcode could not fetch because its Apple account sign-in is rejected. Moving to it later
+  needs the Xcode account re-authenticated and a `keychain-access-groups` entitlement.
 - `KeychainStore` sits behind a small protocol so tests use an in-memory fake. One integration
   test exercises the real Keychain under a test-only service name and deletes its item afterwards.
 - `Session` is an `@Observable @MainActor` class owning state:
