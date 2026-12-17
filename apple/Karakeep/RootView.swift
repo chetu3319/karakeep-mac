@@ -12,7 +12,7 @@ struct RootView: View {
             Color.kk.paper.ignoresSafeArea()
             switch session.state {
             case .signedIn(let user):
-                AccountTicketView(user: user)
+                AccountCardView(user: user)
                     .onAppear { formWasShown = false }
             case .failed(let error) where session.hasSavedKey && error != .unauthorized && error != .storage:
                 ReconnectView(error: error)

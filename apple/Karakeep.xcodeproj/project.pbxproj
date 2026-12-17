@@ -11,27 +11,24 @@
 		A10000000000000000000021 /* KarakeepKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000022 /* KarakeepKit */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A1000000000000000000002B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000007;
+			remoteInfo = Karakeep;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		A10000000000000000000003 /* Karakeep.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Karakeep.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000023 /* KarakeepTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KarakeepTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		A10000000000000000000004 /* Exceptions for "Karakeep" folder in "Karakeep" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Karakeep.entitlements,
-			);
-			target = A10000000000000000000007 /* Karakeep */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000005 /* Karakeep */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				A10000000000000000000004 /* Exceptions for "Karakeep" folder in "Karakeep" target */,
-			);
 			path = Karakeep;
 			sourceTree = "<group>";
 		};
@@ -161,6 +158,7 @@
 			packageReferences = (
 				A1000000000000000000000F /* XCLocalSwiftPackageReference "KarakeepKit" */,
 			);
+			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000009 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -170,16 +168,6 @@
 			);
 		};
 /* End PBXProject section */
-
-/* Begin PBXContainerItemProxy section */
-		A1000000000000000000002B /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A1000000000000000000000D /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = A10000000000000000000007;
-			remoteInfo = Karakeep;
-		};
-/* End PBXContainerItemProxy section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A1000000000000000000000C /* Resources */ = {
@@ -354,20 +342,20 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A1000000000000000000000E /* Build configuration list for PBXProject "Karakeep" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				A10000000000000000000010 /* Debug */,
-				A10000000000000000000011 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		A1000000000000000000000A /* Build configuration list for PBXNativeTarget "Karakeep" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A10000000000000000000012 /* Debug */,
 				A10000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000000E /* Build configuration list for PBXProject "Karakeep" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000010 /* Debug */,
+				A10000000000000000000011 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
