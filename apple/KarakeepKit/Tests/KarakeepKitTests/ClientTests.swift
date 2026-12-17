@@ -153,3 +153,14 @@ enum ClientFailure: CaseIterable, CustomTestStringConvertible {
         #expect(KarakeepError.decoding.message == "The server replied in a way this app doesn't understand.")
     }
 }
+
+@Suite struct ClientRedactionTests {
+    @Test func descriptionsAndDumpNeverContainTheKey() throws {
+        let client = try makeClient()
+        var dumped = ""
+        dump(client, to: &dumped)
+        #expect(!String(describing: client).contains(testKey))
+        #expect(!String(reflecting: client).contains(testKey))
+        #expect(!dumped.contains(testKey))
+    }
+}

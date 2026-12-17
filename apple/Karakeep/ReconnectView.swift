@@ -3,11 +3,12 @@ import SwiftUI
 
 struct ReconnectView: View {
     @Environment(Session.self) private var session
+    let error: KarakeepError
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.space6) {
             SectionHeader(number: 1, kicker: "Offline", title: nil)
-            Text(KarakeepError.unreachable.message)
+            Text(error.message)
                 .font(.kk.callout)
                 .foregroundStyle(Color.kk.ink)
             HStack(spacing: Metrics.space3) {
@@ -25,10 +26,10 @@ struct ReconnectView: View {
 }
 
 #Preview("Reconnect, light") {
-    ReconnectView().environment(PreviewSession.make(error: .unreachable)).frame(width: 640, height: 360)
+    ReconnectView(error: .unreachable).environment(PreviewSession.make(error: .unreachable)).frame(width: 640, height: 360)
         .background(Color.kk.paper)
 }
 #Preview("Reconnect, dark") {
-    ReconnectView().environment(PreviewSession.make(error: .unreachable)).frame(width: 640, height: 360)
+    ReconnectView(error: .unreachable).environment(PreviewSession.make(error: .unreachable)).frame(width: 640, height: 360)
         .background(Color.kk.paper).preferredColorScheme(.dark)
 }

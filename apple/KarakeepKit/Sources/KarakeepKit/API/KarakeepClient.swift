@@ -16,6 +16,8 @@ public struct KarakeepClient: KarakeepAPI {
         self.session = session
     }
 
+    // MARK: Redaction (never expose the API key via print/dump/debugger)
+
     // MARK: Calls
 
     public func me() async throws(KarakeepError) -> User {
@@ -141,4 +143,12 @@ public struct KarakeepClient: KarakeepAPI {
     }
 
     private static func segment(_ id: String) -> String { encode(id) }
+}
+
+extension KarakeepClient: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "KarakeepClient(\(address.string))" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror {
+        Mirror(self, children: ["address": address.string], displayStyle: .struct)
+    }
 }

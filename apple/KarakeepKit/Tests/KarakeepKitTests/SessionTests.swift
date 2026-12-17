@@ -245,7 +245,7 @@ private struct BrokenStore: CredentialStore {
 }
 
 @MainActor
-@Suite struct SessionRound1Tests {
+@Suite struct SessionLaunchAndStorageTests {
     @Test func initWithSavedCredentialsIsSigningIn() throws {
         let (session, _, _) = try seeded(api: StubAPI(.success(alice)))
         #expect(session.state == .signingIn)
@@ -289,7 +289,7 @@ private struct BrokenStore: CredentialStore {
     }
 
     @Test func storageMessageIsExact() {
-        #expect(KarakeepError.storage.message == "Couldn't save your sign-in in the Keychain.")
+        #expect(KarakeepError.storage.message == "Couldn't use the Keychain to keep your sign-in.")
         #expect(!"\(KarakeepError.storage)".contains(secret))
     }
 

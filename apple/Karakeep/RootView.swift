@@ -14,8 +14,8 @@ struct RootView: View {
             case .signedIn(let user):
                 AccountTicketView(user: user)
                     .onAppear { formWasShown = false }
-            case .failed(.unreachable) where session.hasSavedKey:
-                ReconnectView()
+            case .failed(let error) where session.hasSavedKey && error != .unauthorized && error != .storage:
+                ReconnectView(error: error)
                     .onAppear { formWasShown = false }
             case .signingIn where !formWasShown:
                 ProgressView().controlSize(.small)

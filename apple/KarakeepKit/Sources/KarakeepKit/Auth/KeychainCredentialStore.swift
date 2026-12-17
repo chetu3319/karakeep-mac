@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Stores API keys as generic passwords in the data-protection keychain, account = server address.
+/// Stores API keys as generic passwords in the user's login keychain (the item is bound to the signing app; the data-protection keychain needs a provisioning profile), account = server address.
 public struct KeychainCredentialStore: CredentialStore {
     public struct Failure: Error, Equatable, CustomStringConvertible {
         public let status: OSStatus
@@ -19,7 +19,6 @@ public struct KeychainCredentialStore: CredentialStore {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: address.string,
-            kSecUseDataProtectionKeychain as String: true,
         ]
     }
 
@@ -52,7 +51,6 @@ public struct KeychainCredentialStore: CredentialStore {
         case errSecItemNotFound:
             var attributes = query(for: address)
             attributes[kSecValueData as String] = data
-            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
             let status = SecItemAdd(attributes as CFDictionary, nil)
             guard status == errSecSuccess else { throw Failure(status: status) }
         default:

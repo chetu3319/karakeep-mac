@@ -8,10 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* KarakeepKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* KarakeepKit */; };
+		A10000000000000000000021 /* KarakeepKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000022 /* KarakeepKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000003 /* Karakeep.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Karakeep.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000023 /* KarakeepTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KarakeepTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -33,6 +35,11 @@
 			path = Karakeep;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000024 /* KarakeepTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = KarakeepTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,6 +51,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000025 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000021 /* KarakeepKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -51,6 +66,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000005 /* Karakeep */,
+				A10000000000000000000024 /* KarakeepTests */,
 				A10000000000000000000009 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -59,6 +75,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000003 /* Karakeep.app */,
+				A10000000000000000000023 /* KarakeepTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -89,6 +106,30 @@
 			productReference = A10000000000000000000003 /* Karakeep.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A10000000000000000000026 /* KarakeepTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000027 /* Build configuration list for PBXNativeTarget "KarakeepTests" */;
+			buildPhases = (
+				A10000000000000000000028 /* Sources */,
+				A10000000000000000000025 /* Frameworks */,
+				A10000000000000000000029 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1000000000000000000002A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000024 /* KarakeepTests */,
+			);
+			name = KarakeepTests;
+			packageProductDependencies = (
+				A10000000000000000000022 /* KarakeepKit */,
+			);
+			productName = KarakeepTests;
+			productReference = A10000000000000000000023 /* KarakeepTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -101,6 +142,10 @@
 				TargetAttributes = {
 					A10000000000000000000007 = {
 						CreatedOnToolsVersion = 27.0;
+					};
+					A10000000000000000000026 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = A10000000000000000000007;
 					};
 				};
 			};
@@ -121,12 +166,30 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000007 /* Karakeep */,
+				A10000000000000000000026 /* KarakeepTests */,
 			);
 		};
 /* End PBXProject section */
 
+/* Begin PBXContainerItemProxy section */
+		A1000000000000000000002B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000007;
+			remoteInfo = Karakeep;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXResourcesBuildPhase section */
 		A1000000000000000000000C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000029 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -143,7 +206,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000028 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1000000000000000000002A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000007 /* Karakeep */;
+			targetProxy = A1000000000000000000002B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A10000000000000000000010 /* Debug */ = {
@@ -229,6 +307,50 @@
 			};
 			name = Release;
 		};
+		A1000000000000000000002C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = U5N2R349NP;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chetu3319.karakeep.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Karakeep.app/Contents/MacOS/Karakeep";
+			};
+			name = Debug;
+		};
+		A1000000000000000000002D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = U5N2R349NP;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chetu3319.karakeep.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Karakeep.app/Contents/MacOS/Karakeep";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -250,6 +372,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A10000000000000000000027 /* Build configuration list for PBXNativeTarget "KarakeepTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000002C /* Debug */,
+				A1000000000000000000002D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -261,6 +392,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000002 /* KarakeepKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KarakeepKit;
+		};
+		A10000000000000000000022 /* KarakeepKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KarakeepKit;
 		};

@@ -26,7 +26,7 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
         case .decoding:
             "The server replied in a way this app doesn't understand."
         case .storage:
-            "Couldn't save your sign-in in the Keychain."
+            "Couldn't use the Keychain to keep your sign-in."
         }
     }
 
