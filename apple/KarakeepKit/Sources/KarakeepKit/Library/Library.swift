@@ -30,6 +30,7 @@ public final class Library {
 
     /// Loads stats and the first page together. Either failing fails the whole load, keeping earlier data.
     public func load() async {
+        let previous = phase
         phase = .loading
         let client = client
         async let stats = Result { () async throws(KarakeepError) -> UserStats in try await client.stats() }
@@ -38,7 +39,7 @@ public final class Library {
         }
         let (statsResult, pageResult) = await (stats, page)
         // A cancelled call surfaces as .unreachable; leave state as it was rather than report a failure.
-        if Task.isCancelled { return }
+        if Task.isCancelled { phase = previous; return }
         switch (statsResult, pageResult) {
         case (.success(let stats), .success(let page)):
             bookmarks = page.items

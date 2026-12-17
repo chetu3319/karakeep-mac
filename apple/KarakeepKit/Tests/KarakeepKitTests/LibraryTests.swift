@@ -151,9 +151,24 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         task.cancel()
         stub.release()
         await task.value
-        #expect(library.phase == .loading)
-        #expect(library.phase != .failed(.unreachable))
+        #expect(library.phase == .idle)
         #expect(library.bookmarks.isEmpty)
+    }
+
+    @Test func cancelledReloadKeepsLoaded() async {
+        let stub = LibraryStub(page: .success(threePage))
+        let library = Library(client: stub)
+        await library.load()
+        stub.setPage(.failure(.unreachable))
+        stub.holdNextCall()
+        let task = Task { await library.load() }
+        await stub.waitUntilCalled()
+        task.cancel()
+        stub.release()
+        await task.value
+        #expect(library.phase == .loaded)
+        #expect(library.bookmarks.count == 3)
+        #expect(library.total == 120)
     }
 }
 
