@@ -15,6 +15,7 @@ public struct SectionHeader: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Metrics.space3) {
             DottedRule(.section, color: .kk.ink)
+                .padding(.bottom, 2) // rule to kicker is 14 pt in total
             Text(String(format: "%02d · ", number) + kicker)
                 .font(.kk.kicker)
                 .textCase(.uppercase)
@@ -31,15 +32,20 @@ public struct SectionHeader: View {
     }
 }
 
-#Preview("SectionHeader and rules") {
-    VStack(alignment: .leading, spacing: Metrics.space6) {
-        SectionHeader(number: 1, kicker: "Sign in", title: "Connect.")
-        SectionHeader(number: 2, kicker: "Server")
-        ForEach(Dots.allCases, id: \.self) { dots in
-            DottedRule(dots, color: dots == .ai ? .kk.violet : dots == .drop ? .kk.signal : .kk.inkMuted)
+#Preview("SectionHeader and rules, light") { SectionHeaderPreview() }
+#Preview("SectionHeader and rules, dark") { SectionHeaderPreview().preferredColorScheme(.dark) }
+
+private struct SectionHeaderPreview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.space6) {
+            SectionHeader(number: 1, kicker: "Sign in", title: "Connect.")
+            SectionHeader(number: 2, kicker: "Server")
+            ForEach(Dots.allCases, id: \.self) { dots in
+                DottedRule(dots, color: dots == .ai ? .kk.violet : dots == .drop ? .kk.signal : .kk.inkMuted)
+            }
         }
+        .padding(Metrics.space6)
+        .frame(width: 360)
+        .background(Color.kk.paper)
     }
-    .padding(Metrics.space6)
-    .frame(width: 360)
-    .background(Color.kk.paper)
 }

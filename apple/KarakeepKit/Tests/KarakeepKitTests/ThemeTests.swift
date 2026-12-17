@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 import SwiftUI
 import Testing
 @testable import KarakeepKit
@@ -89,4 +92,28 @@ private func loadTokens() throws -> TokensFile {
         #expect(path.contains(CGPoint(x: 200, y: 100)))
         #expect(path.contains(CGPoint(x: px - 20, y: 2)))
     }
+
+    @Test func everyColorGetterMatchesAPaletteToken() {
+        #expect(Set(Color.kk.allByName.keys) == Set(Palette.tokens.keys))
+    }
+
+    #if os(macOS)
+    @Test func signalResolvesPerAppearance() throws {
+        let file = try loadTokens()
+        let signal = try #require(file.color.tokens.first { $0.name == "signal" })
+        let color = NSColor(Color.kk.signal)
+        func rgb(_ name: NSAppearance.Name) -> [Int] {
+            var out: [Int] = []
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                let c = color.usingColorSpace(.sRGB)!
+                out = [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+            }
+            return out
+        }
+        let light = try #require(Palette.parse(signal.value.light))
+        let dark = try #require(Palette.parse(signal.value.dark))
+        #expect(rgb(.aqua) == [Int(light.red), Int(light.green), Int(light.blue)])
+        #expect(rgb(.darkAqua) == [Int(dark.red), Int(dark.green), Int(dark.blue)])
+    }
+    #endif
 }

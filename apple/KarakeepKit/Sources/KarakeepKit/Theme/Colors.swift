@@ -9,7 +9,9 @@ import UIKit
 public struct KKColors: Sendable {
     fileprivate init() {}
 
-    private static func dynamic(_ name: String) -> Color {
+    static let shared = KKColors()
+
+    static func dynamic(_ name: String) -> Color {
         guard let token = Palette.tokens[name],
               let light = Palette.parse(token.light), let dark = Palette.parse(token.dark) else {
             preconditionFailure("Unknown or malformed colour token \(name)")
@@ -26,42 +28,80 @@ public struct KKColors: Sendable {
         #endif
     }
 
-    public var paper: Color { Self.dynamic("paper") }
-    public var paperRaised: Color { Self.dynamic("paper-raised") }
-    public var paperSunk: Color { Self.dynamic("paper-sunk") }
-    public var ink: Color { Self.dynamic("ink") }
-    public var inkMuted: Color { Self.dynamic("ink-muted") }
-    public var hairline: Color { Self.dynamic("hairline") }
-    public var keyEdge: Color { Self.dynamic("key-edge") }
-    public var signal: Color { Self.dynamic("signal") }
-    public var onSignal: Color { Self.dynamic("on-signal") }
-    public var signalSoft: Color { Self.dynamic("signal-soft") }
-    public var blue: Color { Self.dynamic("blue") }
-    public var blueInk: Color { Self.dynamic("blue-ink") }
-    public var green: Color { Self.dynamic("green") }
-    public var greenInk: Color { Self.dynamic("green-ink") }
-    public var yellow: Color { Self.dynamic("yellow") }
-    public var yellowInk: Color { Self.dynamic("yellow-ink") }
-    public var pink: Color { Self.dynamic("pink") }
-    public var pinkInk: Color { Self.dynamic("pink-ink") }
-    public var violet: Color { Self.dynamic("violet") }
-    public var violetInk: Color { Self.dynamic("violet-ink") }
-    public var blueSoft: Color { Self.dynamic("blue-soft") }
-    public var greenSoft: Color { Self.dynamic("green-soft") }
-    public var yellowSoft: Color { Self.dynamic("yellow-soft") }
-    public var pinkSoft: Color { Self.dynamic("pink-soft") }
-    public var violetSoft: Color { Self.dynamic("violet-soft") }
-    public var cardRule: Color { Self.dynamic("card-rule") }
-    public var onTile: Color { Self.dynamic("on-tile") }
-    public var onYellow: Color { Self.dynamic("on-yellow") }
-    public var markYellow: Color { Self.dynamic("mark-yellow") }
-    public var markRed: Color { Self.dynamic("mark-red") }
-    public var markGreen: Color { Self.dynamic("mark-green") }
-    public var markBlue: Color { Self.dynamic("mark-blue") }
+    public let paper: Color = KKColors.dynamic("paper")
+    public let paperRaised: Color = KKColors.dynamic("paper-raised")
+    public let paperSunk: Color = KKColors.dynamic("paper-sunk")
+    public let ink: Color = KKColors.dynamic("ink")
+    public let inkMuted: Color = KKColors.dynamic("ink-muted")
+    public let hairline: Color = KKColors.dynamic("hairline")
+    public let keyEdge: Color = KKColors.dynamic("key-edge")
+    public let signal: Color = KKColors.dynamic("signal")
+    public let onSignal: Color = KKColors.dynamic("on-signal")
+    public let signalSoft: Color = KKColors.dynamic("signal-soft")
+    public let blue: Color = KKColors.dynamic("blue")
+    public let blueInk: Color = KKColors.dynamic("blue-ink")
+    public let green: Color = KKColors.dynamic("green")
+    public let greenInk: Color = KKColors.dynamic("green-ink")
+    public let yellow: Color = KKColors.dynamic("yellow")
+    public let yellowInk: Color = KKColors.dynamic("yellow-ink")
+    public let pink: Color = KKColors.dynamic("pink")
+    public let pinkInk: Color = KKColors.dynamic("pink-ink")
+    public let violet: Color = KKColors.dynamic("violet")
+    public let violetInk: Color = KKColors.dynamic("violet-ink")
+    public let blueSoft: Color = KKColors.dynamic("blue-soft")
+    public let greenSoft: Color = KKColors.dynamic("green-soft")
+    public let yellowSoft: Color = KKColors.dynamic("yellow-soft")
+    public let pinkSoft: Color = KKColors.dynamic("pink-soft")
+    public let violetSoft: Color = KKColors.dynamic("violet-soft")
+    public let cardRule: Color = KKColors.dynamic("card-rule")
+    public let onTile: Color = KKColors.dynamic("on-tile")
+    public let onYellow: Color = KKColors.dynamic("on-yellow")
+    public let markYellow: Color = KKColors.dynamic("mark-yellow")
+    public let markRed: Color = KKColors.dynamic("mark-red")
+    public let markGreen: Color = KKColors.dynamic("mark-green")
+    public let markBlue: Color = KKColors.dynamic("mark-blue")
+
+    /// Every colour keyed by its token name; used to check the getters against `Palette`.
+    public var allByName: [String: Color] {
+        [
+            "paper": paper,
+            "paper-raised": paperRaised,
+            "paper-sunk": paperSunk,
+            "ink": ink,
+            "ink-muted": inkMuted,
+            "hairline": hairline,
+            "key-edge": keyEdge,
+            "signal": signal,
+            "on-signal": onSignal,
+            "signal-soft": signalSoft,
+            "blue": blue,
+            "blue-ink": blueInk,
+            "green": green,
+            "green-ink": greenInk,
+            "yellow": yellow,
+            "yellow-ink": yellowInk,
+            "pink": pink,
+            "pink-ink": pinkInk,
+            "violet": violet,
+            "violet-ink": violetInk,
+            "blue-soft": blueSoft,
+            "green-soft": greenSoft,
+            "yellow-soft": yellowSoft,
+            "pink-soft": pinkSoft,
+            "violet-soft": violetSoft,
+            "card-rule": cardRule,
+            "on-tile": onTile,
+            "on-yellow": onYellow,
+            "mark-yellow": markYellow,
+            "mark-red": markRed,
+            "mark-green": markGreen,
+            "mark-blue": markBlue,
+        ]
+    }
 }
 
 extension Color {
-    public static var kk: KKColors { KKColors() }
+    public static var kk: KKColors { .shared }
 }
 
 private extension Palette.RGBA {

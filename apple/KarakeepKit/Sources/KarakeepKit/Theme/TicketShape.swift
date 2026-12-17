@@ -47,27 +47,32 @@ public struct TicketShape: InsettableShape {
     }
 
     /// The vertical perforation line at the stub's edge, between the notches.
-    /// Stroke it with `Dots.sub.style`.
+    /// Inset 10 pt from top and bottom, as in the design guide. Stroke it with `Dots.sub.style`.
     public func perforation(in rect: CGRect) -> Path {
         let x = rect.maxX - stubWidth
         var p = Path()
-        p.move(to: CGPoint(x: x, y: rect.minY + notchRadius + Metrics.space1))
-        p.addLine(to: CGPoint(x: x, y: rect.maxY - notchRadius - Metrics.space1))
+        p.move(to: CGPoint(x: x, y: rect.minY + 10))
+        p.addLine(to: CGPoint(x: x, y: rect.maxY - 10))
         return p
     }
 }
 
-#Preview("TicketShape") {
-    ZStack {
-        Color.kk.paper
-        GeometryReader { geo in
-            let rect = CGRect(origin: .zero, size: geo.size)
-            let shape = TicketShape()
-            shape.fill(Color.kk.paperRaised)
-            shape.inset(by: 0.5).stroke(Color.kk.hairline)
-            shape.perforation(in: rect).stroke(Color.kk.inkMuted, style: Dots.sub.style)
+#Preview("TicketShape, light") { TicketPreview() }
+#Preview("TicketShape, dark") { TicketPreview().preferredColorScheme(.dark) }
+
+private struct TicketPreview: View {
+    var body: some View {
+        ZStack {
+            Color.kk.paper
+            GeometryReader { geo in
+                let rect = CGRect(origin: .zero, size: geo.size)
+                let shape = TicketShape()
+                shape.fill(Color.kk.paperRaised)
+                shape.inset(by: 0.5).stroke(Color.kk.hairline)
+                shape.perforation(in: rect).stroke(Color.kk.inkMuted, style: Dots.sub.style)
+            }
+            .frame(width: 320, height: 120)
         }
-        .frame(width: 320, height: 120)
+        .frame(width: 380, height: 180)
     }
-    .frame(width: 380, height: 180)
 }

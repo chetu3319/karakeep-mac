@@ -44,7 +44,7 @@ public struct DottedRule: View {
     }
 
     public var body: some View {
-        RuleLine()
+        RuleLine(inset: dots.style.lineCap == .round ? dots.dotSize / 2 : 0)
             .stroke(color, style: dots.style)
             .frame(height: dots.dotSize)
             .accessibilityHidden(true)
@@ -52,10 +52,13 @@ public struct DottedRule: View {
 }
 
 private struct RuleLine: Shape {
+    /// Half the dot size, so the first and last round dots are not clipped.
+    var inset: CGFloat = 0
+
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        p.move(to: CGPoint(x: rect.minX + inset, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.midY))
         return p
     }
 }
