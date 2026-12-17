@@ -9,6 +9,7 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
     case notKarakeep
     case server(status: Int)
     case decoding
+    case storage
 
     public var message: String {
         switch self {
@@ -24,6 +25,8 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
             "The server had a problem (error \(status))."
         case .decoding:
             "The server replied in a way this app doesn't understand."
+        case .storage:
+            "Couldn't save your sign-in in the Keychain."
         }
     }
 

@@ -41,12 +41,23 @@ public struct KeychainCredentialStore: CredentialStore {
     }
 
     public func save(key: String, for address: ServerAddress) throws {
-        try deleteKey(for: address)
-        var attributes = query(for: address)
-        attributes[kSecValueData as String] = Data(key.utf8)
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        guard status == errSecSuccess else { throw Failure(status: status) }
+        let data = Data(key.utf8)
+        let update = SecItemUpdate(
+            query(for: address) as CFDictionary,
+            [kSecValueData as String: data] as CFDictionary
+        )
+        switch update {
+        case errSecSuccess:
+            return
+        case errSecItemNotFound:
+            var attributes = query(for: address)
+            attributes[kSecValueData as String] = data
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            let status = SecItemAdd(attributes as CFDictionary, nil)
+            guard status == errSecSuccess else { throw Failure(status: status) }
+        default:
+            throw Failure(status: update)
+        }
     }
 
     public func deleteKey(for address: ServerAddress) throws {

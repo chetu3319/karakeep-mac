@@ -8,7 +8,7 @@ public final class Session {
         case signedOut, signingIn, signedIn(User), failed(KarakeepError)
     }
 
-    public private(set) var state: State = .signedOut
+    public private(set) var state: State
     public private(set) var savedAddress: String?
 
     /// Whether the store holds a key for the saved address.
@@ -31,25 +31,42 @@ public final class Session {
         self.store = store
         self.defaults = defaults
         self.makeClient = makeClient
-        self.savedAddress = defaults.string(forKey: Self.addressDefaultsKey)
+        let saved = defaults.string(forKey: Self.addressDefaultsKey)
+        self.savedAddress = saved
+        // Start in .signingIn when a restore will run, so the sign-in form doesn't flash at launch.
+        if let saved, let address = try? ServerAddress.parse(saved), ((try? store.key(for: address)) ?? nil) != nil {
+            self.state = .signingIn
+        } else {
+            self.state = .signedOut
+        }
     }
 
     public func restore() async {
-        guard let savedAddress,
-              let address = try? ServerAddress.parse(savedAddress),
-              let key = (try? store.key(for: address)) ?? nil
-        else {
+        guard let savedAddress, let address = try? ServerAddress.parse(savedAddress) else {
             state = .signedOut
             return
         }
+        let key: String?
+        do {
+            key = try store.key(for: address)
+        } catch {
+            state = .failed(.storage)
+            return
+        }
+        guard let key else {
+            state = .signedOut
+            return
+        }
+        let previous = state
+        state = .signingIn
         let client = makeClient(address, key)
         do {
             let user = try await client.me()
             // A cancelled call surfaces as .unreachable; don't let that change state or touch the key.
-            if Task.isCancelled { return }
+            if Task.isCancelled { state = previous; return }
             state = .signedIn(user)
         } catch {
-            if Task.isCancelled { return }
+            if Task.isCancelled { state = previous; return }
             if error == .unauthorized { try? store.deleteKey(for: address) }
             state = .failed(error)
         }
@@ -69,11 +86,15 @@ public final class Session {
         do {
             let user = try await client.me()
             if Task.isCancelled { state = previous; return }
+            do {
+                try store.save(key: apiKey, for: address)
+            } catch {
+                state = .failed(.storage)
+                return
+            }
             if let old = savedAddress, let oldAddress = try? ServerAddress.parse(old), oldAddress != address {
                 try? store.deleteKey(for: oldAddress)
             }
-            // If the Keychain write fails the user is still signed in for this launch.
-            try? store.save(key: apiKey, for: address)
             defaults.set(address.string, forKey: Self.addressDefaultsKey)
             savedAddress = address.string
             state = .signedIn(user)

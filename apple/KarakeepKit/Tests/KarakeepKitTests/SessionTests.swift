@@ -17,7 +17,7 @@ private final class StubAPI: KarakeepAPI, @unchecked Sendable {
     init(_ result: Result<User, KarakeepError>) { self.result = result }
 
     func set(_ result: Result<User, KarakeepError>) { lock.withLock { self.result = result } }
-    func holdNextCall() { lock.withLock { gated = true } }
+    func holdNextCall() { lock.withLock { gated = true; didStart = false } }
 
     func waitUntilCalled() async {
         await withCheckedContinuation { c in
@@ -181,8 +181,22 @@ private func seeded(api: StubAPI, store: InMemoryCredentialStore = InMemoryCrede
         task.cancel()
         api.release()
         await task.value
-        #expect(session.state == .signedOut)
+        #expect(session.state == .signingIn)
         #expect(session.hasSavedKey == true)
+    }
+
+    @Test func cancelledRestoreThatWouldSucceedLeavesStateUnchanged() async throws {
+        let api = StubAPI(.success(alice))
+        api.holdNextCall()
+        let (session, _, _) = try seeded(api: api)
+        let before = session.state
+        let task = Task { await session.restore() }
+        await api.waitUntilCalled()
+        task.cancel()
+        api.release()
+        await task.value
+        #expect(session.state == before)
+        #expect(session.state != .signedIn(alice))
     }
 
     @Test func cancelledRestoreAfterUnauthorizedKeepsKey() async throws {
@@ -211,5 +225,80 @@ private func seeded(api: StubAPI, store: InMemoryCredentialStore = InMemoryCrede
         #expect(session.state == .signedOut)
         #expect(try store.key(for: ServerAddress.parse(host)) == nil)
         #expect(defaults.string(forKey: "serverAddress") == nil)
+    }
+}
+
+private struct BrokenStore: CredentialStore {
+    struct Boom: Error {}
+    var failRead = false
+    var failSave = false
+    let inner = InMemoryCredentialStore()
+    func key(for address: ServerAddress) throws -> String? {
+        if failRead { throw Boom() }
+        return try inner.key(for: address)
+    }
+    func save(key: String, for address: ServerAddress) throws {
+        if failSave { throw Boom() }
+        try inner.save(key: key, for: address)
+    }
+    func deleteKey(for address: ServerAddress) throws { try inner.deleteKey(for: address) }
+}
+
+@MainActor
+@Suite struct SessionRound1Tests {
+    @Test func initWithSavedCredentialsIsSigningIn() throws {
+        let (session, _, _) = try seeded(api: StubAPI(.success(alice)))
+        #expect(session.state == .signingIn)
+    }
+
+    @Test func initWithoutCredentialsIsSignedOut() {
+        #expect(makeSession().state == .signedOut)
+    }
+
+    @Test func retryPassesThroughSigningIn() async throws {
+        let api = StubAPI(.failure(.unreachable))
+        let (session, _, _) = try seeded(api: api)
+        await session.restore()
+        #expect(session.state == .failed(.unreachable))
+        api.set(.success(alice))
+        api.holdNextCall()
+        let task = Task { await session.retry() }
+        await api.waitUntilCalled()
+        #expect(session.state == .signingIn)
+        api.release()
+        await task.value
+        #expect(session.state == .signedIn(alice))
+    }
+
+    @Test func saveFailureFailsSignInAndSavesNothing() async throws {
+        let store = BrokenStore(failSave: true)
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let session = Session(store: store, defaults: defaults, makeClient: { _, _ in StubAPI(.success(alice)) })
+        await session.signIn(address: host, apiKey: secret)
+        #expect(session.state == .failed(.storage))
+        #expect(defaults.string(forKey: "serverAddress") == nil)
+        #expect(session.savedAddress == nil)
+    }
+
+    @Test func readFailureFailsRestoreWithStorage() async throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        defaults.set(host, forKey: "serverAddress")
+        let session = Session(store: BrokenStore(failRead: true), defaults: defaults, makeClient: { _, _ in StubAPI(.success(alice)) })
+        await session.restore()
+        #expect(session.state == .failed(.storage))
+    }
+
+    @Test func storageMessageIsExact() {
+        #expect(KarakeepError.storage.message == "Couldn't save your sign-in in the Keychain.")
+        #expect(!"\(KarakeepError.storage)".contains(secret))
+    }
+
+    @Test func failedSignInToNewServerKeepsOldKeyAndAddress() async throws {
+        let (session, store, defaults) = try seeded(api: StubAPI(.failure(.unauthorized)))
+        await session.signIn(address: "https://other.example.ts.net", apiKey: "kk-new")
+        #expect(session.state == .failed(.unauthorized))
+        #expect(try store.key(for: ServerAddress.parse(host)) == secret)
+        #expect(defaults.string(forKey: "serverAddress") == host)
+        #expect(session.savedAddress == host)
     }
 }
