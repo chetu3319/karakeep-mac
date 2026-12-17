@@ -1,0 +1,41 @@
+{
+  "bookmarks": [
+    {
+      "id": "bm_link", "firstCreatedAt": "2026-03-01T10:00:00Z", "createdAt": "2026-03-01T10:00:00Z",
+      "modifiedAt": "2026-03-02T11:30:00.456Z", "title": "A linked article", "archived": false,
+      "favourited": true, "taggingStatus": "success", "summarizationStatus": "success",
+      "note": "worth rereading", "summary": "Short summary.", "source": "web", "userId": "user_1",
+      "tags": [{"id": "tag_1", "name": "swift", "attachedBy": "human"}],
+      "content": {
+        "type": "link", "url": "https://example.test/article", "title": "Article page title",
+        "description": "About the article.", "imageUrl": null, "imageAssetId": "asset_img",
+        "screenshotAssetId": null, "favicon": "https://example.test/favicon.ico",
+        "contentAssetId": null, "readerViewStatus": null, "crawlStatus": "success",
+        "author": "A. Writer", "publisher": "Example Press"
+      },
+      "assets": [{"id": "asset_img", "assetType": "linkBanner", "fileName": "banner.jpg"}]
+    },
+    {
+      "id": "bm_text", "createdAt": "2026-03-01T10:00:00.123Z", "modifiedAt": null, "title": null,
+      "archived": false, "favourited": false, "note": null, "summary": null, "source": "api",
+      "tags": [],
+      "content": {"type": "text", "text": "Just a note to self."},
+      "assets": []
+    },
+    {
+      "id": "bm_asset", "createdAt": "2026-03-03T08:00:00Z", "modifiedAt": "2026-03-03T08:00:00Z",
+      "title": "A PDF", "archived": true, "favourited": false, "note": null, "summary": null,
+      "source": "web", "tags": [],
+      "content": {"type": "asset", "assetType": "pdf", "assetId": "asset_pdf", "fileName": "paper.pdf"},
+      "assets": [{"id": "asset_pdf", "assetType": "bookmarkAsset", "fileName": "paper.pdf"}]
+    },
+    {
+      "id": "bm_video", "createdAt": "2026-03-04T09:00:00Z", "modifiedAt": null, "title": "Future type",
+      "archived": false, "favourited": false, "note": null, "summary": null, "source": null,
+      "tags": [],
+      "content": {"type": "video", "duration": 120},
+      "assets": []
+    }
+  ],
+  "nextCursor": "abc_2026-01-01T00:00:00.000Z"
+}

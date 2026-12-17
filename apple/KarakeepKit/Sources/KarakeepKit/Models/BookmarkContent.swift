@@ -1,0 +1,59 @@
+import Foundation
+
+public struct LinkContent: Sendable, Equatable, Decodable {
+    public let url: URL
+    public let title: String?
+    public let description: String?
+    public let imageAssetId: String?
+    public let favicon: URL?
+    public let author: String?
+    public let publisher: String?
+
+    public init(url: URL, title: String? = nil, description: String? = nil, imageAssetId: String? = nil,
+                favicon: URL? = nil, author: String? = nil, publisher: String? = nil) {
+        self.url = url
+        self.title = title
+        self.description = description
+        self.imageAssetId = imageAssetId
+        self.favicon = favicon
+        self.author = author
+        self.publisher = publisher
+    }
+}
+
+public struct TextContent: Sendable, Equatable, Decodable {
+    public let text: String
+
+    public init(text: String) { self.text = text }
+}
+
+public struct AssetContent: Sendable, Equatable, Decodable {
+    public let assetType: String
+    public let assetId: String
+    public let fileName: String?
+
+    public init(assetType: String, assetId: String, fileName: String? = nil) {
+        self.assetType = assetType
+        self.assetId = assetId
+        self.fileName = fileName
+    }
+}
+
+public enum BookmarkContent: Sendable, Equatable, Decodable {
+    case link(LinkContent)
+    case text(TextContent)
+    case asset(AssetContent)
+    case unknown(type: String)
+
+    private enum CodingKeys: String, CodingKey { case type }
+
+    public init(from decoder: Decoder) throws {
+        let type = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .type)
+        switch type {
+        case "link": self = .link(try LinkContent(from: decoder))
+        case "text": self = .text(try TextContent(from: decoder))
+        case "asset": self = .asset(try AssetContent(from: decoder))
+        default: self = .unknown(type: type)
+        }
+    }
+}

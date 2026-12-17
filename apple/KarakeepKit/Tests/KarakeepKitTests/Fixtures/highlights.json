@@ -1,0 +1,5 @@
+{"highlights":[
+  {"id":"hl_1","bookmarkId":"bm_link","startOffset":0,"endOffset":10,"color":"yellow","text":"First part","note":null,"createdAt":"2026-03-01T10:00:00Z"},
+  {"id":"hl_2","bookmarkId":"bm_link","startOffset":20,"endOffset":35,"color":"blue","text":"Second part","note":"check this","createdAt":"2026-03-01T10:05:00.250Z"},
+  {"id":"hl_3","bookmarkId":"bm_text","startOffset":5,"endOffset":9,"color":"purple","text":null,"note":null}
+]}

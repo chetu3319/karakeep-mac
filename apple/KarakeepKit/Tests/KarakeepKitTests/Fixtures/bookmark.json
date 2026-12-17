@@ -1,0 +1,8 @@
+{
+  "id": "bm_single", "createdAt": "2026-03-05T12:00:00Z", "modifiedAt": "2026-03-05T12:00:01Z",
+  "title": "A single bookmark", "archived": false, "favourited": false, "embeddingStatus": "pending",
+  "note": null, "summary": null, "source": "web",
+  "tags": [{"id": "tag_2", "name": "reading", "attachedBy": "ai"}],
+  "content": {"type": "link", "url": "https://example.test/single"},
+  "assets": []
+}

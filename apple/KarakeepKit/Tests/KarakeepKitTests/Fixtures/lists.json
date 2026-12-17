@@ -1,0 +1,4 @@
+{"lists":[
+  {"id":"list_1","name":"Reading","description":"Things to read","icon":"book","parentId":null,"type":"manual","query":null,"public":false,"hasCollaborators":false,"userRole":"owner"},
+  {"id":"list_2","name":"Swift","description":null,"icon":"swift","parentId":"list_1","type":"smart","query":"#swift","public":false,"hasCollaborators":false,"userRole":"owner"}
+]}
