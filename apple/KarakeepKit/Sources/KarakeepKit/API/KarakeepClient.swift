@@ -88,36 +88,23 @@ public struct KarakeepClient: KarakeepAPI {
         request(path: "/api/assets/\(Self.segment(id))", query: [])
     }
 
-    /// The largest asset `assetData` will hold in memory.
+    /// The largest asset `assetData` will hand on.
     private static let assetLimit = 30 * 1024 * 1024
 
-    /// An asset's bytes. A reply over 30 MB is refused, by its declared length where it has one.
+    /// An asset's bytes. A reply over 30 MB is refused.
     public func assetData(id: String) async throws(KarakeepError) -> Data {
-        let bytes: URLSession.AsyncBytes
+        let data: Data
         let response: URLResponse
         do {
-            (bytes, response) = try await session.bytes(for: assetRequest(id: id))
+            (data, response) = try await session.data(for: assetRequest(id: id))
         } catch {
             throw .unreachable
         }
-        // Stops the transfer on any early exit; does nothing once it has finished.
-        defer { bytes.task.cancel() }
         let http = try Self.successful(response, isProbe: false)
         // A web page in place of the file means the address leads somewhere else.
         guard !Self.contentType(http).contains("text/html") else { throw .notKarakeep }
-        guard response.expectedContentLength <= Self.assetLimit else { throw .decoding }
-        var buffer: [UInt8] = []
-        buffer.reserveCapacity(max(0, Int(response.expectedContentLength)))
-        do {
-            for try await byte in bytes {
-                buffer.append(byte)
-                if buffer.count > Self.assetLimit { break }
-            }
-        } catch {
-            throw .unreachable
-        }
-        guard buffer.count <= Self.assetLimit else { throw .decoding }
-        return Data(buffer)
+        guard data.count <= Self.assetLimit else { throw .decoding }
+        return data
     }
 
     // MARK: Plumbing

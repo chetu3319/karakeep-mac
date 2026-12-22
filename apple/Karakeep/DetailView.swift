@@ -40,17 +40,19 @@ struct DetailColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.space6) {
-            if case .link(let link) = bookmark.content, let id = link.imageAssetId?.nonBlank, !pictureFailed {
+            if let id = pictureID, !pictureFailed {
                 AssetImage(id: id, library: library, images: images) { pictureFailed = true }
             }
-            kindLine
-            if showsTitle {
-                Text(bookmark.displayTitle)
-                    .font(.kk.readingTitle)
-                    .foregroundStyle(Color.kk.ink)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Metrics.space2) {
+                kindLine
+                if showsTitle {
+                    Text(bookmark.displayTitle)
+                        .font(.kk.readingTitle)
+                        .foregroundStyle(Color.kk.ink)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
             keys
             BookmarkObject(bookmark: bookmark)
@@ -58,6 +60,15 @@ struct DetailColumn: View {
         }
         .frame(maxWidth: 680, alignment: .leading)
         .padding(Metrics.space8)
+    }
+
+    /// The saved picture of a link, or the image itself.
+    private var pictureID: String? {
+        switch bookmark.content {
+        case .link(let link): link.imageAssetId?.nonBlank
+        case .asset(let asset) where bookmark.kind == .image: asset.assetId
+        default: nil
+        }
     }
 
     /// A text bookmark with no title of its own would only repeat the card below.
