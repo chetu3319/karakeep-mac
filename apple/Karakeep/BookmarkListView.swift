@@ -49,15 +49,20 @@ struct BookmarkListView: View {
         }
     }
 
+    /// The table insets its rows by 8 pt; with the row's own 8 pt, text lands on the title's 16 pt edge.
     private var list: some View {
         List(selection: $library.selectedBookmarkID) {
             ForEach(library.bookmarks) { bookmark in
-                VStack(spacing: 0) {
-                    BookmarkRow(bookmark: bookmark)
-                    if bookmark.id != library.bookmarks.last?.id {
-                        DottedRule(.sub)
-                    }
+                VStack(spacing: Metrics.space1) {
+                    BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID)
+                    // Outside the row's box, and lined up with its text.
+                    DottedRule(.sub)
+                        .padding(.horizontal, Metrics.space2)
+                        .opacity(bookmark.id == library.bookmarks.last?.id ? 0 : 1)
                 }
+                .padding(.top, Metrics.space1)
+                .background(SystemSelectionHidden())
+                .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
@@ -66,6 +71,8 @@ struct BookmarkListView: View {
                     .font(.kk.caption)
                     .foregroundStyle(Color.kk.inkMuted)
                     .padding(.vertical, Metrics.space3)
+                    .padding(.horizontal, Metrics.space2)
+                    .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .selectionDisabled()
             }
