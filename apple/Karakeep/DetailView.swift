@@ -1,0 +1,153 @@
+import KarakeepKit
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// The chosen bookmark in one scrolling column, or a prompt to choose one.
+struct DetailView: View {
+    let library: Library
+    @State private var images = ImageCache()
+
+    var body: some View {
+        Group {
+            if let bookmark = library.selectedBookmark {
+                ScrollView {
+                    DetailColumn(bookmark: bookmark, library: library, images: images)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // A new bookmark is a new column: it starts at the top, with nothing carried over.
+                .id(bookmark.id)
+            } else {
+                Text("Select a bookmark")
+                    .font(.kk.body)
+                    .foregroundStyle(Color.kk.inkMuted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Color.kk.paperRaised)
+    }
+}
+
+/// Picture, kind, title, keys, the object and its sections; each only if the bookmark has it.
+struct DetailColumn: View {
+    let bookmark: Bookmark
+    let library: Library
+    let images: ImageCache
+    @State private var pictureFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.space6) {
+            if case .link(let link) = bookmark.content, let id = link.imageAssetId?.nonBlank, !pictureFailed {
+                AssetImage(id: id, library: library, images: images) { pictureFailed = true }
+            }
+            kindLine
+            if showsTitle {
+                Text(bookmark.displayTitle)
+                    .font(.kk.readingTitle)
+                    .foregroundStyle(Color.kk.ink)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            keys
+            BookmarkObject(bookmark: bookmark)
+            DetailSections(bookmark: bookmark, library: library)
+        }
+        .frame(maxWidth: 680, alignment: .leading)
+        .padding(Metrics.space8)
+    }
+
+    /// A text bookmark with no title of its own would only repeat the card below.
+    private var showsTitle: Bool {
+        if case .text = bookmark.content { return bookmark.title?.nonBlank != nil }
+        return true
+    }
+
+    private var kindLine: some View {
+        let kind = bookmark.kind
+        let words = [kind.label, bookmark.domain].compactMap { $0 }.joined(separator: " · ")
+        return Text("\(Image(systemName: kind.systemImage)) \(words)")
+            .font(.kk.kicker)
+            .textCase(.uppercase)
+            .tracking(0.88)
+            .foregroundStyle(Color.kk.inkMuted)
+            .accessibilityLabel(words)
+    }
+
+    @ViewBuilder private var keys: some View {
+        switch bookmark.content {
+        case .link(let link):
+            FlowLayout(spacing: Metrics.space3) {
+                if ["http", "https"].contains(link.url.scheme?.lowercased()) {
+                    OpenKey(url: link.url)
+                }
+                CopyKey(title: "Copy link", text: link.url.absoluteString)
+            }
+        case .text(let text):
+            CopyKey(title: "Copy text", text: text.text)
+        case .asset, .unknown:
+            EmptyView()
+        }
+    }
+}
+
+private struct OpenKey: View {
+    @Environment(\.openURL) private var openURL
+    let url: URL
+
+    var body: some View {
+        Button("Open original", systemImage: "safari") { openURL(url) }
+            .buttonStyle(KeyButtonStyle(prominent: true))
+    }
+}
+
+/// Copies, then says so for a second and a half.
+private struct CopyKey: View {
+    let title: String
+    let text: String
+    @State private var copies = 0
+    @State private var copied = false
+
+    var body: some View {
+        Button(copied ? "Copied" : title, systemImage: "doc.on.doc") {
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            #else
+            UIPasteboard.general.string = text
+            #endif
+            copied = true
+            copies += 1
+        }
+        .buttonStyle(KeyButtonStyle())
+        .task(id: copies) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            copied = false
+        }
+    }
+}
+
+#Preview("Detail, light") { DetailPreview(id: PreviewBookmarks.everything.id) }
+#Preview("Detail, dark") { DetailPreview(id: PreviewBookmarks.everything.id).preferredColorScheme(.dark) }
+#Preview("Detail, note") { DetailPreview(id: PreviewBookmarks.note.id) }
+#Preview("Detail, PDF") { DetailPreview(id: PreviewBookmarks.pdf.id) }
+#Preview("Detail, link") { DetailPreview(id: PreviewBookmarks.link.id) }
+#Preview("Detail, nothing chosen") {
+    Loaded { DetailView(library: $0) }.frame(width: 560, height: 400)
+}
+
+private struct DetailPreview: View {
+    let id: Bookmark.ID
+
+    var body: some View {
+        Loaded { library in
+            DetailView(library: library)
+                .onChange(of: library.phase) { library.selectedBookmarkID = id }
+        }
+        .frame(width: 640, height: 800)
+    }
+}

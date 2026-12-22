@@ -1,5 +1,7 @@
+import ImageIO
 import KarakeepKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Network-free sessions for previews.
 struct PreviewAPI: KarakeepAPI {
@@ -7,7 +9,37 @@ struct PreviewAPI: KarakeepAPI {
     var bookmarks: [Bookmark] = PreviewBookmarks.all
     var libraryError: KarakeepError?
 
-    func assetData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
+    /// Any id starting "picture" is a drawn picture; there are no others.
+    func assetData(id: String) async throws(KarakeepError) -> Data {
+        guard id.hasPrefix("picture"), let data = Self.picture else { throw .server(status: 404) }
+        return data
+    }
+
+    /// A 2000 x 1000 PNG of hills and a sun.
+    private static let picture: Data? = {
+        let (width, height) = (2000, 1000)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        func fill(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) {
+            context.setFillColor(red: red, green: green, blue: blue, alpha: 1)
+        }
+        fill(0.78, 0.86, 0.90)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        fill(0.95, 0.72, 0.30)
+        context.fillEllipse(in: CGRect(x: 1400, y: 560, width: 260, height: 260))
+        fill(0.45, 0.62, 0.48)
+        context.fillEllipse(in: CGRect(x: -400, y: -500, width: 1800, height: 1000))
+        fill(0.30, 0.47, 0.38)
+        context.fillEllipse(in: CGRect(x: 700, y: -650, width: 1900, height: 1100))
+        let data = NSMutableData()
+        guard let image = context.makeImage(),
+              let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
+    }()
 
     func me() async throws(KarakeepError) -> User {
         switch result {
@@ -48,18 +80,58 @@ struct PreviewAPI: KarakeepAPI {
     }
 }
 
-/// Invented bookmarks: a link, a text note and a PDF.
+/// Invented bookmarks: one of each kind, one with everything and one with very long text.
 enum PreviewBookmarks {
+    private static let saved = Date(timeIntervalSince1970: 1_794_900_000)
+    private static let published = Date(timeIntervalSince1970: 1_793_500_000)
+    private static func url(_ string: String) -> URL { URL(string: string)! }
+
     static let link = Bookmark(
-        id: "b1", createdAt: .now, title: "Notes on a quieter interface",
-        content: .link(LinkContent(url: URL(string: "https://www.example.com/essays/quiet?ref=1")!)))
+        id: "b1", createdAt: saved, title: "Notes on a quieter interface",
+        content: .link(LinkContent(
+            url: url("https://www.example.com/essays/quiet?ref=1"),
+            description: "A short collection of habits for screens that stay out of the way until you need them.",
+            publisher: "The Quiet Review")))
     static let note = Bookmark(
-        id: "b2", createdAt: .now,
+        id: "b2", createdAt: saved,
         content: .text(TextContent(text: "Ask about the reading list export\nand the shelf order")))
     static let pdf = Bookmark(
-        id: "b3", createdAt: .now,
+        id: "b3", createdAt: saved,
         content: .asset(AssetContent(assetType: "pdf", assetId: "a1", fileName: "field-guide-to-paper.pdf")))
-    static let all = [link, note, pdf]
+    static let article = Bookmark(
+        id: "b4", createdAt: saved, title: "The small press that prints one book a year",
+        content: .link(LinkContent(
+            url: url("https://news.example.org/craft/one-book-a-year"),
+            description: "In a shed behind a bakery, two printers set every page by hand and refuse to hurry.",
+            imageAssetId: "picture-article", author: "Ines Marlowe", publisher: "The Harbour Gazette",
+            datePublished: published)))
+    static let image = Bookmark(
+        id: "b5", createdAt: saved, title: "Shelf sketch",
+        content: .asset(AssetContent(assetType: "image", assetId: "a2", fileName: "shelf-sketch.png")))
+    static let file = Bookmark(
+        id: "b6", createdAt: saved,
+        content: .asset(AssetContent(assetType: "epub", assetId: "a3", fileName: "letters-on-type.epub")))
+    static let everything = Bookmark(
+        id: "b7", createdAt: saved, title: "Ten ways to fold a map, and why the eleventh matters",
+        note: "Try the third fold on the walking map.\n\nThe creases in the photo are wrong for thin paper.",
+        summary: "A folding guide that compares ten map folds by how fast they open, how well they survive rain "
+            + "and whether you can read one panel without opening the rest.",
+        tags: [TagRef(id: "t2", name: "paper"), TagRef(id: "t1", name: "design"),
+               TagRef(id: "t4", name: "gardening"), TagRef(id: "t9", name: "maps")],
+        content: .link(LinkContent(
+            url: url("https://www.example.net/folding/maps"), description: "Folds, ranked.",
+            imageAssetId: "picture-everything", author: "Rowan Teague", publisher: "Field Notes Quarterly",
+            datePublished: published)))
+    static let long = Bookmark(
+        id: "b8", createdAt: saved,
+        title: String(repeating: "An exceedingly patient account of how one library catalogued its pamphlets ", count: 3),
+        note: String(repeating: "Come back to the part about drawer labels and the order they were filed in. ", count: 8)
+            + "\n" + String(repeating: "x", count: 120),
+        tags: [TagRef(id: "t8", name: String(repeating: "unbroken-tag-name-", count: 8))],
+        content: .link(LinkContent(
+            url: url("https://archive.example.edu/collections/" + String(repeating: "pamphlets-", count: 20)),
+            publisher: "The Very Long Named Society for the Preservation of Printed Ephemera and Related Matters")))
+    static let all = [link, note, pdf, article, image, file, everything, long]
 }
 
 /// Invented lists (nested, one without an emoji) and tags.

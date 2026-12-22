@@ -13,7 +13,7 @@ struct LibraryView: View {
             BookmarkListView(library: library)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
         } detail: {
-            DetailPlaceholderView(library: library)
+            DetailView(library: library)
         }
         .navigationTitle("Karakeep")
     }
