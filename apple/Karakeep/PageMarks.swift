@@ -44,6 +44,8 @@ enum PageMarks {
     }()
 
     enum Message: Equatable {
+        /// The script has started in a new page.
+        case ready
         case status(token: Int, found: Int, settled: Bool)
         /// A noted mark was clicked; `box` is in the web view, from its top left.
         case note(token: Int, id: Highlight.ID, box: CGRect)
@@ -66,6 +68,7 @@ enum PageMarks {
                       numbers[2] >= 0, numbers[3] >= 0 else { return nil }
                 self = .note(token: token, id: id,
                              box: CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]))
+            case "ready": self = .ready
             case "scrolled": self = .scrolled
             case "touched": self = .touched
             default: return nil

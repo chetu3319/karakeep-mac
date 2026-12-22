@@ -399,4 +399,5 @@
   }
 
   window.karakeepMarks = { apply, clear, noteAt, passes: () => job?.passes ?? 0 }
+  post({ type: 'ready' })
 })()

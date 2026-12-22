@@ -25,7 +25,7 @@ import WebKit
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let message = PageMarks.Message(message.body) { messages.append(message) }
+        if let message = PageMarks.Message(message.body), message != .ready { messages.append(message) }
     }
 
     func wait(_ seconds: Double = 5, until done: () -> Bool) async throws {

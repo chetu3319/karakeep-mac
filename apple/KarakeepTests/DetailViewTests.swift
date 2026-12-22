@@ -128,7 +128,10 @@ private final class CountingAPI: KarakeepAPI, @unchecked Sendable {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 700),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: view)
+        // Not the tab last chosen by the person running the tests: Web would contact the invented sites.
+        let defaults = UserDefaults(suiteName: "karakeep.tests.detail")!
+        defaults.removePersistentDomain(forName: "karakeep.tests.detail")
+        let host = NSHostingView(rootView: view.defaultAppStorage(defaults))
         host.sizingOptions = []
         window.contentView = host
         window.setContentSize(NSSize(width: width, height: 700))

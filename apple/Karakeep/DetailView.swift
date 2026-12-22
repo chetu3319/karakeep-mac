@@ -11,16 +11,28 @@ struct DetailView: View {
     let library: Library
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
+    @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
 
     var body: some View {
         Group {
             if let bookmark = library.selectedBookmark {
-                ScrollView {
-                    DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 0) {
+                    if bookmark.webURL != nil {
+                        DetailTabPicker(tab: $tab)
+                            .padding(.vertical, Metrics.space2)
+                    }
+                    if tab == .web, let url = bookmark.webURL {
+                        WebTab(bookmarkID: bookmark.id, url: url, library: library)
+                            .id([bookmark.id, url.absoluteString])
+                    } else {
+                        ScrollView {
+                            DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        // A new bookmark is a new column: it starts at the top, with nothing carried over.
+                        .id(bookmark.id)
+                    }
                 }
-                // A new bookmark is a new column: it starts at the top, with nothing carried over.
-                .id(bookmark.id)
             } else {
                 Text("Select a bookmark")
                     .font(.kk.body)
