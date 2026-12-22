@@ -4,14 +4,16 @@ import SwiftUI
 /// The bookmark as the thing it is: a clipping, a ruled card or a document.
 struct BookmarkObject: View {
     let bookmark: Bookmark
+    /// A link's site icon, when it was found on the page.
+    var siteIcon: CGImage?
 
     var body: some View {
         switch bookmark.content {
         case .link(let link):
             if bookmark.kind == .article {
-                ArticleClipping(bookmark: bookmark, link: link)
+                ArticleClipping(bookmark: bookmark, link: link, siteIcon: siteIcon)
             } else {
-                LinkCard(bookmark: bookmark, link: link)
+                LinkCard(bookmark: bookmark, link: link, siteIcon: siteIcon)
             }
         case .text(let text):
             NoteCard(bookmark: bookmark, text: text.text)
@@ -40,6 +42,8 @@ extension Date {
 private struct ArticleClipping: View {
     let bookmark: Bookmark
     let link: LinkContent
+    let siteIcon: CGImage?
+    @ScaledMetric(relativeTo: .title2) private var iconSize = 20
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.space3) {
@@ -52,6 +56,9 @@ private struct ArticleClipping: View {
                         .lineLimit(1)
                         .help(masthead)
                         .frame(maxWidth: .infinity)
+                        // As much on the leading side keeps the masthead centred.
+                        .padding(.leading, siteIcon == nil ? 0 : iconSize + Metrics.space2)
+                        .siteIcon(siteIcon, size: iconSize)
                     VStack(spacing: 2) {
                         Color.kk.ink.frame(height: 1)
                         Color.kk.ink.frame(height: 1)
@@ -127,6 +134,7 @@ private struct RuledCard<Content: View>: View {
 private struct LinkCard: View {
     let bookmark: Bookmark
     let link: LinkContent
+    let siteIcon: CGImage?
     @ScaledMetric(relativeTo: .body) private var lineHeight = 24
     @ScaledMetric(relativeTo: .title2) private var headerSize = 20
 
@@ -140,6 +148,8 @@ private struct LinkCard: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(header)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .siteIcon(siteIcon, size: headerSize)
                 }
                 Color.kk.pink.frame(height: 2)
             }

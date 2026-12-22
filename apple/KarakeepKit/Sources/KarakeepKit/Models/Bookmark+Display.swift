@@ -70,7 +70,7 @@ extension Bookmark {
         return host.isEmpty ? nil : host
     }
 
-    private static func clean(_ string: String?) -> String? {
+    static func clean(_ string: String?) -> String? {
         guard let trimmed = string?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
     }

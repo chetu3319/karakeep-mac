@@ -8,10 +8,14 @@ struct KarakeepApp: App {
     /// The hosted tests run inside this app; they must not sign in to the saved server.
     static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
+    /// Contacts the sites of bookmarked links, so never while testing.
+    static let linkDetails: (any LinkDetailsProviding)? = isHostingTests ? nil : LinkDetailsService()
+
     var body: some Scene {
         Window("Karakeep", id: "main") {
             RootView()
                 .environment(session)
+                .environment(\.linkDetails, Self.linkDetails)
                 .task {
                     if !Self.isHostingTests { await session.restore() }
                 }

@@ -27,5 +27,7 @@ Tests never touch the network or the real Keychain service.
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
-or screenshots. The app only sends GET requests. Do not paste a real key into
+or screenshots. The app only sends GET requests to Karakeep. For a chosen link with
+no saved title, picture or site icon it also reads that page with Apple's
+LinkPresentation, which never gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.
