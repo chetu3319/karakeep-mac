@@ -1,19 +1,32 @@
 import KarakeepKit
 import SwiftUI
 
-/// Title over domain, in a rounded box that lifts when selected. The dotted rule between rows is
+/// Title over domain, in a rounded box that lifts when selected. Every row is the same height. The dotted rule between rows is
 /// drawn by the list, outside the box.
 struct BookmarkRow: View {
     let bookmark: Bookmark
     var isSelected = false
 
     var body: some View {
+        ZStack(alignment: .leading) {
+            // Sizes every row alike: two title lines and a domain, at the current text size.
+            lines(title: " ", domain: " ", reservesSpace: true)
+                .hidden()
+            lines(title: bookmark.displayTitle, domain: bookmark.domain, reservesSpace: false)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Metrics.space2)
+        .background { if isSelected { LiftedBox() } }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func lines(title: String, domain: String?, reservesSpace: Bool) -> some View {
         VStack(alignment: .leading, spacing: Metrics.space1) {
-            Text(bookmark.displayTitle)
+            Text(title)
                 .font(.kk.headline)
                 .foregroundStyle(Color.kk.ink)
-                .lineLimit(2)
-            if let domain = bookmark.domain {
+                .lineLimit(2, reservesSpace: reservesSpace)
+            if let domain {
                 Text(domain)
                     .font(.kk.kicker)
                     .textCase(.uppercase)
@@ -22,10 +35,6 @@ struct BookmarkRow: View {
                     .lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Metrics.space2)
-        .background { if isSelected { LiftedBox() } }
-        .accessibilityElement(children: .combine)
     }
 }
 
