@@ -61,6 +61,31 @@ enum ClientFailure: CaseIterable, CustomTestStringConvertible {
         #expect(request.timeoutInterval == 30)
     }
 
+    @Test func assetDataIsAnAuthorisedGet() async throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0, 1, 2])
+        respond(contentType: "image/png", body: bytes)
+        #expect(try await makeClient().assetData(id: "a/1") == bytes)
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.absoluteString == "https://h/api/assets/a%2F1")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(testKey)")
+    }
+
+    @Test(arguments: [(401, "application/json", KarakeepError.unauthorized),
+                      (404, "application/json", .server(status: 404)),
+                      (200, "text/html; charset=utf-8", .notKarakeep)])
+    func assetDataFailures(status: Int, contentType: String, expected: KarakeepError) async throws {
+        respond(status: status, contentType: contentType, body: Data("<html></html>".utf8))
+        let client = try makeClient()
+        await #expect(throws: expected) { try await client.assetData(id: "a") }
+    }
+
+    @Test func assetDataRefusesMoreThan30MB() async throws {
+        respond(contentType: "image/png", body: Data(count: 30 * 1024 * 1024 + 1))
+        let client = try makeClient()
+        await #expect(throws: KarakeepError.decoding) { try await client.assetData(id: "a") }
+    }
+
     @Test func paging() async throws {
         respond(body: try fixture("bookmarks-page"))
         let page = try await makeClient().bookmarks(cursor: "c1", limit: 10, archived: false)

@@ -94,6 +94,8 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
         try await serve(Request(cursor: cursor, limit: limit, tag: id), id: id)
     }
 
+    func assetData(id: String) async throws(KarakeepError) -> Data { Data(id.utf8) }
+
     /// The answer is fixed when the request is made, however long it is then held.
     private func serve(_ request: Request, id: String?) async throws(KarakeepError) -> Page<Bookmark> {
         let (result, hold) = lock.withLock { () -> (Result<Page<Bookmark>, KarakeepError>, Bool) in
@@ -134,6 +136,19 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         let stats = try JSON.decoder.decode(UserStats.self, from: fixture("stats"))
         #expect(stats == UserStats(numBookmarks: 120, numFavorites: 7, numArchived: 15,
                                    numTags: 9, numLists: 3, numHighlights: 4))
+    }
+
+    @Test func showTagSelectsOnlyKnownTags() async {
+        let library = Library(client: LibraryStub())
+        await library.load()
+        library.showTag(id: "nope")
+        #expect(library.selection == .all)
+        library.showTag(id: "t2")
+        #expect(library.selection == .tag("t2"))
+    }
+
+    @Test func assetDataPassesThrough() async throws {
+        #expect(try await Library(client: LibraryStub()).assetData(id: "a1") == Data("a1".utf8))
     }
 
     @Test func loadSuccess() async {

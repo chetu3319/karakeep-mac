@@ -5,11 +5,13 @@ public struct SectionHeader: View {
     private let number: Int
     private let kicker: String
     private let title: String?
+    private let color: Color
 
-    public init(number: Int, kicker: String, title: String? = nil) {
+    public init(number: Int, kicker: String, title: String? = nil, color: Color = .kk.inkMuted) {
         self.number = number
         self.kicker = kicker
         self.title = title
+        self.color = color
     }
 
     public var body: some View {
@@ -20,7 +22,7 @@ public struct SectionHeader: View {
                 .font(.kk.kicker)
                 .textCase(.uppercase)
                 .tracking(0.88)
-                .foregroundStyle(Color.kk.inkMuted)
+                .foregroundStyle(color)
             if let title {
                 Text(title)
                     .font(.kk.display)

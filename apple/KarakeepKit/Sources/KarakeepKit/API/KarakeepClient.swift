@@ -8,6 +8,7 @@ public protocol KarakeepAPI: Sendable {
     func tags() async throws(KarakeepError) -> [Tag]
     func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
+    func assetData(id: String) async throws(KarakeepError) -> Data
 }
 
 /// Read-only Karakeep client. Has no way to send anything but GET.
@@ -87,6 +88,38 @@ public struct KarakeepClient: KarakeepAPI {
         request(path: "/api/assets/\(Self.segment(id))", query: [])
     }
 
+    /// The largest asset `assetData` will hold in memory.
+    private static let assetLimit = 30 * 1024 * 1024
+
+    /// An asset's bytes. A reply over 30 MB is refused, by its declared length where it has one.
+    public func assetData(id: String) async throws(KarakeepError) -> Data {
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: assetRequest(id: id))
+        } catch {
+            throw .unreachable
+        }
+        // Stops the transfer on any early exit; does nothing once it has finished.
+        defer { bytes.task.cancel() }
+        let http = try Self.successful(response, isProbe: false)
+        // A web page in place of the file means the address leads somewhere else.
+        guard !Self.contentType(http).contains("text/html") else { throw .notKarakeep }
+        guard response.expectedContentLength <= Self.assetLimit else { throw .decoding }
+        var buffer: [UInt8] = []
+        buffer.reserveCapacity(max(0, Int(response.expectedContentLength)))
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count > Self.assetLimit { break }
+            }
+        } catch {
+            throw .unreachable
+        }
+        guard buffer.count <= Self.assetLimit else { throw .decoding }
+        return Data(buffer)
+    }
+
     // MARK: Plumbing
 
     private func pagingQuery(cursor: String?, limit: Int) -> [(String, String)] {
@@ -133,16 +166,24 @@ public struct KarakeepClient: KarakeepAPI {
             // Any transport failure (URLError or cancellation) is reported without its text.
             throw .unreachable
         }
+        let http = try Self.successful(response, isProbe: isProbe)
+        guard Self.contentType(http).contains("json") else { throw .notKarakeep }
+        return data
+    }
+
+    /// The reply as HTTP, if its status is 2xx.
+    private static func successful(_ response: URLResponse, isProbe: Bool) throws(KarakeepError) -> HTTPURLResponse {
         guard let http = response as? HTTPURLResponse else { throw .notKarakeep }
         switch http.statusCode {
-        case 200..<300: break
+        case 200..<300: return http
         case 401, 403: throw .unauthorized
         case 404 where isProbe: throw .notKarakeep
         default: throw .server(status: http.statusCode)
         }
-        let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-        guard contentType.contains("json") else { throw .notKarakeep }
-        return data
+    }
+
+    private static func contentType(_ response: HTTPURLResponse) -> String {
+        response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
     }
 
     private static let unreserved = CharacterSet(charactersIn:

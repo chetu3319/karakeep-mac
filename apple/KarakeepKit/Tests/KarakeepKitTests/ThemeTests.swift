@@ -19,8 +19,17 @@ private struct TokensFile: Decodable {
         struct Token: Decodable { let name: String; let value: String }
         let tokens: [Token]
     }
+    struct Shadow: Decodable {
+        struct Token: Decodable {
+            struct Value: Decodable { let light: String; let dark: String }
+            let name: String
+            let value: Value
+        }
+        let tokens: [Token]
+    }
     let color: Color
     let dots: Dots
+    let shadow: Shadow
 }
 
 private func loadTokens() throws -> TokensFile {
@@ -91,6 +100,37 @@ private func loadTokens() throws -> TokensFile {
         #expect(path.contains(CGPoint(x: px, y: 100)))
         #expect(path.contains(CGPoint(x: 200, y: 100)))
         #expect(path.contains(CGPoint(x: px - 20, y: 2)))
+    }
+
+    @Test func signalKeyLipMatchesTokensJSON() throws {
+        let lip = try #require(try loadTokens().shadow.tokens.first { $0.name == "key-lip-signal" })
+        #expect(lip.value.light == "0 2px 0 \(KeyButtonStyle.signalLip.light)")
+        #expect(lip.value.dark == "0 2px 0 \(KeyButtonStyle.signalLip.dark)")
+    }
+
+    @Test func tornEdgeStaysInBoundsAndNeverChanges() {
+        for width in [1.0, 37, 320, 680] {
+            let rect = CGRect(x: 10, y: 20, width: width, height: 200)
+            let path = TornEdgeShape().path(in: rect)
+            #expect(rect.insetBy(dx: -0.001, dy: -0.001).contains(path.boundingRect), "\(width)")
+            #expect(path == TornEdgeShape().path(in: rect))
+        }
+    }
+
+    @Test func tornEdgeIsTornTopAndBottomOnly() {
+        let path = TornEdgeShape().path(in: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let across = stride(from: 1.0, to: 299, by: 1)
+        #expect(across.contains { !path.contains(CGPoint(x: $0, y: 1)) })
+        #expect(across.contains { !path.contains(CGPoint(x: $0, y: 199)) })
+        #expect(across.allSatisfy { path.contains(CGPoint(x: $0, y: 100)) })
+        #expect(path.contains(CGPoint(x: 0.5, y: 100)) && path.contains(CGPoint(x: 299.5, y: 100)))
+    }
+
+    @Test func foldedCornerIsCutAtTheTopRightOnly() {
+        let path = FoldedCornerShape().path(in: CGRect(x: 0, y: 0, width: 300, height: 200))
+        #expect(!path.contains(CGPoint(x: 296, y: 4)))
+        #expect(path.contains(CGPoint(x: 250, y: 4)))
+        #expect(path.contains(CGPoint(x: 296, y: 50)))
     }
 
     @Test func everyColorGetterMatchesAPaletteToken() {

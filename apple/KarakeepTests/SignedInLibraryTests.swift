@@ -12,6 +12,7 @@ private final class RecordingAPI: KarakeepAPI, @unchecked Sendable {
     var statsCalls: Int { lock.withLock { _stats } }
     var pageCalls: Int { lock.withLock { _pages } }
 
+    func assetData(id: String) async throws(KarakeepError) -> Data { Data() }
     func me() async throws(KarakeepError) -> User { User(id: "u", name: "T", email: nil) }
     func stats() async throws(KarakeepError) -> UserStats {
         lock.withLock { _stats += 1 }

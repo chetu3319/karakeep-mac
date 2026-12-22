@@ -12,9 +12,13 @@ public struct KKColors: Sendable {
     static let shared = KKColors()
 
     static func dynamic(_ name: String) -> Color {
-        guard let token = Palette.tokens[name],
-              let light = Palette.parse(token.light), let dark = Palette.parse(token.dark) else {
-            preconditionFailure("Unknown or malformed colour token \(name)")
+        guard let token = Palette.tokens[name] else { preconditionFailure("Unknown colour token \(name)") }
+        return dynamic(light: token.light, dark: token.dark)
+    }
+
+    static func dynamic(light: String, dark: String) -> Color {
+        guard let light = Palette.parse(light), let dark = Palette.parse(dark) else {
+            preconditionFailure("Malformed colour \(light) / \(dark)")
         }
         #if os(macOS)
         return Color(nsColor: NSColor(name: nil) { appearance in

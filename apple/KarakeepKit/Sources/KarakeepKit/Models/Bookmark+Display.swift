@@ -1,6 +1,49 @@
 import Foundation
 
 extension Bookmark {
+    /// What sort of thing this bookmark is, which decides how it is drawn.
+    public enum Kind: Sendable, Equatable {
+        case article, link, pdf, image, file, note
+
+        public var label: String {
+            switch self {
+            case .article: "Article"
+            case .link: "Link"
+            case .pdf: "PDF"
+            case .image: "Image"
+            case .file: "File"
+            case .note: "Note"
+            }
+        }
+
+        public var systemImage: String {
+            switch self {
+            case .article: "newspaper"
+            case .link: "link"
+            case .pdf: "doc.richtext"
+            case .image: "photo"
+            case .file: "doc"
+            case .note: "note.text"
+            }
+        }
+    }
+
+    /// A link that names an author or a publication date is an article.
+    public var kind: Kind {
+        switch content {
+        case .link(let link):
+            Self.clean(link.author) != nil || link.datePublished != nil ? .article : .link
+        case .text: .note
+        case .asset(let asset):
+            switch asset.assetType {
+            case "pdf": .pdf
+            case "image": .image
+            default: .file
+            }
+        case .unknown: .file
+        }
+    }
+
     /// A non-empty line to show for this bookmark, whatever it carries.
     public var displayTitle: String {
         if let title = Self.clean(title) { return title }

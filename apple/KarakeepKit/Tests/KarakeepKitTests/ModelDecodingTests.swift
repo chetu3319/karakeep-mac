@@ -16,6 +16,45 @@ private func fixture(_ name: String) throws -> Data {
         #expect(user.displayName == "Ada Example")
     }
 
+    private func link(_ fields: String) throws -> LinkContent {
+        let json = #"{"type":"link","url":"https://example.test/a"\#(fields)}"#
+        return try JSON.decoder.decode(LinkContent.self, from: Data(json.utf8))
+    }
+
+    @Test func datePublishedDecodes() throws {
+        #expect(try link(#","datePublished":"2026-03-01T10:00:00.000Z""#).datePublished
+            == Date(timeIntervalSince1970: 1_772_359_200))
+    }
+
+    @Test func badOrMissingDatePublishedIsNil() throws {
+        for fields in [#","datePublished":"last Tuesday""#, #","datePublished":"""#,
+                       #","datePublished":12"#, #","datePublished":null"#, ""] {
+            #expect(try link(fields).datePublished == nil, "\(fields)")
+        }
+    }
+
+    @Test func kindOfEveryContent() {
+        let url = URL(string: "https://example.test/a")!
+        func kind(_ content: BookmarkContent) -> Bookmark.Kind {
+            Bookmark(id: "1", createdAt: .now, content: content).kind
+        }
+        #expect(kind(.link(LinkContent(url: url))) == .link)
+        #expect(kind(.link(LinkContent(url: url, author: "Ada"))) == .article)
+        #expect(kind(.link(LinkContent(url: url, datePublished: .now))) == .article)
+        #expect(kind(.link(LinkContent(url: url, author: " \n "))) == .link)
+        #expect(kind(.text(TextContent(text: "n"))) == .note)
+        #expect(kind(.asset(AssetContent(assetType: "pdf", assetId: "a"))) == .pdf)
+        #expect(kind(.asset(AssetContent(assetType: "image", assetId: "a"))) == .image)
+        #expect(kind(.asset(AssetContent(assetType: "audio", assetId: "a"))) == .file)
+        #expect(kind(.unknown(type: "video")) == .file)
+    }
+
+    @Test func kindLabelsAndSymbols() {
+        let kinds: [Bookmark.Kind] = [.article, .link, .pdf, .image, .file, .note]
+        #expect(kinds.map(\.label) == ["Article", "Link", "PDF", "Image", "File", "Note"])
+        #expect(kinds.map(\.systemImage) == ["newspaper", "link", "doc.richtext", "photo", "doc", "note.text"])
+    }
+
     @Test func userNullNameFallsBack() throws {
         let user = try JSON.decoder.decode(User.self, from: fixture("user-null-name"))
         #expect(user.name == nil)

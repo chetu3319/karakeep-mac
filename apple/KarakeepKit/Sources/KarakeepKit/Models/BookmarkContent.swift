@@ -8,9 +8,11 @@ public struct LinkContent: Sendable, Equatable, Decodable {
     public let favicon: URL?
     public let author: String?
     public let publisher: String?
+    public let datePublished: Date?
 
     public init(url: URL, title: String? = nil, description: String? = nil, imageAssetId: String? = nil,
-                favicon: URL? = nil, author: String? = nil, publisher: String? = nil) {
+                favicon: URL? = nil, author: String? = nil, publisher: String? = nil,
+                datePublished: Date? = nil) {
         self.url = url
         self.title = title
         self.description = description
@@ -18,10 +20,11 @@ public struct LinkContent: Sendable, Equatable, Decodable {
         self.favicon = favicon
         self.author = author
         self.publisher = publisher
+        self.datePublished = datePublished
     }
 
     private enum CodingKeys: String, CodingKey {
-        case url, title, description, imageAssetId, favicon, author, publisher
+        case url, title, description, imageAssetId, favicon, author, publisher, datePublished
     }
 
     public init(from decoder: Decoder) throws {
@@ -36,6 +39,8 @@ public struct LinkContent: Sendable, Equatable, Decodable {
         }
         author = try c.decodeIfPresent(String.self, forKey: .author)
         publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
+        // Nor may a malformed date.
+        datePublished = (try? c.decodeIfPresent(Date.self, forKey: .datePublished)).flatMap { $0 }
     }
 }
 

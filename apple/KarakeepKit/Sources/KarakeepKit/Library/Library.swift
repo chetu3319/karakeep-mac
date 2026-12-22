@@ -70,6 +70,16 @@ public final class Library {
         self.client = client
     }
 
+    /// Selects a tag the sidebar knows; any other id changes nothing.
+    public func showTag(id: Tag.ID) {
+        guard tags.contains(where: { $0.id == id }) else { return }
+        selection = .tag(id)
+    }
+
+    public func assetData(id: String) async throws(KarakeepError) -> Data {
+        try await client.assetData(id: id)
+    }
+
     /// Loads stats, lists, tags and the selection's first page together. Any failing fails the whole
     /// load, keeping earlier data. Lists and tags are fetched only until they have arrived once.
     public func load() async {

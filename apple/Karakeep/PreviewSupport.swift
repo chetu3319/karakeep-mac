@@ -7,6 +7,8 @@ struct PreviewAPI: KarakeepAPI {
     var bookmarks: [Bookmark] = PreviewBookmarks.all
     var libraryError: KarakeepError?
 
+    func assetData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
+
     func me() async throws(KarakeepError) -> User {
         switch result {
         case .success(let user): return user

@@ -49,6 +49,7 @@ private final class StubAPI: KarakeepAPI, @unchecked Sendable {
         Page(items: [], nextCursor: nil)
     }
 
+    func assetData(id: String) async throws(KarakeepError) -> Data { Data() }
     func me() async throws(KarakeepError) -> User {
         if lock.withLock({ gated }) {
             await withCheckedContinuation { c in
