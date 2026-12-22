@@ -10,12 +10,13 @@ import UIKit
 struct DetailView: View {
     let library: Library
     @State private var images = ImageCache()
+    @State private var fills = LinkFills()
 
     var body: some View {
         Group {
             if let bookmark = library.selectedBookmark {
                 ScrollView {
-                    DetailColumn(bookmark: bookmark, library: library, images: images)
+                    DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // A new bookmark is a new column: it starts at the top, with nothing carried over.
@@ -36,17 +37,21 @@ struct DetailColumn: View {
     let bookmark: Bookmark
     let library: Library
     let images: ImageCache
+    var fills = LinkFills()
     @State private var pictureFailed = false
+    @State private var found: LinkFill?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.space6) {
             if let id = pictureID, !pictureFailed {
                 AssetImage(id: id, library: library, images: images) { pictureFailed = true }
+            } else if pictureID == nil, let picture = fill?.picture {
+                PictureFrame(image: picture)
             }
             VStack(alignment: .leading, spacing: Metrics.space2) {
                 kindLine
                 if showsTitle {
-                    Text(bookmark.displayTitle)
+                    Text(bookmark.displayTitle(filledFrom: fill?.details))
                         .font(.kk.readingTitle)
                         .foregroundStyle(Color.kk.ink)
                         .textSelection(.enabled)
@@ -55,12 +60,16 @@ struct DetailColumn: View {
                 }
             }
             keys
-            BookmarkObject(bookmark: bookmark)
+            BookmarkObject(bookmark: bookmark, siteIcon: fill?.icon)
             DetailSections(bookmark: bookmark, library: library)
         }
         .frame(maxWidth: 680, alignment: .leading)
         .padding(Metrics.space8)
+        .fillsGaps(of: bookmark, into: $found, remembering: fills)
     }
+
+    /// What the page itself gave for the parts Karakeep has not saved.
+    private var fill: LinkFill? { found?.bookmark == bookmark ? found : fills[bookmark] }
 
     /// The saved picture of a link, or the image itself.
     private var pictureID: String? {

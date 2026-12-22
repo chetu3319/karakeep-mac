@@ -13,7 +13,7 @@ Choosing another bookmark starts at the top. In order, leaving out whatever a bo
 
 1. **Picture**: the link's saved image (`imageAssetId`), full column width, height at most 260 pt, cropped to fill,
    `radiusMd`, 1 pt `hairline`. While loading, the same space in `paper-sunk`. If it fails, no picture and no gap.
-   Never load `imageUrl` or a favicon: the app talks only to the Karakeep server.
+   Never load `imageUrl` or a favicon. Only "Filling gaps" below contacts any server but Karakeep.
 2. **Kind and source**: SF Symbol + kind in `kicker`/`ink-muted`, then " · " and the domain if any.
    ARTICLE `newspaper`, LINK `link`, PDF `doc.richtext`, IMAGE `photo`, FILE `doc`, NOTE `note.text`.
 3. **Title**: `displayTitle`, `readingTitle` font, `ink`, selectable, wraps in full. For a text bookmark with no title of
@@ -40,6 +40,19 @@ Choosing another bookmark starts at the top. In order, leaving out whatever a bo
    Text in all three is selectable.
 
 Nothing selected: "Select a bookmark", as today.
+
+## Filling gaps (added at the owner's request)
+When Karakeep saved no title, no picture or no site icon for the chosen link, Apple's LinkPresentation looks at the page.
+- A saved value always wins, and nothing is written back. LinkPresentation knows only title, picture and icon: author,
+  publisher, description and date still come from Karakeep alone.
+- Only the chosen link, only http/https, after 300 ms on it. Leaving stops the wait; the limit is 15 s. The site gets no
+  API key.
+- Kept in the app's caches folder: what was found for 30 days, a failure for an hour.
+- All parts appear together, so the column moves at most once. No space is held for a picture, as most pages without a
+  saved one have none. Pictures under 320 px wide are left out. If nothing is found, the view stays as it was.
+- The icon sits at the trailing end of the card's header line, 20 pt. A favicon Karakeep saved is not drawn.
+- `LinkMetadata` (macOS 27) reports its timeout and cancellation only once the site answers, so `LinkDetailsService` has
+  its own.
 
 ## KarakeepKit
 - `LinkContent.datePublished: Date?`; malformed or missing → nil, never a failed page.

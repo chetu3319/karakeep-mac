@@ -32,21 +32,13 @@ final class ImageCache {
     }
 }
 
-/// A saved picture from the Karakeep server: full width, cropped to fill, `paper-sunk` until it arrives.
-struct AssetImage: View {
-    let id: String
-    let library: Library
-    let images: ImageCache
-    /// Called when there is no picture to show, so the caller can drop the space.
-    let onFailure: () -> Void
-
-    /// The picture last loaded, and which asset it belongs to.
-    @State private var loaded: (id: String, image: CGImage)?
+/// The picture at the top of the detail column: full width, cropped to fill, `paper-sunk` until there is one.
+struct PictureFrame: View {
+    let image: CGImage?
 
     private static let height: CGFloat = 260
 
     var body: some View {
-        let image = loaded?.id == id ? loaded?.image : images[id]
         let shape = RoundedRectangle(cornerRadius: Metrics.radiusMd)
         Color.kk.paperSunk
             .frame(maxWidth: .infinity)
@@ -62,6 +54,23 @@ struct AssetImage: View {
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color.kk.hairline, lineWidth: 1) }
             .accessibilityHidden(true)
+    }
+}
+
+/// A saved picture from the Karakeep server.
+struct AssetImage: View {
+    let id: String
+    let library: Library
+    let images: ImageCache
+    /// Called when there is no picture to show, so the caller can drop the space.
+    let onFailure: () -> Void
+
+    /// The picture last loaded, and which asset it belongs to.
+    @State private var loaded: (id: String, image: CGImage)?
+
+    var body: some View {
+        let image = loaded?.id == id ? loaded?.image : images[id]
+        PictureFrame(image: image)
             .task(id: id) { await load() }
     }
 
