@@ -7,6 +7,8 @@ import KarakeepKit
 private final class RecordingAPI: KarakeepAPI, @unchecked Sendable {
     private let lock = NSLock()
     private var _stats = 0, _pages = 0
+    private var _listsAsked: [String] = []
+    var listsAsked: [String] { lock.withLock { _listsAsked } }
     var statsCalls: Int { lock.withLock { _stats } }
     var pageCalls: Int { lock.withLock { _pages } }
 
@@ -15,10 +17,11 @@ private final class RecordingAPI: KarakeepAPI, @unchecked Sendable {
         lock.withLock { _stats += 1 }
         return UserStats(numBookmarks: 3, numFavorites: 0, numArchived: 0, numTags: 0, numLists: 0, numHighlights: 0)
     }
-    func lists() async throws(KarakeepError) -> [BookmarkList] { [] }
+    func lists() async throws(KarakeepError) -> [BookmarkList] { [BookmarkList(id: "l1", name: "Reading")] }
     func tags() async throws(KarakeepError) -> [KarakeepKit.Tag] { [] }
     func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
-        Page(items: [], nextCursor: nil)
+        lock.withLock { _listsAsked.append(id) }
+        return Page(items: [], nextCursor: nil)
     }
     func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
         Page(items: [], nextCursor: nil)
@@ -43,5 +46,42 @@ private final class RecordingAPI: KarakeepAPI, @unchecked Sendable {
         }
         #expect(api.statsCalls == 1)
         #expect(api.pageCalls == 1)
+    }
+
+    /// Without this the app under test would sign in with the saved key and call the real server.
+    @Test func hostAppDoesNotRestoreUnderTest() {
+        #expect(KarakeepApp.isHostingTests)
+    }
+
+    /// Choosing a row in the real sidebar loads that list.
+    @Test func selectingAListLoadsIt() async throws {
+        let api = RecordingAPI()
+        // Fold state must not come from what the person running the tests last folded.
+        let defaults = try #require(UserDefaults(suiteName: "karakeep.tests"))
+        defaults.removePersistentDomain(forName: "karakeep.tests")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SignedInLibrary(client: api).defaultAppStorage(defaults))
+        window.orderBack(nil)
+        defer { window.close() }
+
+        // All, the rule, the "Lists" header, then the one list.
+        var sidebar: NSTableView?
+        for _ in 0..<50 where sidebar == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            sidebar = window.contentView.flatMap { tables(in: $0) }?.first { $0 is NSOutlineView && $0.numberOfRows == 4 }
+        }
+        let table = try #require(sidebar)
+        table.selectRowIndexes([3], byExtendingSelection: false)
+        for _ in 0..<50 where api.listsAsked.isEmpty {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(api.listsAsked == ["l1"])
+        #expect(api.pageCalls == 1)
+    }
+
+    private func tables(in view: NSView) -> [NSTableView] {
+        ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap { tables(in: $0) }
     }
 }

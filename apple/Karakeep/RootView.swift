@@ -39,7 +39,7 @@ struct SignedInLibrary: View {
     var body: some View {
         if let library {
             LibraryView(library: library)
-                .task { await library.load() }
+                .task(id: library.selection) { await library.load() }
         } else {
             Text("Not signed in.")
                 .font(.kk.body)

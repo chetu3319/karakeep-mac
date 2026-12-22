@@ -15,12 +15,12 @@ struct BookmarkListView: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
-            Text("All bookmarks")
+            Text(library.title)
                 .font(.kk.display)
                 .foregroundStyle(Color.kk.ink)
-                .lineLimit(1)
-            if let total = library.total {
-                Text(total.formatted())
+                .lineLimit(2)
+            if let count = library.count {
+                Text(count.formatted())
                     .font(.kk.numeral)
                     .foregroundStyle(Color.kk.inkMuted)
             }
@@ -43,6 +43,13 @@ struct BookmarkListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if library.bookmarks.isEmpty, library.phase == .loading || library.phase == .idle {
             ProgressView().controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if library.bookmarks.isEmpty, library.phase == .loaded, !library.hasMore {
+            Text("No bookmarks here yet.")
+                .font(.kk.body)
+                .foregroundStyle(Color.kk.inkMuted)
+                .multilineTextAlignment(.center)
+                .padding(Metrics.space4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             list

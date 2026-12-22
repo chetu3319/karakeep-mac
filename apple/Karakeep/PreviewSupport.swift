@@ -17,7 +17,7 @@ struct PreviewAPI: KarakeepAPI {
     func stats() async throws(KarakeepError) -> UserStats {
         if let libraryError { throw libraryError }
         return UserStats(numBookmarks: bookmarks.count, numFavorites: 0, numArchived: 0,
-                         numTags: 0, numLists: 0, numHighlights: 0)
+                         numTags: PreviewSidebar.tags.count, numLists: PreviewSidebar.lists.count, numHighlights: 0)
     }
 
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
@@ -27,12 +27,12 @@ struct PreviewAPI: KarakeepAPI {
 
     func lists() async throws(KarakeepError) -> [BookmarkList] {
         if let libraryError { throw libraryError }
-        return []
+        return PreviewSidebar.lists
     }
 
     func tags() async throws(KarakeepError) -> [Tag] {
         if let libraryError { throw libraryError }
-        return []
+        return PreviewSidebar.tags
     }
 
     func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
@@ -58,6 +58,22 @@ enum PreviewBookmarks {
         id: "b3", createdAt: .now,
         content: .asset(AssetContent(assetType: "pdf", assetId: "a1", fileName: "field-guide-to-paper.pdf")))
     static let all = [link, note, pdf]
+}
+
+/// Invented lists (nested, one without an emoji) and tags.
+enum PreviewSidebar {
+    static let lists = [
+        BookmarkList(id: "l1", name: "Reading", icon: "📚"),
+        BookmarkList(id: "l2", name: "Typography", icon: "🔤", parentId: "l1"),
+        BookmarkList(id: "l3", name: "Letterpress and other slow ways to print", icon: "🗄️", parentId: "l2"),
+        BookmarkList(id: "l4", name: "Workshop", icon: "book"),
+    ]
+    static let tags = [
+        Tag(id: "t1", name: "design", numBookmarks: 24),
+        Tag(id: "t2", name: "paper", numBookmarks: 11),
+        Tag(id: "t3", name: "tools", numBookmarks: 11),
+        Tag(id: "t4", name: "gardening", numBookmarks: 2),
+    ]
 }
 
 @MainActor
