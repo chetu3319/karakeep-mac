@@ -16,6 +16,7 @@ private final class CountingAPI: KarakeepAPI, @unchecked Sendable {
         return try await base.assetData(id: id)
     }
 
+    func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
     func me() async throws(KarakeepError) -> User { try await base.me() }
     func stats() async throws(KarakeepError) -> UserStats { try await base.stats() }
     func lists() async throws(KarakeepError) -> [BookmarkList] { try await base.lists() }

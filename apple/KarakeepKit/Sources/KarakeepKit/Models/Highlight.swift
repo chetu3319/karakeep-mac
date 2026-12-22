@@ -1,6 +1,6 @@
 import Foundation
 
-public enum HighlightColor: String, Sendable, Equatable, Decodable {
+public enum HighlightColor: String, Sendable, Equatable, Decodable, CaseIterable {
     case yellow, red, green, blue
 
     public init(from decoder: Decoder) throws {

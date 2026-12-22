@@ -80,6 +80,10 @@ public final class Library {
         try await client.assetData(id: id)
     }
 
+    public func highlights(forBookmark id: Bookmark.ID) async throws(KarakeepError) -> [Highlight] {
+        try await client.highlights(forBookmark: id)
+    }
+
     /// Loads stats, lists, tags and the selection's first page together. Any failing fails the whole
     /// load, keeping earlier data. Lists and tags are fetched only until they have arrived once.
     public func load() async {

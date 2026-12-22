@@ -68,6 +68,7 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     /// Takes the held request so that a second one can be held too.
     func takeGate() -> CheckedContinuation<Void, Never>? { lock.withLock { gate.take() } }
 
+    func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
     func me() async throws(KarakeepError) -> User { User(id: "u", name: "U") }
 
     func stats() async throws(KarakeepError) -> UserStats {

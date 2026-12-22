@@ -9,6 +9,7 @@ public protocol KarakeepAPI: Sendable {
     func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func assetData(id: String) async throws(KarakeepError) -> Data
+    func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight]
 }
 
 /// Read-only Karakeep client. Has no way to send anything but GET.
@@ -79,6 +80,7 @@ public struct KarakeepClient: KarakeepAPI {
                                query: pagingQuery(cursor: cursor, limit: limit))
     }
 
+    /// Every highlight on a bookmark; the server sends them all at once.
     public func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] {
         try await fetch(HighlightsEnvelope.self, path: "/api/v1/bookmarks/\(Self.segment(id))/highlights").highlights
     }

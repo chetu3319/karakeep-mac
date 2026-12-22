@@ -41,6 +41,11 @@ struct PreviewAPI: KarakeepAPI {
         return data as Data
     }()
 
+    func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] {
+        if let libraryError { throw libraryError }
+        return PreviewBookmarks.highlights.filter { $0.bookmarkId == id }
+    }
+
     func me() async throws(KarakeepError) -> User {
         switch result {
         case .success(let user): return user
@@ -131,6 +136,10 @@ enum PreviewBookmarks {
         content: .link(LinkContent(
             url: url("https://archive.example.edu/collections/" + String(repeating: "pamphlets-", count: 20)),
             publisher: "The Very Long Named Society for the Preservation of Printed Ephemera and Related Matters")))
+    static let highlights = [
+        Highlight(id: "h1", bookmarkId: "b1", startOffset: 0, endOffset: 0,
+                  text: "A short collection of habits for screens"),
+    ]
     static let all = [link, note, pdf, article, image, file, everything, long]
 }
 
