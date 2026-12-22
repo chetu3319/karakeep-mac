@@ -6,7 +6,7 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: $library.selection) {
-            Label(SidebarItem.all.title, systemImage: SidebarItem.all.systemImage)
+            Label("All bookmarks", systemImage: "tray.full")
                 .tag(SidebarItem.all)
         }
         .listStyle(.sidebar)

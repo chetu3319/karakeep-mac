@@ -24,6 +24,26 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
         return Page(items: bookmarks, nextCursor: nil)
     }
+
+    func lists() async throws(KarakeepError) -> [BookmarkList] {
+        if let libraryError { throw libraryError }
+        return []
+    }
+
+    func tags() async throws(KarakeepError) -> [Tag] {
+        if let libraryError { throw libraryError }
+        return []
+    }
+
+    func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        if let libraryError { throw libraryError }
+        return Page(items: bookmarks, nextCursor: nil)
+    }
+
+    func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        if let libraryError { throw libraryError }
+        return Page(items: bookmarks, nextCursor: nil)
+    }
 }
 
 /// Invented bookmarks: a link, a text note and a PDF.

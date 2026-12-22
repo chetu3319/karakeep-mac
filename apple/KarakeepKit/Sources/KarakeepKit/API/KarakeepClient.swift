@@ -4,6 +4,10 @@ public protocol KarakeepAPI: Sendable {
     func me() async throws(KarakeepError) -> User
     func stats() async throws(KarakeepError) -> UserStats
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark>
+    func lists() async throws(KarakeepError) -> [BookmarkList]
+    func tags() async throws(KarakeepError) -> [Tag]
+    func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
+    func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
 }
 
 /// Read-only Karakeep client. Has no way to send anything but GET.

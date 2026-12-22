@@ -20,3 +20,15 @@ public struct BookmarkList: Sendable, Equatable, Decodable, Identifiable {
         self.query = query
     }
 }
+
+extension BookmarkList {
+    /// The list's icon when it is a single emoji, which is what Karakeep's picker stores; else nil.
+    public var emoji: String? {
+        guard let icon = icon?.trimmingCharacters(in: .whitespacesAndNewlines), icon.count == 1,
+              let scalars = icon.first?.unicodeScalars, let first = scalars.first?.properties else { return nil }
+        // Digits, "#" and "©" count as emoji to Unicode but are drawn as text unless U+FE0F follows.
+        let drawnAsEmoji = first.isEmojiPresentation || scalars.contains("\u{FE0F}")
+            || (first.isEmoji && scalars.first!.value >= 0x2000)
+        return drawnAsEmoji ? icon : nil
+    }
+}

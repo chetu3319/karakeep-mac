@@ -40,6 +40,15 @@ private final class StubAPI: KarakeepAPI, @unchecked Sendable {
         Page(items: [], nextCursor: nil)
     }
 
+    func lists() async throws(KarakeepError) -> [BookmarkList] { [] }
+    func tags() async throws(KarakeepError) -> [KarakeepKit.Tag] { [] }
+    func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        Page(items: [], nextCursor: nil)
+    }
+    func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        Page(items: [], nextCursor: nil)
+    }
+
     func me() async throws(KarakeepError) -> User {
         if lock.withLock({ gated }) {
             await withCheckedContinuation { c in

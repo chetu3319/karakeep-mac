@@ -15,6 +15,14 @@ private final class RecordingAPI: KarakeepAPI, @unchecked Sendable {
         lock.withLock { _stats += 1 }
         return UserStats(numBookmarks: 3, numFavorites: 0, numArchived: 0, numTags: 0, numLists: 0, numHighlights: 0)
     }
+    func lists() async throws(KarakeepError) -> [BookmarkList] { [] }
+    func tags() async throws(KarakeepError) -> [KarakeepKit.Tag] { [] }
+    func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        Page(items: [], nextCursor: nil)
+    }
+    func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        Page(items: [], nextCursor: nil)
+    }
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
         lock.withLock { _pages += 1 }
         return Page(items: PreviewBookmarks.all, nextCursor: nil)
