@@ -23,6 +23,20 @@ target macOS 27). No setup or third-party packages.
 
 Tests never touch the network or the real Keychain service.
 
+`LiveSiteTests` loads real pages (redirects, downloads, sign-ins, a crash) from a
+small site on this Mac, and is skipped unless that is running:
+
+    python3 scripts/web-tab-site.py 59997 &
+    TEST_RUNNER_WEB_TAB_SITE_PORT=59997 xcodebuild test -project Karakeep.xcodeproj \
+      -scheme Karakeep -destination 'platform=macOS' -only-testing:KarakeepTests/LiveSiteTests
+
+## The Web tab
+
+A web link has two tabs, Details and Web. Web loads the live page in a `WKWebView`
+(`BrowserPage.swift`) and marks the bookmark's highlights on it (`PageMarks.js`, run in
+its own content world; the page is never changed). The site is loaded only while Web
+is open. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
+
 ## API key handling
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).

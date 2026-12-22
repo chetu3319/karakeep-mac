@@ -240,6 +240,9 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         page.receive(.status(token: 0, found: 0, settled: true))
         page.receive(.note(token: 0, id: "h", box: CGRect(x: 0, y: 0, width: 5, height: 5)))
         #expect(page.found == 1 && page.openNote == nil)
+        // Nor does a note open where the page isn't.
+        for token in 1...9 { page.receive(.note(token: token, id: "h", box: CGRect(x: 9_000, y: 9_000, width: 5, height: 5))) }
+        #expect(page.openNote == nil)
     }
 
     /// A real click on a noted mark opens its note; scrolling closes it.

@@ -59,4 +59,6 @@ Transport Security. No new entitlement.
    stale results, page closed when left.
 4. ATS exception, all tests, Debug build, screenshots of stub data, review.
 
-Tests never touch the network: pages are `loadSimulatedRequest` HTML and failures use a closed local port.
+Tests never touch the network: pages are `loadSimulatedRequest` HTML and failures use a closed local port. Real
+redirects, downloads, cookies and a killed web process are tested against a local site when it is running
+(`LiveSiteTests`, `apple/README.md`).

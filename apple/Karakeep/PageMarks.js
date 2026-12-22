@@ -246,7 +246,10 @@
     // The page may have replaced the list of sheets.
     if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
     const groups = new Map()
-    const add = (name, range) => groups.set(name, [...(groups.get(name) ?? []), range])
+    const add = (name, range) => {
+      if (!groups.has(name)) groups.set(name, new Highlight())
+      groups.get(name).add(range)
+    }
     for (const { item, ranges } of job.marks) {
       for (const range of ranges) {
         const element = range.startContainer.parentElement
@@ -257,8 +260,7 @@
       }
     }
     erase()
-    for (const [name, ranges] of groups) {
-      const highlight = new Highlight(...ranges)
+    for (const [name, highlight] of groups) {
       highlight.priority = name.startsWith('note') ? 1 : 0
       CSS.highlights.set(NAME + name, highlight)
     }

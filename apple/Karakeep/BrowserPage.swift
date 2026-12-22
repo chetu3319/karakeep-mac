@@ -222,7 +222,9 @@ final class BrowserPage: NSObject {
         case .note(let token, let id, let box):
             guard token == self.token, case .loaded(let all) = highlights,
                   let text = all.first(where: { $0.id == id }).flatMap(PageMarks.note) else { return }
-            openNote = Note(id: id, text: text, box: box.intersection(webView.bounds))
+            let visible = box.intersection(webView.bounds)
+            guard !visible.isNull else { return }
+            openNote = Note(id: id, text: text, box: visible)
         }
     }
 }
