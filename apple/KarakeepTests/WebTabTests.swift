@@ -319,8 +319,11 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         defer { window.close() }
         for bookmark in PreviewBookmarks.all {
             library.selectedBookmarkID = bookmark.id
+            func isRight() -> Bool { (picker(in: window) != nil) == (bookmark.webURL != nil) }
+            try await wait("tabs for \(bookmark.id)") { isRight() }
+            // And it stays that way.
             try await Task.sleep(for: .milliseconds(150))
-            #expect((picker(in: window) != nil) == (bookmark.webURL != nil), "\(bookmark.id)")
+            #expect(isRight(), "\(bookmark.id)")
         }
     }
 
@@ -351,8 +354,7 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         // The note's details were shown, but no link's were while Web was chosen.
         #expect(details.asked == ["b1", "b2"])
 
-        let control = try #require(picker(in: window))
-        #expect(control.selectedSegment == 1)
+        try await wait("Web chosen") { picker(in: window)?.selectedSegment == 1 }
         defaults.set("details", forKey: DetailTab.storageKey)
         try await wait("details") { details.asked.last == "b4" }
         #expect(site.loads.count == 2)
