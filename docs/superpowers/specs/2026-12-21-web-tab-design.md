@@ -1,27 +1,33 @@
 # Phase 2: Web tab — design and plan (short)
 
 Date: 2026-12-21 · Approved by the owner in chat · Branch: `phase-2/web-tab` off `phase-1/detail-view`
+Changed 2026-12-23 after the owner tried it: no bar above the page, and the page is part of the pane.
 Follows the detail view design. Look: `apple/design/README.md`, component HighlightMarks. Read-only towards Karakeep:
 no creating, editing or deleting highlights, and no click-to-jump list.
 
 ## What the owner sees
-- **Details | Web**: the system segmented control at the top of the detail pane, only for http/https links. Notes, PDFs
+- **Details | Web**: the system segmented control in the window's toolbar, over the detail pane and in
+  the same place for both, only for http/https links. Notes, PDFs
   and files look as before. Details is the existing column, unchanged. The last choice is kept (`detail.tab`), also
   while a bookmark without tabs is shown.
-- **Web**: a bar with back, forward, reload (stop while loading), the page's host, the highlight count and "Open in
-  Safari" (opens the page on screen). The page fills the rest, with a thin line of real progress at its top edge.
-- **Site contact** only while Web is open. Leaving Web, or the bookmark, closes the page: nothing keeps running unseen.
-  Coming back loads it again. Sound never starts by itself.
+- **Web**: only the page, edge to edge in the pane and under the toolbar like the Details column, with the system's scroll
+  edge. No bar, address or count. The pane's own background shows until the page first paints. A thin line of real
+  progress lies over the page's top edge while it loads.
+- **Back, forward, reload**: swipe, the page's own context menu, or View > Back (⌘[), Forward (⌘]) and Reload Page (⌘R),
+  which are enabled only while Web shows.
+- **Site contact** starts when Web is first chosen for a bookmark. Behind Details the page is kept, hidden and with its
+  media paused, so coming back is instant and in the same place. Choosing another bookmark closes it. Sound never starts
+  by itself.
 - **Links** open in the tab, `target=_blank` too. Pages cannot open windows without a click. Anything but http/https is
   not loaded. Sign-ins persist (the default website data store).
-- **Failures** cover the page with what happened, "Try again", and "Back to page" if one is still there underneath. A
-  crash of the web process and a file that can't be shown are failures; a cancelled load is not.
+- **Failures** cover the page with what happened, "Try again", and "Back to page" if one is still there underneath. A file that
+  can't be shown offers "Open in browser", as there is no other way to it from there. A crash of the web process and a file that can't be shown are failures; a cancelled load is not.
 - **Marks**: the four `mark-*` tokens. Light text gets the token's dark value (translucent, so the page shows through),
   dark text the light value, decided by the page's own text colour, not the app's theme. With a note: the dotted
   `dots-note` underline in `ink-muted`; clicking shows the note as plain text in a system popover. A link inside a
   mark still works as a link.
-- **Count**: "3 highlights", "1 highlight", "No highlights"; "2 of 3 found" once the page has settled; "Couldn't load
-  highlights" if the server didn't answer (the page still works). On any other page there is no count and no mark.
+- **Highlights the server didn't send**, or that aren't on the page, are simply not marked. Reloading asks again. On any
+  other page there are no marks.
 
 ## Choices
 - **`WKWebView` in an `NSViewRepresentable`, not SwiftUI's `WebView`/`WebPage`.** `WebPage` (macOS 27.3 SDK) has no
@@ -49,7 +55,7 @@ server address. Messages carry the token of the request they answer, and are che
 Transport Security. No new entitlement.
 
 ## Plan
-1. **KarakeepKit** `Web/`: `Bookmark.webURL`, `PageAddress` (same page?), `LinkPolicy`, `HighlightCount` (text),
+1. **KarakeepKit** `Web/`: `Bookmark.webURL`, `PageAddress` (same page?), `LinkPolicy`,
    `WebFailure` (from `NSError`); `highlights(forBookmark:)` in `KarakeepAPI` and `Library`. The endpoint returns every
    highlight at once: no paging. Tests for each.
 2. **App** `PageMarks.js` and `PageMarks.swift` (arguments, message parsing). Tests in a real `WKWebView` on local HTML:

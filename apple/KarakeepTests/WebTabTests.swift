@@ -90,9 +90,11 @@ private final class CountingDetails: LinkDetailsProviding, @unchecked Sendable {
 
 @MainActor private func painted(_ webView: WKWebView) async throws -> [String] {
     try await webView.callAsyncJavaScript(
-        "return [...CSS.highlights.values()].flatMap((h) => [...h].map((r) => r.toString()))",
+        "return [...CSS.highlights].filter(([n]) => !n.includes('note')).flatMap(([, h]) => [...h].map((r) => r.toString()))",
         arguments: [:], contentWorld: PageMarks.world) as? [String] ?? []
 }
+
+@MainActor private func isMarked(_ page: BrowserPage) async throws -> Bool { try await painted(page.webView) == ["Some words"] }
 
 private func highlight(_ text: String, id: String = "h", bookmark: String = "b", note: String? = nil) -> Highlight {
     Highlight(id: id, bookmarkId: bookmark, startOffset: 0, endOffset: text.count, text: text, note: note)
@@ -107,7 +109,7 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         async throws -> (BrowserPage, StubSite) {
         let site = StubSite(others.merging([Self.home: html]) { $1 })
         let page = BrowserPage(url: URL(string: Self.home)!, source: site.source)
-        page.highlights = .loaded(highlights)
+        page.highlights = highlights
         page.loadBookmark()
         try await wait("load") { page.isBookmarkPage && !page.isLoading }
         return (page, site)
@@ -117,33 +119,34 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         _ = try await page.webView.callAsyncJavaScript(script, arguments: [:], contentWorld: .page)
     }
 
-    @Test func countsWhatItFinds() async throws {
-        let (page, _) = try await open("<p>Some words</p>", highlights: [highlight("Some words"), highlight("Gone", id: "2")])
-        #expect(page.countText == "2 highlights")
-        try await wait("settle") { page.found != nil }
-        #expect(page.countText == "1 of 2 found")
-        page.highlights = .failed
-        #expect(page.countText == "Couldn't load highlights")
+    @Test func highlightsCanComeAfterThePage() async throws {
+        let (page, _) = try await open("<p>Some words</p>", highlights: [])
+        #expect(try await painted(page.webView).isEmpty)
+        page.highlights = [highlight("Some words"), highlight("Gone", id: "2")]
+        try await wait("mark") { try await isMarked(page) }
+        page.highlights = []
         try await wait("clear") { try await painted(page.webView).isEmpty }
-        page.highlights = .loaded([])
-        #expect(page.countText == "No highlights")
-        // Highlights that arrive after the page are marked too.
-        page.highlights = .loaded([highlight("Some words")])
-        try await wait("mark") { page.found == 1 }
-        #expect(try await painted(page.webView) == ["Some words"])
+    }
+
+    /// The pane shows until then, so there is no white flash.
+    @Test func theFirstPaintIsNoticed() async throws {
+        let site = StubSite([Self.home: "<p>Some words</p>"])
+        let page = BrowserPage(url: URL(string: Self.home)!, source: site.source)
+        #expect(!page.hasPainted)
+        page.loadBookmark()
+        try await wait("paint") { page.hasPainted }
     }
 
     @Test func newWindowLinksOpenHereAndAreNotTheBookmark() async throws {
         let other = "https://example.test/other"
         let (page, site) = try await open("<p>Some words</p><a id=link target=_blank href='/other'>x</a>",
                                           others: [other: "<p>Some words</p>"])
-        try await wait("mark") { page.found == 1 }
+        try await wait("mark") { try await isMarked(page) }
         try await run("document.getElementById('link').click()", in: page)
         try await wait("other page") { page.url?.path() == "/other" && !page.isLoading }
         #expect(site.loads == [Self.home, other])
         #expect(!page.isBookmarkPage)
-        #expect(page.countText == nil)
-        #expect(try await painted(page.webView).isEmpty)
+        try await wait("clear") { try await painted(page.webView).isEmpty }
         #expect(page.canGoBack)
     }
 
@@ -160,20 +163,19 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
 
     @Test func inPageNavigation() async throws {
         let (page, _) = try await open("<p>Some words</p>")
-        try await wait("mark") { page.found == 1 }
+        try await wait("mark") { try await isMarked(page) }
         page.receive(.touched)
         // Tidying its own address, or jumping to a heading: still the bookmark's page.
         try await run("history.replaceState({}, '', '/tidy'); location.hash = 'part'", in: page)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(page.isBookmarkPage && page.found == 1)
+        #expect(page.isBookmarkPage)
+        #expect(try await isMarked(page))
         // A script-drawn page change.
         try await run("history.pushState({}, '', '/elsewhere')", in: page)
         try await wait("left") { !page.isBookmarkPage }
-        #expect(page.countText == nil)
         try await wait("cleared") { try await painted(page.webView).isEmpty }
         try await run("history.back()", in: page)
-        try await wait("back") { page.isBookmarkPage && page.found == 1 }
-        #expect(try await painted(page.webView) == ["Some words"])
+        try await wait("back") { page.isBookmarkPage ? try await isMarked(page) : false }
     }
 
     /// Before the reader does anything, a page that moves on by itself is still arriving.
@@ -191,7 +193,6 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         try await wait("failure") { page.failure != nil }
         #expect(page.failure?.reason == .cannotConnect)
         #expect(!page.canDismissFailure)
-        #expect(page.countText == nil)
         site.pages[Self.home] = "<p>Some words</p>"
         page.retry()
         try await wait("load") { page.isBookmarkPage }
@@ -201,15 +202,14 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
 
     @Test func aFailedLinkKeepsThePageUnderneath() async throws {
         let (page, _) = try await open("<p>Some words</p><a id=link href='\(StubSite.dead)'>x</a>")
-        try await wait("mark") { page.found == 1 }
+        try await wait("mark") { try await isMarked(page) }
         try await run("document.getElementById('link').click()", in: page)
         try await wait("failure") { page.failure != nil }
         #expect(page.failure == WebFailure(.cannotConnect, url: StubSite.dead))
         #expect(page.canDismissFailure)
         page.goBack()
-        #expect(page.failure == nil && page.isBookmarkPage && page.countText == "1 highlight")
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(page.shownURL.absoluteString == Self.home)
+        #expect(page.failure == nil && page.isBookmarkPage)
+        #expect(try await isMarked(page))
     }
 
     @Test func aStoppedOrReplacedLoadIsNoFailure() async throws {
@@ -220,7 +220,7 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         try await Task.sleep(for: .milliseconds(500))
         #expect(page.failure == nil)
         page.loadBookmark()
-        page.stop()
+        page.webView.stopLoading()
         try await Task.sleep(for: .milliseconds(300))
         #expect(page.failure == nil)
     }
@@ -231,29 +231,29 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         page.webViewWebContentProcessDidTerminate(page.webView)
         #expect(page.failure?.reason == .crashed)
         #expect(!page.canDismissFailure)
-        #expect(page.countText == nil)
     }
 
     @Test func staleAnswersAreDropped() async throws {
         let (page, _) = try await open("<p>Some words</p>", highlights: [highlight("Some words", note: " Why \n")])
-        try await wait("mark") { page.found == 1 }
-        page.receive(.status(token: 0, found: 0, settled: true))
+        try await wait("mark") { try await isMarked(page) }
         page.receive(.note(token: 0, id: "h", box: CGRect(x: 0, y: 0, width: 5, height: 5)))
-        #expect(page.found == 1 && page.openNote == nil)
+        #expect(page.openNote == nil)
         // Nor does a note open where the page isn't.
         for token in 1...9 { page.receive(.note(token: token, id: "h", box: CGRect(x: 9_000, y: 9_000, width: 5, height: 5))) }
         #expect(page.openNote == nil)
     }
 
     /// A real click on a noted mark opens its note; scrolling closes it.
-    @Test func clickingAMarkShowsItsNote() async throws {
+    @Test(arguments: [0.0, 52]) func clickingAMarkShowsItsNote(inset: Double) async throws {
         let (page, _) = try await open("<p style='margin:0;height:3000px;font:24px/40px Courier'>Some words</p>",
                                        highlights: [highlight("Some words", note: " Why \n")])
-        try await wait("mark") { page.found == 1 }
+        try await wait("mark") { try await isMarked(page) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         page.webView.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        // As under the window's toolbar.
+        page.webView.obscuredContentInsets = NSEdgeInsets(top: inset, left: 0, bottom: 0, right: 0)
         window.contentView = page.webView
         window.orderBack(nil)
         defer { window.close() }
@@ -261,14 +261,14 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             // 60 from the left, 28 from the top, where the first line is.
             let event = try #require(NSEvent.mouseEvent(
-                with: kind, location: NSPoint(x: 60, y: 400 - 28), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                with: kind, location: NSPoint(x: 60, y: 400 - 28 - inset), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
             if kind == .leftMouseDown { page.webView.mouseDown(with: event) } else { page.webView.mouseUp(with: event) }
         }
         try await wait("note") { page.openNote != nil }
         let note = try #require(page.openNote)
         #expect(note.text == "Why")
-        #expect(note.box.contains(CGPoint(x: 60, y: 28)), "\(note.box)")
+        #expect(note.box.contains(CGPoint(x: 60, y: 28 + inset)), "\(note.box)")
         try await run("window.scrollTo(0, 200)", in: page)
         try await wait("closed") { page.openNote == nil }
     }
@@ -295,10 +295,14 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: DetailView(library: library)
+        let host = NSHostingController(rootView: DetailView(library: library)
             .environment(\.webSource, site.source)
             .environment(\.linkDetails, details)
             .defaultAppStorage(defaults))
+        host.sizingOptions = []
+        host.sceneBridgingOptions = .all
+        window.contentViewController = host
+        window.setContentSize(NSSize(width: 700, height: 600))
         window.orderBack(nil)
         return window
     }
@@ -307,7 +311,8 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         func find(_ view: NSView) -> NSSegmentedControl? {
             (view as? NSSegmentedControl) ?? view.subviews.lazy.compactMap(find).first
         }
-        return window.contentView.flatMap(find)
+        // The tabs are in the window's toolbar.
+        return window.contentView?.superview.flatMap(find)
     }
 
     private func address(_ bookmark: Bookmark) -> String { bookmark.webURL!.absoluteString }
@@ -355,9 +360,15 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         #expect(details.asked == ["b1", "b2"])
 
         try await wait("Web chosen") { picker(in: window)?.selectedSegment == 1 }
+        let webView = try #require(site.webViews.last)
+        #expect(!webView.isHiddenOrHasHiddenAncestor)
+
+        // Behind Details the page waits, out of sight, and is there again without another load.
         defaults.set("details", forKey: DetailTab.storageKey)
-        try await wait("details") { details.asked.last == "b4" }
-        #expect(site.loads.count == 2)
+        try await wait("details") { details.asked.last == "b4" && webView.isHidden }
+        defaults.set("web", forKey: DetailTab.storageKey)
+        try await wait("web again") { !webView.isHidden && webView.window != nil }
+        #expect(site.loads.count == 2 && site.webViews.count == 2)
     }
 
     @Test func leavingClosesThePage() async throws {
@@ -373,6 +384,9 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         site.forget()
         try await Task.sleep(for: .milliseconds(300))
         #expect(webView != nil)
+        // Also when it was behind Details.
+        defaults.set("details", forKey: DetailTab.storageKey)
+        try await wait("hidden") { webView?.isHidden == true }
         library.selectedBookmarkID = PreviewBookmarks.note.id
         try await wait("release") { webView == nil }
     }

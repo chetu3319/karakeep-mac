@@ -16,17 +16,14 @@ extension EnvironmentValues {
     @Entry var webSource = WebSource.live
 }
 
-/// One bookmark's page in a web view, with its highlights marked. Made when the Web tab opens and closed when it goes.
+/// One bookmark's page in a web view, with its highlights marked. Made when Web is first chosen for the bookmark, and closed
+/// when another bookmark is.
 @Observable @MainActor
 final class BrowserPage: NSObject {
-    enum Highlights: Equatable {
-        case loading, loaded([Highlight]), failed
-    }
-
     struct Note: Identifiable, Equatable {
         let id: Highlight.ID
         let text: String
-        /// The marked line that was clicked, in the web view.
+        /// The marked line that was clicked, in the web view from its top left.
         let box: CGRect
     }
 
@@ -43,22 +40,14 @@ final class BrowserPage: NSObject {
     private(set) var hasPage = false
     /// The page on screen is the bookmark's own, not one reached from it.
     private(set) var isBookmarkPage = false
-    /// How many highlights are on the page, once it has settled.
-    private(set) var found: Int?
+    /// Some of the first page can be seen. Before that the web view is only white.
+    private(set) var hasPainted = false
+    /// Goes up when the reader reloads.
+    private(set) var reloads = 0
     var openNote: Note?
 
-    var highlights = Highlights.loading {
+    var highlights: [Highlight] = [] {
         didSet { if highlights != oldValue { mark() } }
-    }
-
-    /// Nil when there is nothing to say: still fetching, on another page, or no page at all.
-    var countText: String? {
-        guard isBookmarkPage, failure == nil else { return nil }
-        return switch highlights {
-        case .loading: nil
-        case .failed: "Couldn't load highlights"
-        case .loaded(let all): HighlightCount.text(total: all.count, found: found)
-        }
     }
 
     @ObservationIgnored private let source: WebSource
@@ -75,7 +64,6 @@ final class BrowserPage: NSObject {
 
     /// Goes up with every request to the script; answers to earlier ones are dropped.
     @ObservationIgnored private var token = 0
-    @ObservationIgnored private var markingFailed = false
 
     init(url: URL, source: WebSource) {
         bookmarkURL = url
@@ -125,7 +113,8 @@ final class BrowserPage: NSObject {
         if canDismissFailure { dismissFailure() } else { failure = nil; webView.goBack() }
     }
     func goForward() { failure = nil; webView.goForward() }
-    func stop() { webView.stopLoading() }
+
+    var canGoBackOrDismiss: Bool { canGoBack || canDismissFailure }
 
     func reload() {
         if failure != nil { retry() } else if hasPage { webView.reload() } else { loadBookmark() }
@@ -146,6 +135,18 @@ final class BrowserPage: NSObject {
     /// Whether the page from before the failure is still there to go back to.
     var canDismissFailure: Bool { failure != nil && failure?.reason != .crashed && hasPage }
     func dismissFailure() { if canDismissFailure { failure = nil } }
+
+    /// False while Details covers the page: it stays as it was, but silent and as good as in a background tab.
+    var isActive = true {
+        didSet {
+            guard isActive != oldValue else { return }
+            if !isActive {
+                openNote = nil
+                webView.pauseAllMediaPlayback {}
+            }
+            webView.setAllMediaPlaybackSuspended(!isActive) {}
+        }
+    }
 
     /// Stops everything, so that nothing plays or loads while the web view is being let go.
     func close() {
@@ -188,27 +189,15 @@ final class BrowserPage: NSObject {
 
     private func mark() {
         token += 1
-        found = nil
         openNote = nil
-        markingFailed = false
         guard hasPage else { return }
-        let token = token
-        guard isBookmarkPage, case .loaded(let all) = highlights, !all.isEmpty else {
+        guard isBookmarkPage, !highlights.isEmpty else {
             Task { _ = try? await webView.callAsyncJavaScript(PageMarks.clearBody, arguments: [:], contentWorld: PageMarks.world) }
             return
         }
-        Task {
-            do {
-                _ = try await webView.callAsyncJavaScript(
-                    PageMarks.applyBody, arguments: PageMarks.arguments(token: token, highlights: all),
-                    contentWorld: PageMarks.world)
-            } catch {
-                guard token == self.token else { return }
-                // Too early (the script says when it is ready), or this is no HTML page.
-                markingFailed = true
-                if !webView.isLoading { found = 0 }
-            }
-        }
+        let arguments = PageMarks.arguments(token: token, highlights: highlights)
+        // Too early for a new page fails, and is made up for when its script says it is ready.
+        Task { _ = try? await webView.callAsyncJavaScript(PageMarks.applyBody, arguments: arguments, contentWorld: PageMarks.world) }
     }
 
     func receive(_ message: PageMarks.Message) {
@@ -216,13 +205,12 @@ final class BrowserPage: NSObject {
         case .ready: mark()
         case .touched: redirectsUntil = .now
         case .scrolled: openNote = nil
-        case .status(let token, let count, let settled):
-            guard token == self.token, settled, case .loaded(let all) = highlights else { return }
-            found = min(count, all.count)
+        case .painted: hasPainted = true
         case .note(let token, let id, let box):
-            guard token == self.token, case .loaded(let all) = highlights,
-                  let text = all.first(where: { $0.id == id }).flatMap(PageMarks.note) else { return }
-            let visible = box.intersection(webView.bounds)
+            guard token == self.token, isActive,
+                  let text = highlights.first(where: { $0.id == id }).flatMap(PageMarks.note) else { return }
+            // The page counts from below the window's toolbar.
+            let visible = box.offsetBy(dx: 0, dy: webView.obscuredContentInsets.top).intersection(webView.bounds)
             guard !visible.isNull else { return }
             openNote = Note(id: id, text: text, box: visible)
         }
@@ -247,6 +235,7 @@ extension BrowserPage: WKNavigationDelegate {
             if mainFrame {
                 if action.navigationType != .other { redirectsUntil = .now }
                 redirecting = mayRedirect
+                if action.navigationType == .reload { reloads += 1 }
             }
             return .allow
         }
@@ -279,7 +268,7 @@ extension BrowserPage: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if markingFailed { found = 0 }
+        hasPainted = true
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {

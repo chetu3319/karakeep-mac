@@ -11,9 +11,16 @@ private let port = ProcessInfo.processInfo.environment["WEB_TAB_SITE_PORT"]
     private func open(_ path: String, store: WKWebsiteDataStore = .nonPersistent()) -> BrowserPage {
         let source = WebSource(dataStore: { store }, load: WebSource.live.load)
         let page = BrowserPage(url: URL(string: "http://127.0.0.1:\(port!)\(path)")!, source: source)
-        page.highlights = .loaded([Highlight(id: "h", bookmarkId: "b", startOffset: 0, endOffset: 10, text: "Some words")])
+        page.highlights = [Highlight(id: "h", bookmarkId: "b", startOffset: 0, endOffset: 10, text: "Some words")]
         page.loadBookmark()
         return page
+    }
+
+    private func isMarked(_ page: BrowserPage) async throws -> Bool {
+        // A page still arriving has no script yet.
+        let found = try? await page.webView.callAsyncJavaScript("return karakeepMarks.found()", arguments: [:],
+                                                                contentWorld: PageMarks.world) as? Int
+        return found == 1
     }
 
     private func run(_ script: String, in page: BrowserPage) async throws -> Any? {
@@ -23,16 +30,16 @@ private let port = ProcessInfo.processInfo.environment["WEB_TAB_SITE_PORT"]
     @Test(arguments: ["/article", "/moved", "/scripted", "/refresh"])
     func redirectsStillShowTheBookmark(path: String) async throws {
         let page = open(path)
-        try await wait("mark at \(path)") { page.url?.path() == "/article" && page.isBookmarkPage && page.found == 1 }
+        try await wait("mark at \(path)") { page.url?.path() == "/article" && page.isBookmarkPage ? try await isMarked(page) : false }
         // A link from there is another page, and back is the bookmark again.
         _ = try await run("document.getElementById('link').click()", in: page)
         try await wait("other") { page.url?.path() == "/other" && !page.isLoading }
-        #expect(!page.isBookmarkPage && page.countText == nil)
+        #expect(!page.isBookmarkPage)
         page.goBack()
-        try await wait("back") { page.url?.path() == "/article" && page.isBookmarkPage && page.found == 1 }
+        try await wait("back") { page.url?.path() == "/article" && page.isBookmarkPage ? try await isMarked(page) : false }
         page.reload()
-        try await wait("reload") { !page.isLoading && page.isBookmarkPage && page.found == 1 }
-        #expect(page.failure == nil)
+        try await wait("reload") { !page.isLoading && page.isBookmarkPage ? try await isMarked(page) : false }
+        #expect(page.failure == nil && page.reloads == 1)
     }
 
     @Test func downloadsAreExplained() async throws {
@@ -42,8 +49,22 @@ private let port = ProcessInfo.processInfo.environment["WEB_TAB_SITE_PORT"]
         #expect(page.failure?.reason == .notAPage && !page.canDismissFailure)
         // In a frame it is the frame's affair.
         let framed = open("/frame")
-        try await wait("mark") { framed.found == 1 && !framed.isLoading }
+        try await wait("mark") { !framed.isLoading ? try await isMarked(framed) : false }
         #expect(framed.failure == nil)
+    }
+
+    /// Shown as soon as there is something to read, not when the last picture is in.
+    @Test func aSlowPageShowsEarly() async throws {
+        let page = open("/slow")
+        page.webView.alphaValue = 0
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: .titled, backing: .buffered,
+                              defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = page.webView
+        window.orderBack(nil)
+        defer { window.close() }
+        try await wait("paint") { page.hasPainted }
+        #expect(page.isLoading)
     }
 
     /// Plain http gets as far as looking for the host, rather than being refused outright.
@@ -57,8 +78,9 @@ private let port = ProcessInfo.processInfo.environment["WEB_TAB_SITE_PORT"]
 
     @Test func aSitesOwnErrorPageShows() async throws {
         let page = open("/missing")
-        try await wait("settle") { page.found != nil }
-        #expect(page.failure == nil && page.countText == "0 of 1 found")
+        try await wait("load") { page.hasPage && !page.isLoading }
+        #expect(page.failure == nil)
+        #expect(try await run("return document.body.textContent", in: page) as? String == "No such page")
     }
 
     @Test func signInsAreShared() async throws {
@@ -74,12 +96,12 @@ private let port = ProcessInfo.processInfo.environment["WEB_TAB_SITE_PORT"]
 
     @Test func aRealCrashIsShownAndRecovers() async throws {
         let page = open("/article")
-        try await wait("mark") { page.found == 1 }
+        try await wait("mark") { try await isMarked(page) }
         let process = try #require(page.webView.value(forKey: "_webProcessIdentifier") as? Int)
         let killer = open("/kill?pid=\(process)")
         try await wait("crash") { page.failure?.reason == .crashed }
         killer.close()
         page.retry()
-        try await wait("recovery") { page.failure == nil && page.found == 1 }
+        try await wait("recovery") { page.failure == nil ? try await isMarked(page) : false }
     }
 }

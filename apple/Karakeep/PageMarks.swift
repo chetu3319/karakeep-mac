@@ -46,7 +46,8 @@ enum PageMarks {
     enum Message: Equatable {
         /// The script has started in a new page.
         case ready
-        case status(token: Int, found: Int, settled: Bool)
+        /// Something of the page can be seen.
+        case painted
         /// A noted mark was clicked; `box` is in the web view, from its top left.
         case note(token: Int, id: Highlight.ID, box: CGRect)
         case scrolled
@@ -57,10 +58,6 @@ enum PageMarks {
         init?(_ body: Any) {
             guard let body = body as? [String: Any], let type = body["type"] as? String else { return nil }
             switch type {
-            case "status":
-                guard let token = body["token"] as? Int, let found = body["found"] as? Int, found >= 0,
-                      let settled = body["settled"] as? Bool else { return nil }
-                self = .status(token: token, found: found, settled: settled)
             case "note":
                 guard let token = body["token"] as? Int, let id = body["id"] as? String else { return nil }
                 let numbers = ["x", "y", "width", "height"].compactMap { body[$0] as? Double }
@@ -69,6 +66,7 @@ enum PageMarks {
                 self = .note(token: token, id: id,
                              box: CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]))
             case "ready": self = .ready
+            case "painted": self = .painted
             case "scrolled": self = .scrolled
             case "touched": self = .touched
             default: return nil

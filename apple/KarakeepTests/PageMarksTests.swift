@@ -20,18 +20,12 @@ import WebKit
         web.navigationDelegate = self
         web.loadSimulatedRequest(URLRequest(url: URL(string: "https://example.test/page")!),
                                  responseHTML: "<!doctype html><html><body>\(html)</body></html>")
-        try await wait { self.finished }
+        try await wait("load") { self.finished }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let message = PageMarks.Message(message.body), message != .ready { messages.append(message) }
-    }
-
-    func wait(_ seconds: Double = 5, until done: () -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(seconds)
-        while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
-        try #require(done(), "timed out")
+        if let message = PageMarks.Message(message.body), ![.ready, .painted].contains(message) { messages.append(message) }
     }
 
     func apply(_ highlights: [Highlight], token: Int = 1) async throws {
@@ -39,12 +33,8 @@ import WebKit
                                               contentWorld: PageMarks.world)
     }
 
-    var found: Int? {
-        messages.reversed().lazy.compactMap { if case .status(_, let found, _) = $0 { found } else { nil } }.first
-    }
-    var settled: Bool {
-        messages.contains { if case .status(_, _, true) = $0 { true } else { false } }
-    }
+    /// How many highlights are on the page.
+    func found() async throws -> Int? { try await run("return karakeepMarks.found()") as? Int }
 
     /// The marks on the page as "yellow-light: text|text", sorted, read from what WebKit paints.
     func marks() async throws -> [String] {
@@ -90,9 +80,7 @@ private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: H
     ]) func places(name: String, html: String, quote: String, painted: String) async throws {
         let page = try await MarkedPage(html)
         try await page.apply([mark(quote)])
-        try await page.wait { page.settled }
         #expect(try await page.marks() == ["yellow-light: \(painted)"], "\(name)")
-        #expect(page.found == 1)
     }
 
     /// Which paragraph got the mark.
@@ -127,28 +115,27 @@ private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: H
         #expect(try await markedID(page) == ["second"])
     }
 
-    @Test func missingTextIsCountedOnceSettled() async throws {
+    @Test func missingTextIsLeftOut() async throws {
         let page = try await MarkedPage("<p>One. Two.</p>")
         try await page.apply([mark("One.", id: "1"), mark("Two.", id: "2"), mark("Three, not here", id: "3"),
-                              mark(nil, id: "4")], token: 7)
-        #expect(page.messages.first == .status(token: 7, found: 2, settled: false))
-        try await page.wait { page.settled }
-        #expect(page.messages.last == .status(token: 7, found: 2, settled: true))
+                              mark(nil, id: "4")])
+        #expect(try await page.marks() == ["yellow-light: One.|Two."])
+        #expect(try await page.found() == 2)
     }
 
     @Test func lateTextIsFound() async throws {
         let page = try await MarkedPage("<div id=root></div>")
         try await page.apply([mark("Late words")])
-        #expect(page.found == 0)
+        #expect(try await page.found() == 0)
         _ = try await page.page("setTimeout(() => { root.innerHTML = '<p>Late <b>words</b></p>' }, 300)")
-        try await page.wait { page.found == 1 }
+        try await wait("late text") { try await page.found() == 1 }
         #expect(try await page.marks() == ["yellow-light: Late |words"])
         // Drawn again by the page: the mark follows the new text.
         _ = try await page.page("root.innerHTML = '<p>Late words</p>'")
         try await Task.sleep(for: .milliseconds(700))
         #expect(try await page.marks() == ["yellow-light: Late words"])
         _ = try await page.page("root.innerHTML = ''")
-        try await page.wait { page.found == 0 }
+        try await wait("gone") { try await page.found() == 0 }
     }
 
     @Test func marksDoNotSetThemselvesOff() async throws {
@@ -229,9 +216,10 @@ private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: H
 
     @Test func malformedMessagesAreDropped() {
         typealias Message = PageMarks.Message
-        #expect(Message(["type": "status", "token": 1, "found": 2, "settled": true]) == .status(token: 1, found: 2, settled: true))
-        for bad: Any in ["status", ["type": "status"], ["type": "status", "token": 1, "found": -1, "settled": true],
-                         ["type": "status", "token": "1", "found": 1, "settled": true], ["type": "other"],
+        #expect(Message(["type": "note", "token": 1, "id": "h", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0])
+                == .note(token: 1, id: "h", box: CGRect(x: 1, y: 2, width: 3, height: 4)))
+        #expect(Message(["type": "ready"]) == .ready)
+        for bad: Any in ["ready", ["type": "other"],
                          ["type": "note", "token": 1, "id": "h", "x": Double.nan, "y": 0.0, "width": 1.0, "height": 1.0],
                          ["type": "note", "token": 1, "id": "h", "x": 1.0, "y": 0.0, "width": -1.0, "height": 1.0],
                          ["type": "note", "token": 1, "id": "h"]] as [Any] {

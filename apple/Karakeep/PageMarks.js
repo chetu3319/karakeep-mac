@@ -269,8 +269,6 @@
   // ── Watching for late text ──
 
   const WATCH = 30_000
-  const QUIET = 1_500
-  const GIVE_UP = 10_000
   const MOST_PASSES = 200
 
   let job = null
@@ -303,26 +301,10 @@
       .filter((mark) => mark.ranges.length)
     paint()
     job.cost = performance.now() - began
-    report()
-  }
-
-  function report() {
-    if (!job) return
-    const now = performance.now()
-    if (job.marks.length !== job.found) { job.found = job.marks.length; job.quietSince = now }
-    if (document.readyState !== 'complete') job.quietSince = now
-    job.settled ||= job.found === job.items.length || now - job.quietSince >= QUIET || now - job.began >= GIVE_UP
-    const said = `${job.found} ${job.settled}`
-    if (said !== job.said) {
-      job.said = said
-      post({ type: 'status', token: job.token, found: job.found, settled: job.settled })
-    }
-    clearTimeout(job.settling)
-    if (!job.settled) job.settling = setTimeout(report, 500)
   }
 
   function clear() {
-    if (job) for (const timer of [job.timer, job.end, job.settling]) clearTimeout(timer)
+    if (job) for (const timer of [job.timer, job.end]) clearTimeout(timer)
     job = null
     observer.disconnect()
     erase()
@@ -332,8 +314,7 @@
   function apply(token, items, style) {
     clear()
     buildSheet(style)
-    const now = performance.now()
-    job = { token, items, marks: [], found: -1, passes: 0, cost: 0, began: now, quietSince: now, until: 0, settled: false }
+    job = { token, items, marks: [], passes: 0, cost: 0, until: 0 }
     if (!document.body) return
     watch(WATCH)
     pass()
@@ -400,6 +381,13 @@
     }, { capture: true, passive: true })
   }
 
-  window.karakeepMarks = { apply, clear, noteAt, passes: () => job?.passes ?? 0 }
+  window.karakeepMarks = { apply, clear, noteAt, found: () => job?.marks.length ?? 0,
+    passes: () => job?.passes ?? 0 }
   post({ type: 'ready' })
+  // Until then the web view would only show white.
+  new PerformanceObserver((list, observer) => {
+    if (!list.getEntriesByName('first-contentful-paint').length) return
+    observer.disconnect()
+    post({ type: 'painted' })
+  }).observe({ type: 'paint', buffered: true })
 })()

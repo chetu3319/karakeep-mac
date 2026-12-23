@@ -2,136 +2,52 @@ import KarakeepKit
 import SwiftUI
 import WebKit
 
-/// The live page of a link bookmark. The site is contacted when this appears, and the page is closed when it goes.
-struct WebTab: View {
+/// The page of one bookmark.
+struct WebLink: Hashable {
     let bookmarkID: Bookmark.ID
     let url: URL
+}
+
+/// The live page of a link bookmark, filling the pane. The site is first contacted when this appears, and the page is closed
+/// when it goes. Details may cover it in between (`isActive` false).
+struct WebTab: View {
+    let link: WebLink
     let library: Library
+    let isActive: Bool
     @Environment(\.webSource) private var source
     @State private var page: BrowserPage?
-    @State private var highlightLoads = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let page {
-                WebBar(page: page, reload: reload)
-                WebSurface(page: page)
-            }
+        // Nil until there is a page to mark.
+        let visit = page?.reloads
+        ZStack {
+            Color.clear
+            if let page { WebSurface(page: page) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .opacity(isActive ? 1 : 0)
+        .allowsHitTesting(isActive)
+        .accessibilityHidden(!isActive)
+        .focusedSceneValue(\.browserPage, isActive ? page : nil)
         .onAppear {
             guard page == nil else { return }
-            let page = BrowserPage(url: url, source: source)
+            let page = BrowserPage(url: link.url, source: source)
+            page.isActive = isActive
             self.page = page
             page.loadBookmark()
         }
+        .onChange(of: isActive) { page?.isActive = $1 }
         .onDisappear {
             page?.close()
             page = nil
         }
-        .task(id: highlightLoads) { await loadHighlights() }
-    }
-
-    private func reload() {
-        page?.reload()
-        highlightLoads += 1
-    }
-
-    private func loadHighlights() async {
-        let result: BrowserPage.Highlights
-        do {
-            result = .loaded(try await library.highlights(forBookmark: bookmarkID))
-        } catch {
-            result = .failed
-        }
-        // A cancelled call also throws; it says nothing about the highlights.
-        guard !Task.isCancelled, let page else { return }
-        // Those already here are better than none.
-        if result == .failed, case .loaded = page.highlights { return }
-        page.highlights = result
-    }
-}
-
-/// Back, forward, reload or stop, the site, the highlight count and Safari.
-private struct WebBar: View {
-    let page: BrowserPage
-    let reload: () -> Void
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(short: false)
-            row(short: true)
-        }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, Metrics.space4)
-        .padding(.bottom, Metrics.space2)
-    }
-
-    private func row(short: Bool) -> some View {
-        HStack(spacing: Metrics.space3) {
-            Group {
-                Button("Back", systemImage: "chevron.backward") { page.goBack() }
-                    .disabled(!page.canGoBack && !page.canDismissFailure)
-                    .keyboardShortcut("[")
-                Button("Forward", systemImage: "chevron.forward") { page.goForward() }
-                    .disabled(!page.canGoForward)
-                    .keyboardShortcut("]")
-                if page.isLoading {
-                    Button("Stop", systemImage: "xmark") { page.stop() }
-                        .keyboardShortcut(".")
-                } else {
-                    Button("Reload", systemImage: "arrow.clockwise", action: reload)
-                        .keyboardShortcut("r")
-                }
-            }
-            .labelStyle(.iconOnly)
-            .frame(width: 16)
-            Text(shownURL.host() ?? "")
-                .font(.kk.callout)
-                .foregroundStyle(Color.kk.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(shownURL.absoluteString)
-            Spacer(minLength: 0)
-            if let count = page.countText {
-                Text(count)
-                    .font(.kk.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            }
-            if short {
-                safari.labelStyle(.iconOnly)
-            } else {
-                safari
-            }
+        // Again when the reader reloads: they may have been out of reach, or changed.
+        .task(id: visit) {
+            // Without them the page is only unmarked.
+            guard visit != nil, let page, let highlights = try? await library.highlights(forBookmark: link.bookmarkID),
+                  !Task.isCancelled else { return }
+            page.highlights = highlights
         }
     }
-
-    private var safari: some View {
-        Button("Open in Safari", systemImage: "safari") { openInSafari(shownURL, otherwise: openURL) }
-            .fixedSize()
-    }
-
-    private var shownURL: URL { page.shownURL }
-}
-
-extension BrowserPage {
-    /// What failed to load, or the page on screen, or the bookmark.
-    var shownURL: URL {
-        [failure?.url, url, bookmarkURL].compactMap { $0 }.first(where: LinkPolicy.isWeb) ?? bookmarkURL
-    }
-}
-
-/// Safari itself, as the button says, even if another browser is the default.
-@MainActor private func openInSafari(_ url: URL, otherwise openURL: OpenURLAction) {
-    guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else {
-        openURL(url)
-        return
-    }
-    NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: NSWorkspace.OpenConfiguration())
 }
 
 /// The page, its progress line, an open note, and what went wrong if it did.
@@ -140,16 +56,15 @@ private struct WebSurface: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        WebViewHost(webView: page.webView)
-            .popover(item: $page.openNote, attachmentAnchor: .rect(.rect(page.openNote?.box ?? .zero)), arrowEdge: .bottom) {
-                NoteText(text: $0.text)
-            }
-            .overlay { if let failure = page.failure { problem(failure) } }
-            .overlay(alignment: .top) {
-                if page.isLoading {
-                    ProgressLine(value: page.progress)
-                }
-            }
+        GeometryReader { pane in
+            WebViewHost(page: page, topInset: pane.safeAreaInsets.top, isActive: page.isActive, hasPainted: page.hasPainted)
+                .popover(item: $page.openNote, attachmentAnchor: .rect(.rect(page.openNote?.box ?? .zero)),
+                         arrowEdge: .bottom) { NoteText(text: $0.text) }
+                // Under the window's toolbar, as in Safari: the page has the pane to itself.
+                .ignoresSafeArea()
+        }
+        .overlay { if let failure = page.failure { problem(failure) } }
+        .overlay(alignment: .top) { if page.isLoading { ProgressLine(value: page.progress) } }
     }
 
     private func problem(_ failure: WebFailure) -> some View {
@@ -165,8 +80,9 @@ private struct WebSurface: View {
                 if page.canDismissFailure {
                     Button("Back to page") { page.dismissFailure() }
                 }
-                if failure.reason == .notAPage {
-                    Button("Open in Safari") { openInSafari(page.shownURL, otherwise: openURL) }
+                if failure.reason == .notAPage, let url = failure.url {
+                    // The only way to get at the file.
+                    Button("Open in browser") { openURL(url) }
                         .buttonStyle(.borderedProminent)
                 } else {
                     Button("Try again") { page.retry() }
@@ -217,8 +133,56 @@ struct NoteText: View {
 }
 
 private struct WebViewHost: NSViewRepresentable {
-    let webView: WKWebView
+    let page: BrowserPage
+    /// How much of the top lies under the window's toolbar. The page starts below it and scrolls beneath it.
+    let topInset: CGFloat
+    let isActive: Bool
+    let hasPainted: Bool
 
-    func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ view: WKWebView, context: Context) {}
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        page.webView.frame = view.bounds
+        page.webView.autoresizingMask = [.width, .height]
+        // The pane shows through until there is something to see, rather than white.
+        page.webView.alphaValue = 0
+        view.addSubview(page.webView)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let webView = page.webView
+        if webView.obscuredContentInsets.top != topInset {
+            webView.obscuredContentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+        }
+        // A hidden web view is treated like a background tab.
+        webView.isHidden = !isActive
+        webView.alphaValue = hasPainted ? 1 : 0
+    }
+}
+
+// MARK: Menu commands
+
+extension FocusedValues {
+    /// The page on screen, if Web is showing.
+    @Entry var browserPage: BrowserPage?
+}
+
+/// Back, forward and reload in the View menu, for the page on screen. Swiping and the page's own menu do the same.
+struct WebCommands: Commands {
+    @FocusedValue(\.browserPage) private var page
+
+    var body: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button("Back") { page?.goBack() }
+                .keyboardShortcut("[")
+                .disabled(page?.canGoBackOrDismiss != true)
+            Button("Forward") { page?.goForward() }
+                .keyboardShortcut("]")
+                .disabled(page?.canGoForward != true)
+            Button("Reload Page") { page?.reload() }
+                .keyboardShortcut("r")
+                .disabled(page == nil)
+            Divider()
+        }
+    }
 }

@@ -34,8 +34,8 @@ small site on this Mac, and is skipped unless that is running:
 
 A web link has two tabs, Details and Web. Web loads the live page in a `WKWebView`
 (`BrowserPage.swift`) and marks the bookmark's highlights on it (`PageMarks.js`, run in
-its own content world; the page is never changed). The site is loaded only while Web
-is open. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
+its own content world; the page is never changed). The site is first loaded when Web is
+chosen, and the page is kept behind Details until another bookmark is chosen. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
 
 ## API key handling
 

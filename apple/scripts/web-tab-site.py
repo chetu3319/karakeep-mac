@@ -4,6 +4,7 @@ import http.server
 import os
 import signal
 import sys
+import time
 import urllib.parse
 
 ARTICLE = "<!doctype html><title>Article</title><p>Some words</p><a id=link href=/other>Other</a>"
@@ -27,6 +28,10 @@ class Site(http.server.BaseHTTPRequestHandler):
             case "/moved": self.reply("", 302, Location="/article")
             case "/scripted": self.reply("<!doctype html><script>location.replace('/article')</script>")
             case "/refresh": self.reply("<!doctype html><meta http-equiv=refresh content='0;url=/article'>")
+            case "/slow": self.reply("<!doctype html><p>Some words</p><img src=/late>")
+            case "/late":
+                time.sleep(4)
+                self.reply("", 404)
             case "/frame": self.reply("<!doctype html><p>Some words</p><iframe src=/frame-file></iframe>")
             case "/file" | "/frame-file":
                 self.reply("PK", Content_Type="application/zip", Content_Disposition="attachment; filename=a.zip")

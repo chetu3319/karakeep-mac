@@ -56,13 +56,6 @@ private func url(_ string: String) -> URL { URL(string: string)! }
         #expect(LinkPolicy.decide(nil, newWindow: false, mainFrame: true) == .block)
     }
 
-    @Test(arguments: [
-        (0, nil, "No highlights"), (1, nil, "1 highlight"), (3, nil, "3 highlights"), (3, 3, "3 highlights"),
-        (1, 1, "1 highlight"), (3, 2, "2 of 3 found"), (1, 0, "0 of 1 found"), (0, 0, "No highlights"),
-    ] as [(Int, Int?, String)]) func countText(total: Int, found: Int?, text: String) {
-        #expect(HighlightCount.text(total: total, found: found) == text)
-    }
-
     @Test func stoppedLoadsAreNotFailures() {
         #expect(WebFailure(URLError(.cancelled), url: nil) == nil)
         #expect(WebFailure(NSError(domain: "WebKitErrorDomain", code: 102), url: nil) == nil)

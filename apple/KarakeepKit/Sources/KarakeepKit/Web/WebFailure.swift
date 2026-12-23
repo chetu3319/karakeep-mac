@@ -59,9 +59,9 @@ public struct WebFailure: Sendable, Equatable {
         case .hostNotFound: "The address may be wrong, or the site may be gone."
         case .cannotConnect, .timedOut: "The site may be down. Try again in a moment."
         case .notSecure: "The page wasn't loaded, to keep what you send private."
-        case .notAPage: "Open it in Safari to download it."
+        case .notAPage: "Open it in your browser to download it."
         case .crashed: "Try again to load it afresh."
-        case .other: "Try again, or open it in Safari."
+        case .other: "Try again in a moment."
         }
     }
 }
