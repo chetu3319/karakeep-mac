@@ -84,6 +84,22 @@ public final class Library {
         try await client.highlights(forBookmark: id)
     }
 
+    public func pdfData(id: String) async throws(KarakeepError) -> Data {
+        try await client.pdfData(id: id)
+    }
+
+    public func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
+        try await client.createHighlight(new)
+    }
+
+    public func updateHighlight(id: Highlight.ID, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
+        try await client.updateHighlight(id: id, change)
+    }
+
+    public func deleteHighlight(id: Highlight.ID) async throws(KarakeepError) {
+        try await client.deleteHighlight(id: id)
+    }
+
     /// Loads stats, lists, tags and the selection's first page together. Any failing fails the whole
     /// load, keeping earlier data. Lists and tags are fetched only until they have arrived once.
     public func load() async {

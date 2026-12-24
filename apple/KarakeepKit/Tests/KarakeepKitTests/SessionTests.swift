@@ -32,6 +32,13 @@ private final class StubAPI: KarakeepAPI, @unchecked Sendable {
 
     func release() { lock.withLock { gate.take() }?.resume() }
 
+    func pdfData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
+    func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight { throw .server(status: 404) }
+    func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
+        throw .server(status: 404)
+    }
+    func deleteHighlight(id: String) async throws(KarakeepError) {}
+
     func stats() async throws(KarakeepError) -> UserStats {
         UserStats(numBookmarks: 0, numFavorites: 0, numArchived: 0, numTags: 0, numLists: 0, numHighlights: 0)
     }

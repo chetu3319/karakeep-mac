@@ -70,6 +70,12 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
 
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
     func me() async throws(KarakeepError) -> User { User(id: "u", name: "U") }
+    func pdfData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
+    func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight { throw .server(status: 404) }
+    func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
+        throw .server(status: 404)
+    }
+    func deleteHighlight(id: String) async throws(KarakeepError) {}
 
     func stats() async throws(KarakeepError) -> UserStats {
         try lock.withLock { _statsCalls += 1; return statsResult }.get()

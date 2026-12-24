@@ -10,6 +10,7 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
     case server(status: Int)
     case decoding
     case storage
+    case tooLarge
 
     public var message: String {
         switch self {
@@ -27,6 +28,8 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
             "The server replied in a way this app doesn't understand."
         case .storage:
             "Couldn't use the Keychain to keep your sign-in."
+        case .tooLarge:
+            "That file is too large to open here."
         }
     }
 

@@ -13,6 +13,11 @@ public enum LinkPolicy: Sendable, Equatable {
         return scheme == "http" || scheme == "https"
     }
 
+    /// The links in a PDF that may be handed to the system.
+    public static func opensFromPDF(_ url: URL) -> Bool {
+        isWeb(url) || url.scheme?.lowercased() == "mailto"
+    }
+
     /// `newWindow`: a `target=_blank` link or `window.open`. `mainFrame`: the page itself, not a frame in it.
     public static func decide(_ url: URL?, newWindow: Bool, mainFrame: Bool) -> LinkPolicy {
         guard let url else { return .block }

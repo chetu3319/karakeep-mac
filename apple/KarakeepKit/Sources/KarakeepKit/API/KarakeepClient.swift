@@ -10,9 +10,13 @@ public protocol KarakeepAPI: Sendable {
     func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func assetData(id: String) async throws(KarakeepError) -> Data
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight]
+    func pdfData(id: String) async throws(KarakeepError) -> Data
+    func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight
+    func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight
+    func deleteHighlight(id: String) async throws(KarakeepError)
 }
 
-/// Read-only Karakeep client. Has no way to send anything but GET.
+/// Karakeep client. It reads, and it writes only highlights.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -85,27 +89,66 @@ public struct KarakeepClient: KarakeepAPI {
         try await fetch(HighlightsEnvelope.self, path: "/api/v1/bookmarks/\(Self.segment(id))/highlights").highlights
     }
 
+    public func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
+        try decode(Highlight.self, from: try await send(try request(method: "POST", path: "/api/v1/highlights", body: new)))
+    }
+
+    public func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
+        let path = "/api/v1/highlights/\(Self.segment(id))"
+        return try decode(Highlight.self, from: try await send(try request(method: "PATCH", path: path, body: change)))
+    }
+
+    /// One that is already gone counts as deleted.
+    public func deleteHighlight(id: String) async throws(KarakeepError) {
+        var request = request(path: "/api/v1/highlights/\(Self.segment(id))", query: [])
+        request.httpMethod = "DELETE"
+        do {
+            _ = try await send(request)
+        } catch .server(status: 404) {
+        }
+    }
+
     /// An authorised request for an asset's bytes; the caller fetches it.
     public func assetRequest(id: String) -> URLRequest {
         request(path: "/api/assets/\(Self.segment(id))", query: [])
     }
 
-    /// The largest asset `assetData` will hand on.
+    /// The largest asset each call will hand on.
     private static let assetLimit = 30 * 1024 * 1024
+    private static let pdfLimit = 200 * 1024 * 1024
 
     /// An asset's bytes. A reply over 30 MB is refused.
     public func assetData(id: String) async throws(KarakeepError) -> Data {
+        let data = try await asset(assetRequest(id: id))
+        guard data.count <= Self.assetLimit else { throw .decoding }
+        return data
+    }
+
+    /// A PDF's bytes. One over 200 MB is refused, as soon as its size is known.
+    public func pdfData(id: String) async throws(KarakeepError) -> Data {
+        let guardian = SizeLimit(Self.pdfLimit)
+        let data: Data
+        do {
+            data = try await asset(assetRequest(id: id), delegate: guardian)
+        } catch {
+            throw guardian.exceeded ? .tooLarge : error
+        }
+        guard data.count <= Self.pdfLimit else { throw .tooLarge }
+        return data
+    }
+
+    private func asset(_ request: URLRequest, delegate: (any URLSessionTaskDelegate)? = nil)
+        async throws(KarakeepError) -> Data {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: assetRequest(id: id))
+            (data, response) = try await session.data(for: request, delegate: delegate)
         } catch {
             throw .unreachable
         }
         let http = try Self.successful(response, isProbe: false)
         // A web page in place of the file means the address leads somewhere else.
         guard !Self.contentType(http).contains("text/html") else { throw .notKarakeep }
-        guard data.count <= Self.assetLimit else { throw .decoding }
         return data
     }
 
@@ -135,10 +178,19 @@ public struct KarakeepClient: KarakeepAPI {
         return request
     }
 
-    /// `isProbe` marks `/users/me`, where a 404 means "not a Karakeep server".
-    private func fetch<T: Decodable>(_ type: T.Type, path: String, query: [(String, String)] = [],
-                                     isProbe: Bool = false) async throws(KarakeepError) -> T {
-        let data = try await send(request(path: path, query: query), isProbe: isProbe)
+    private func request(method: String, path: String, body: some Encodable) throws(KarakeepError) -> URLRequest {
+        var request = request(path: path, query: [])
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            request.httpBody = try JSONEncoder().encode(body)
+        } catch {
+            throw .decoding
+        }
+        return request
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws(KarakeepError) -> T {
         do {
             return try JSON.decoder.decode(T.self, from: data)
         } catch {
@@ -146,7 +198,13 @@ public struct KarakeepClient: KarakeepAPI {
         }
     }
 
-    private func send(_ request: URLRequest, isProbe: Bool) async throws(KarakeepError) -> Data {
+    /// `isProbe` marks `/users/me`, where a 404 means "not a Karakeep server".
+    private func fetch<T: Decodable>(_ type: T.Type, path: String, query: [(String, String)] = [],
+                                     isProbe: Bool = false) async throws(KarakeepError) -> T {
+        try decode(T.self, from: try await send(request(path: path, query: query), isProbe: isProbe))
+    }
+
+    private func send(_ request: URLRequest, isProbe: Bool = false) async throws(KarakeepError) -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -190,5 +248,30 @@ extension KarakeepClient: CustomStringConvertible, CustomDebugStringConvertible,
     public var debugDescription: String { description }
     public var customMirror: Mirror {
         Mirror(self, children: ["address": address.string], displayStyle: .struct)
+    }
+}
+
+/// Stops a download that is, or says it is, larger than the limit, so it never fills memory.
+private final class SizeLimit: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let limit: Int64
+    private let lock = NSLock()
+    private var watching: [NSKeyValueObservation] = []
+    private var over = false
+
+    var exceeded: Bool { lock.withLock { over } }
+
+    init(_ limit: Int) { self.limit = Int64(limit) }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        let check: @Sendable (URLSessionTask) -> Void = { [weak self] task in
+            guard let self, max(task.countOfBytesReceived, task.countOfBytesExpectedToReceive) > limit else { return }
+            lock.withLock { over = true }
+            task.cancel()
+        }
+        let observations = [
+            task.observe(\.countOfBytesReceived) { task, _ in check(task) },
+            task.observe(\.countOfBytesExpectedToReceive) { task, _ in check(task) },
+        ]
+        lock.withLock { watching = observations }
     }
 }

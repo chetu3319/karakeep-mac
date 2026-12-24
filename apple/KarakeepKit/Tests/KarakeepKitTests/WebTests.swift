@@ -78,3 +78,14 @@ private func url(_ string: String) -> URL { URL(string: string)! }
         #expect(try #require(WebFailure(error, url: url("https://example.test"))).title == "Couldn't find moved.test")
     }
 }
+
+@Suite struct PDFLinkTests {
+    @Test func aPDFOpensOnlyWebAndMailLinks() {
+        for good in ["https://example.test", "HTTP://example.test/a", "mailto:a@example.test"] {
+            #expect(LinkPolicy.opensFromPDF(URL(string: good)!), "\(good)")
+        }
+        for bad in ["file:///etc/hosts", "javascript:1", "tel:1", "itms-apps://x", "https:", "data:text/html,x"] {
+            #expect(!LinkPolicy.opensFromPDF(URL(string: bad)!), "\(bad)")
+        }
+    }
+}
