@@ -42,7 +42,14 @@ chosen, and the page is kept behind Details until another bookmark is chosen. `K
 An uploaded PDF has two tabs, Details and PDF. The file is fetched when PDF is chosen
 (at most 200 MB) and shown in a `PDFView` (`MarkedPDFView.swift`). Selecting text shows
 four colours and Note; the right-click menu has the same, and the Edit menu has
-Highlight (⌃⌘H) and Add Note (⌃⌘N). Clicking a mark opens its colours, note and Delete.
+Highlight (⌃⌘H) and Add Note (⌃⌘N).
+
+A note shows beside the page, on the side nearer its highlight, joined to it by dots
+(`PDFNotes.swift`; the arithmetic is in `NoteGeometry.swift`). Clicking the card or the
+highlight edits it there. The page is fitted to leave room for the cards, unless you have
+zoomed yourself. Where there is no room, a marker at the page's edge opens the note over
+the page. With notes on both sides, cards need a pane of about 1100 points; with notes on
+one side, about 560.
 
 Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one
 again from its offsets, quote and surrounding text; one that isn't found is listed under
@@ -50,7 +57,9 @@ the pages, never guessed. Marks are annotations on the copy on screen: the file 
 changed or uploaded. `PDFReader` owns the saving, so leaving the bookmark doesn't cancel
 it, and a failed save keeps what was typed until you try again or discard it (or quit).
 
-Pictures of the tab, for looking at:
+Pictures of the tab, for looking at (add `TEST_RUNNER_PDF_WINDOW=1` to have each window
+wait and print its number, for `screencapture -o -l<number>`: the pictures composed by the
+tests can't show how PDFKit draws on screen):
 
     TEST_RUNNER_PDF_SHOTS=1 xcodebuild test -project Karakeep.xcodeproj -scheme Karakeep \
       -destination 'platform=macOS' -only-testing:KarakeepTests/PDFSnapshotTests \
