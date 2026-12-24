@@ -12,20 +12,27 @@ struct DetailView: View {
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
-    /// The link whose page is loaded, on screen or behind Details.
-    @State private var opened: WebLink?
+    /// What is loaded, on screen or behind Details.
+    @State private var opened: Reading?
+    @State private var shelf = PDFShelf()
 
     var body: some View {
         Group {
             if let bookmark = library.selectedBookmark {
-                let link = bookmark.webURL.map { WebLink(bookmarkID: bookmark.id, url: $0) }
-                let showsWeb = tab == .web && link != nil
+                let reading = Reading(bookmark)
+                let shows = tab == .web && reading != nil
                 ZStack {
-                    if let link, showsWeb || opened == link {
-                        WebTab(link: link, library: library, isActive: showsWeb)
-                            .id(link)
+                    if let reading, shows || opened == reading {
+                        switch reading {
+                        case .web(let link):
+                            WebTab(link: link, library: library, isActive: shows)
+                                .id(link)
+                        case .pdf(let file):
+                            PDFTab(file: file, library: library, shelf: shelf, isActive: shows)
+                                .id(file)
+                        }
                     }
-                    if !showsWeb {
+                    if !shows {
                         ScrollView {
                             DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -35,14 +42,14 @@ struct DetailView: View {
                     }
                 }
                 .toolbar {
-                    if link != nil {
+                    if reading != nil {
                         // Always over this pane. The principal place is the middle of the window, which can be over the list.
-                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab) }
+                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, kind: bookmark.kind) }
                     }
                 }
-                // Once opened, the page is kept for as long as its bookmark is chosen.
-                .onChange(of: showsWeb ? link : nil, initial: true) { if let web = $1 { opened = web } }
-                .onChange(of: link) { if opened != $1 { opened = nil } }
+                // Once opened, the page or file is kept for as long as its bookmark is chosen.
+                .onChange(of: shows ? reading : nil, initial: true) { if let new = $1 { opened = new } }
+                .onChange(of: reading) { if opened != $1 { opened = nil } }
             } else {
                 Text("Select a bookmark")
                     .font(.kk.body)
@@ -51,6 +58,22 @@ struct DetailView: View {
             }
         }
         .background(Color.kk.paperRaised)
+    }
+}
+
+/// What a bookmark has to read in the pane, beside its details.
+enum Reading: Hashable {
+    case web(WebLink)
+    case pdf(PDFFile)
+
+    init?(_ bookmark: Bookmark) {
+        if let url = bookmark.webURL {
+            self = .web(WebLink(bookmarkID: bookmark.id, url: url))
+        } else if case .asset(let asset) = bookmark.content, bookmark.kind == .pdf {
+            self = .pdf(PDFFile(bookmarkID: bookmark.id, assetID: asset.assetId))
+        } else {
+            return nil
+        }
     }
 }
 

@@ -46,6 +46,33 @@ struct PreviewAPI: KarakeepAPI {
         return PreviewBookmarks.highlights.filter { $0.bookmarkId == id }
     }
 
+    func pdfData(id: String) async throws(KarakeepError) -> Data {
+        guard id == "a1" else { throw .server(status: 404) }
+        return PreviewPDF.data(PreviewPDF.pages)
+    }
+
+    // Writes succeed and are forgotten.
+    func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
+        if let libraryError { throw libraryError }
+        return Highlight(id: UUID().uuidString, bookmarkId: new.bookmarkId, startOffset: new.startOffset,
+                         endOffset: new.endOffset, color: new.color, text: new.text, note: new.note,
+                         prefix: new.prefix, suffix: new.suffix)
+    }
+
+    func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
+        if let libraryError { throw libraryError }
+        guard let old = PreviewBookmarks.highlights.first(where: { $0.id == id }) else {
+            return Highlight(id: id, bookmarkId: "", startOffset: 0, endOffset: 0,
+                             color: change.color ?? .yellow, note: change.note ?? nil)
+        }
+        return Highlight(id: id, bookmarkId: old.bookmarkId, startOffset: old.startOffset, endOffset: old.endOffset,
+                         color: change.color ?? old.color, text: old.text, note: change.note ?? old.note)
+    }
+
+    func deleteHighlight(id: String) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+    }
+
     func me() async throws(KarakeepError) -> User {
         switch result {
         case .success(let user): return user
@@ -139,8 +166,42 @@ enum PreviewBookmarks {
     static let highlights = [
         Highlight(id: "h1", bookmarkId: "b1", startOffset: 0, endOffset: 0,
                   text: "A short collection of habits for screens"),
+        Highlight(id: "h2", bookmarkId: "b3", startOffset: 0, endOffset: 0, color: .green,
+                  text: "Grain runs the way the fibres settled", note: "Check this on the walking map."),
+        Highlight(id: "h3", bookmarkId: "b3", startOffset: 0, endOffset: 0, color: .blue,
+                  text: "A sentence from an earlier edition of this guide.", note: "Where did this go?"),
     ]
     static let all = [link, note, pdf, article, image, file, everything, long]
+}
+
+/// A small PDF with real text, drawn here.
+enum PreviewPDF {
+    static let pages = [
+        "A field guide to paper\n\nPaper is made of fibres that lie in a mat. Grain runs the way the fibres settled as the "
+            + "sheet was formed, and a fold along the grain is clean where a fold across it cracks. Tear a strip each way: "
+            + "the straight tear shows the grain.\n\nWeight is given in grams per square metre. Office paper is near "
+            + "80 gsm; a postcard is three or four times that.",
+        "Keeping paper\n\nStore sheets flat, out of the sun and away from damp walls. Paper takes up water from the air "
+            + "and grows across the grain more than along it, which is why a poster ripples on a wet day.",
+    ]
+
+    static func data(_ pages: [String]) -> Data {
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 480, height: 640)
+        guard let consumer = CGDataConsumer(data: data),
+              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return Data() }
+        let font = CTFontCreateWithName("Times New Roman" as CFString, 17, nil)
+        for page in pages {
+            context.beginPDFPage(nil)
+            let text = NSAttributedString(string: page, attributes: [.init(kCTFontAttributeName as String): font])
+            let setter = CTFramesetterCreateWithAttributedString(text)
+            let path = CGPath(rect: box.insetBy(dx: 48, dy: 56), transform: nil)
+            CTFrameDraw(CTFramesetterCreateFrame(setter, CFRange(), path, nil), context)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        return data as Data
+    }
 }
 
 /// Invented lists (nested, one without an emoji) and tags.

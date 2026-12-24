@@ -21,7 +21,10 @@ struct KarakeepApp: App {
                 }
         }
         .defaultSize(width: 960, height: 660)
-        .commands { WebCommands() }
+        .commands {
+            WebCommands()
+            PDFCommands()
+        }
 
         Settings {
             SettingsView()

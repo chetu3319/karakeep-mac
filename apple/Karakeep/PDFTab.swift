@@ -1,0 +1,182 @@
+import KarakeepKit
+import PDFKit
+import SwiftUI
+
+/// The PDF of a bookmark, filling the pane. The file is first fetched when this appears and let go when it goes. Details may
+/// cover it in between (`isActive` false).
+struct PDFTab: View {
+    let file: PDFFile
+    let library: Library
+    let shelf: PDFShelf
+    let isActive: Bool
+    @State private var reader: PDFReader?
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if let reader { PDFReaderView(reader: reader, isActive: isActive) }
+        }
+        .opacity(isActive ? 1 : 0)
+        .allowsHitTesting(isActive)
+        .accessibilityHidden(!isActive)
+        .focusedSceneValue(\.pdfActions, isActive ? reader.map(PDFActions.init) : nil)
+        .onAppear {
+            let reader = shelf.reader(for: file, library: library)
+            self.reader = reader
+            reader.load()
+        }
+        .onChange(of: isActive) { if !$1 { reader?.closeNote(save: true) } }
+        .onDisappear {
+            if let reader { shelf.leave(reader) }
+            reader = nil
+        }
+    }
+}
+
+/// What the reader shows: the pages and what floats over them, or why there are none.
+struct PDFReaderView: View {
+    let reader: PDFReader
+    var isActive = true
+
+    var body: some View {
+        switch reader.phase {
+        case .idle, .loading:
+            ProgressView("Loading PDF…")
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .ready:
+            if let document = reader.document { pages(document) }
+        case .locked:
+            PDFProblem(title: "This PDF is locked", message: "A password is needed to open it.")
+        case .unreadable:
+            PDFProblem(title: "Couldn't read this PDF", message: "The file may be damaged.") { reader.load() }
+        case .failed(.tooLarge):
+            PDFProblem(title: "This PDF is too large", message: "Files over 200 MB can't be opened here.")
+        case .failed(let error):
+            PDFProblem(title: "Couldn't load this PDF", message: error.message) { reader.load() }
+        }
+    }
+
+    private func pages(_ document: PDFDocument) -> some View {
+        VStack(spacing: 0) {
+            GeometryReader { pane in
+                PDFSurface(reader: reader, document: document, marks: reader.marks,
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive)
+                    .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
+                    .popover(isPresented: noteShown, attachmentAnchor: .rect(.rect(reader.openBox ?? .zero)),
+                             arrowEdge: .bottom) { NotePopover(reader: reader) }
+                    // Under the window's toolbar, as the web page is.
+                    .ignoresSafeArea()
+            }
+            PDFStrip(reader: reader)
+        }
+    }
+
+    private var noteShown: Binding<Bool> {
+        Binding(get: { reader.openID != nil && reader.openBox != nil },
+                set: { if !$0 { reader.closeNote(save: true) } })
+    }
+}
+
+private struct PDFProblem: View {
+    let title: String
+    let message: String
+    var retry: (() -> Void)?
+
+    init(title: String, message: String, retry: (() -> Void)? = nil) {
+        self.title = title
+        self.message = message
+        self.retry = retry
+    }
+
+    var body: some View {
+        VStack(spacing: Metrics.space3) {
+            Text(title)
+                .font(.kk.title)
+                .foregroundStyle(Color.kk.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(.kk.body)
+                .foregroundStyle(Color.kk.inkMuted)
+            if let retry {
+                Button("Try again", action: retry)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(Metrics.space8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct PDFSurface: NSViewRepresentable {
+    let reader: PDFReader
+    let document: PDFDocument
+    // Passed in so that a change to any of them updates the view.
+    let marks: [PDFReader.Mark]
+    let selectionsUsed: Int
+    let openID: PDFReader.Mark.ID?
+    let isActive: Bool
+
+    func makeNSView(context: Context) -> MarkedPDFView { MarkedPDFView(reader: reader) }
+
+    func updateNSView(_ view: MarkedPDFView, context: Context) {
+        // Behind Details it takes no clicks and sets no cursor.
+        view.isHidden = !isActive
+        view.show(document)
+        view.update(marks)
+        view.follow(selectionsUsed: selectionsUsed)
+        // Not while SwiftUI is updating.
+        if openID != nil { Task { view.publishOpenBox() } }
+    }
+}
+
+// MARK: Menu commands
+
+/// The PDF on screen, and whether there is a selection to act on.
+struct PDFActions {
+    let reader: PDFReader
+    let canHighlight: Bool
+
+    @MainActor init(_ reader: PDFReader) {
+        self.reader = reader
+        canHighlight = !reader.selection.isEmpty && !reader.hasNoText
+    }
+}
+
+extension FocusedValues {
+    /// Set while a PDF shows.
+    @Entry var pdfActions: PDFActions?
+}
+
+/// Highlight and Add Note in the Edit menu.
+struct PDFCommands: Commands {
+    @FocusedValue(\.pdfActions) private var actions
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Highlight") { actions?.reader.highlightSelection() }
+                .keyboardShortcut("h", modifiers: [.control, .command])
+                .disabled(actions?.canHighlight != true)
+            Button("Add Note") { actions?.reader.highlightSelection(note: true) }
+                .keyboardShortcut("n", modifiers: [.control, .command])
+                .disabled(actions?.canHighlight != true)
+        }
+    }
+}
+
+#Preview("PDF, light") { PDFPreview() }
+#Preview("PDF, dark") { PDFPreview().preferredColorScheme(.dark) }
+
+private struct PDFPreview: View {
+    @State private var shelf = PDFShelf()
+
+    var body: some View {
+        Loaded { library in
+            PDFTab(file: PDFFile(bookmarkID: PreviewBookmarks.pdf.id, assetID: "a1"), library: library,
+                   shelf: shelf, isActive: true)
+        }
+        .frame(width: 640, height: 800)
+    }
+}
