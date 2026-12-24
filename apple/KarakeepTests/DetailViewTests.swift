@@ -17,6 +17,12 @@ private final class CountingAPI: KarakeepAPI, @unchecked Sendable {
     }
 
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
+    func pdfData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
+    func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight { throw .server(status: 404) }
+    func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
+        throw .server(status: 404)
+    }
+    func deleteHighlight(id: String) async throws(KarakeepError) {}
     func me() async throws(KarakeepError) -> User { try await base.me() }
     func stats() async throws(KarakeepError) -> UserStats { try await base.stats() }
     func lists() async throws(KarakeepError) -> [BookmarkList] { try await base.lists() }
