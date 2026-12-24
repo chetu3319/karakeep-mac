@@ -73,6 +73,7 @@ private func link(_ address: String, title: String? = nil, picture: String? = ni
             "bluesky": "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l",
             "mastodon": "https://mastodon.social/@Gargron/100254678717223630", "github": "https://github.com/swiftlang/swift",
             "instagram": "https://www.instagram.com/p/CUbHfhpswxt/",
+            "x-tall": "https://x.com/ApoStructura/status/2135783084335448267",
         ]
         var bookmarks = pages.map { ($0.key, link($0.value)) }
         bookmarks += [("saved", PreviewBookmarks.everything), ("image", PreviewBookmarks.image), ("note", PreviewBookmarks.note),

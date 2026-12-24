@@ -133,7 +133,7 @@ struct DetailColumn: View {
             BookmarkObject(bookmark: bookmark) {}
         case .post(let post):
             if case .link(let link) = bookmark.content {
-                PostCard(bookmark: bookmark, link: link, post: post, fill: fill) { picture(maxHeight: 480) }
+                PostCard(bookmark: bookmark, link: link, post: post, fill: fill) { picture(maxHeight: 760) }
             }
         }
     }

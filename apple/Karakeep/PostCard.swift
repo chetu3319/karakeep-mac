@@ -25,8 +25,8 @@ struct PostCard<SavedPicture: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let pictures = fill?.postPictures, !pictures.isEmpty {
-                VStack(spacing: Metrics.space2) {
-                    ForEach(Array(pictures.enumerated()), id: \.offset) { PictureFrame(image: $0.element, maxHeight: 480) }
+                VStack(alignment: .leading, spacing: Metrics.space2) {
+                    ForEach(Array(pictures.enumerated()), id: \.offset) { PictureFrame(image: $0.element, maxHeight: 760) }
                 }
             } else if details?.text == nil {
                 savedPicture
@@ -46,11 +46,17 @@ struct PostCard<SavedPicture: View>: View {
                 if let photo = fill?.avatar {
                     Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill()
                 } else {
-                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(Color.kk.hairline)
+                    // X gives the photo of few authors.
+                    Color.kk.paperSunk.overlay {
+                        Text(name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "@")
+                            .font(.kk.title)
+                            .foregroundStyle(Color.kk.inkMuted)
+                    }
                 }
             }
             .frame(width: photoSide, height: photoSide)
             .clipShape(Circle())
+            .overlay { Circle().strokeBorder(Color.kk.hairline, lineWidth: 1) }
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)

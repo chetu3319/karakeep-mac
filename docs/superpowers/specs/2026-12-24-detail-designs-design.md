@@ -24,6 +24,7 @@ such as a YouTube video that plays in place and a social post that shows its tex
    title, keys and numbered sections are shared, and a design supplies what stands between. A new type is a case, a rule and a view.
 2. Each site's own embed for everything. Exact, but it runs their scripts and trackers on opening a bookmark, looks unlike the
    app, and Instagram's needs a key. Used only for video, and only after Play is pressed.
+   X's own card has the author's photo and videos, but crops tall pictures (tried 2026-12-24).
 3. `LPLinkView`. Apple's card, but small, not restylable, no post text and no playing video.
 
 ## The general page
@@ -31,7 +32,7 @@ such as a YouTube video that plays in place and a social post that shows its tex
 - Header line: the site's icon in a small white tile (black icons must show in the dark theme too), the site's name, and under it
   kind and date. Until there is an icon the tile has the kind's symbol, so nothing moves when it arrives.
 - Title, then author, then keys.
-- The picture under them, whole: its own proportions, full width, at most 360 pt high; a tall one is centred on `paper-sunk`.
+- The picture under them, whole: its own proportions, full width, at most 360 pt high; the frame of a tall one fits it closely.
 - Description and facts on the card, without repeating the site's name.
 
 ## Video
@@ -42,7 +43,7 @@ when another bookmark or tab is chosen. Shorts are upright.
 
 ## Social post
 
-A card with the author's photo, name and handle, the text, pictures and the date. The site's name is in the header line. Where
+A card with the author's photo, name and handle, the text, pictures (up to 760 pt high, so a 4:5 one has the full width) and the date. Without a photo, the name's first letter. The site's name is in the header line. Where
 the text can't be had, what Karakeep saved is shown instead.
 
 ## Network and privacy

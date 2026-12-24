@@ -32,8 +32,8 @@ final class ImageCache {
     }
 }
 
-/// A picture shown whole, at its own proportions, as wide as the column allows. One too tall or too small for that stands in
-/// the middle of `paper-sunk`, which also holds the place until there is a picture.
+/// A picture shown whole, at its own proportions, as wide as the column and `maxHeight` allow. Its frame fits it closely.
+/// `paper-sunk` holds the place until there is a picture.
 struct PictureFrame: View {
     let image: CGImage?
     var maxHeight: CGFloat = 360
@@ -58,26 +58,24 @@ struct PictureFrame: View {
     }
 }
 
-/// Takes the full width, and the height that a picture of `size` pixels then needs. The picture is never cropped, nor drawn
-/// larger than a point to a pixel.
+/// The size of a picture of `size` pixels in the width offered. It is never cropped, nor drawn larger than a point to a pixel.
 struct WholePicture: Layout {
     let size: CGSize
     let maxHeight: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions(by: size).width
-        return CGSize(width: width, height: fitted(in: width).height)
+        fitted(in: proposal.replacingUnspecifiedDimensions(by: size).width)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let fitted = ProposedViewSize(fitted(in: bounds.width))
-        for subview in subviews { subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: fitted) }
+        for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
     }
 
     func fitted(in width: CGFloat) -> CGSize {
         guard size.width > 0, size.height > 0 else { return .zero }
         let scale = max(0, min(width / size.width, maxHeight / size.height, 1))
-        return CGSize(width: size.width * scale, height: size.height * scale)
+        // Rounding must not make it wider than was offered.
+        return CGSize(width: min(size.width * scale, width), height: min(size.height * scale, maxHeight))
     }
 }
 
