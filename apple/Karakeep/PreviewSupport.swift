@@ -163,6 +163,18 @@ enum PreviewBookmarks {
         content: .link(LinkContent(
             url: url("https://archive.example.edu/collections/" + String(repeating: "pamphlets-", count: 20)),
             publisher: "The Very Long Named Society for the Preservation of Printed Ephemera and Related Matters")))
+    static let video = Bookmark(
+        id: "b9", createdAt: saved, title: "Folding a map in one hand",
+        content: .link(LinkContent(
+            url: url("https://www.youtube.com/watch?v=preview0000"), description: "The third fold, slowly, then in the wind.",
+            imageAssetId: "picture-video", author: "Field Notes Quarterly", datePublished: published)))
+    static let post = Bookmark(
+        id: "b10", createdAt: saved,
+        content: .link(LinkContent(
+            url: url("https://bsky.app/profile/rowan.example.org/post/3kpreview22"), title: "Rowan Teague (@rowan.example.org)",
+            description: "The eleventh fold is the one your glovebox invented. Notes at https://example.org/folds and in the "
+                + "back of every road atlas.",
+            imageAssetId: "picture-post", datePublished: published)))
     static let highlights = [
         Highlight(id: "h1", bookmarkId: "b1", startOffset: 0, endOffset: 0,
                   text: "A short collection of habits for screens"),
@@ -171,7 +183,7 @@ enum PreviewBookmarks {
         Highlight(id: "h3", bookmarkId: "b3", startOffset: 0, endOffset: 0, color: .blue,
                   text: "A sentence from an earlier edition of this guide.", note: "Where did this go?"),
     ]
-    static let all = [link, note, pdf, article, image, file, everything, long]
+    static let all = [link, note, pdf, article, image, file, everything, long, video, post]
 }
 
 /// A small PDF with real text, drawn here.

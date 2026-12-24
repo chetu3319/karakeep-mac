@@ -30,6 +30,25 @@ small site on this Mac, and is skipped unless that is running:
     TEST_RUNNER_WEB_TAB_SITE_PORT=59997 xcodebuild test -project Karakeep.xcodeproj \
       -scheme Karakeep -destination 'platform=macOS' -only-testing:KarakeepTests/LiveSiteTests
 
+## The Details page
+
+`DetailDesign.swift` decides how a bookmark is laid out: general, paper, video or social post. To
+give another type of link its own look, add a case, say which bookmarks it is for, and draw it in
+`DetailColumn.content`. Pictures are always shown whole.
+
+`LinkDetailsService` looks up what Karakeep has not saved, for the chosen bookmark only, and keeps
+answers for 30 days (failures and half answers for an hour). `SiteFetcher` reads the page with
+Apple's LinkPresentation (title, picture, icon). LinkPresentation has no post text, so X's oEmbed,
+Bluesky's public API and a Mastodon server's own API are asked for that, and YouTube's and Vimeo's
+oEmbed for a video's title and author. Instagram and Threads have none that is open. No site gets
+the API key, a cookie or a sign-in. A video's player is loaded only when Play is pressed.
+
+Pictures of real pages, and a silent check that the players play (both contact the sites):
+
+    TEST_RUNNER_DETAIL_SHOTS=1 xcodebuild test -project Karakeep.xcodeproj -scheme Karakeep \
+      -destination 'platform=macOS' -only-testing:KarakeepTests/DetailDesignTests \
+      -resultBundlePath shots.xcresult
+
 ## The Web tab
 
 A web link has two tabs, Details and Web. Web loads the live page in a `WKWebView`
@@ -91,7 +110,7 @@ a field cleared later stays clear. An attached PDF that isn't the paper is left 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
 or screenshots. The only things the app writes to Karakeep are highlights (make, change,
-delete) and arXiv papers' details and PDFs; everything else is a GET. For a chosen link with
-no saved title, picture or site icon it also reads that page with Apple's
-LinkPresentation, which never gets the key. Do not paste a real key into
+delete) and arXiv papers' details and PDFs; everything else is a GET. For a chosen link it also
+asks the site for its icon and what Karakeep has not saved (see The Details page), which never
+gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.

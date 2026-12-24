@@ -44,8 +44,9 @@ private final class StubDetails: LinkDetailsProviding, @unchecked Sendable {
         let (window, host) = show(bare, stub)
         defer { window.close() }
         let before = host.fittingSize.height
-        // The 260 pt picture and the 24 pt under it.
-        func arrived() -> Bool { abs(host.fittingSize.height - before - 284) < 1 }
+        // The 2:1 picture, as wide as the card has room for, and the 16 pt under it.
+        let height = (600 - 2 * Metrics.space8 - 2 * Metrics.space4) / 2
+        func arrived() -> Bool { abs(host.fittingSize.height - before - height - Metrics.space4) < 1 }
         for _ in 0..<50 where !arrived() { try await Task.sleep(for: .milliseconds(100)) }
         #expect(arrived(), "\(before) to \(host.fittingSize.height)")
         #expect(stub.asked == ["bare"])
@@ -69,6 +70,14 @@ private final class StubDetails: LinkDetailsProviding, @unchecked Sendable {
         for _ in 0..<50 where stub.asked.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         try await Task.sleep(for: .milliseconds(300))
         #expect(host.fittingSize.height == before)
+    }
+
+    @Test func aPostsPicturesAreDrawnAndItsBytesLetGo() async throws {
+        let picture = try await picture()
+        let post = PostDetails(author: "Rowan", text: "Words", avatar: picture, pictures: [picture, Data("junk".utf8), picture])
+        let fill = try #require(await LinkFill.make(LinkDetails(post: post), for: bare))
+        #expect(fill.avatar != nil && fill.postPictures.count == 2)
+        #expect(fill.details == LinkDetails(post: PostDetails(author: "Rowan", text: "Words")))
     }
 
     /// Coming back must not make the column jump again.

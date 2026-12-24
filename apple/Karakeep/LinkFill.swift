@@ -12,15 +12,21 @@ final class LinkFill: Sendable {
     let details: LinkDetails
     let picture: CGImage?
     let icon: CGImage?
+    /// The photo of a post's author.
+    let avatar: CGImage?
+    let postPictures: [CGImage]
 
     /// Narrower pictures would blur across the column.
     private static let narrowestPicture = 320
 
-    private init(bookmark: Bookmark, details: LinkDetails, picture: CGImage?, icon: CGImage?) {
+    private init(bookmark: Bookmark, details: LinkDetails, picture: CGImage?, icon: CGImage?, avatar: CGImage?,
+                 postPictures: [CGImage]) {
         self.bookmark = bookmark
         self.details = details
         self.picture = picture
         self.icon = icon
+        self.avatar = avatar
+        self.postPictures = postPictures
     }
 
     /// Nil when nothing in `details` can be shown.
@@ -30,8 +36,19 @@ final class LinkFill: Sendable {
         if let data = details.picture { picture = await ImageCache.decode(data) }
         if let data = details.icon { icon = await ImageCache.decode(data) }
         if let found = picture, found.width < narrowestPicture { picture = nil }
-        guard details.title != nil || picture != nil || icon != nil else { return nil }
-        return LinkFill(bookmark: bookmark, details: LinkDetails(title: details.title), picture: picture, icon: icon)
+        // Their bytes are not kept beside the drawn pictures.
+        var post = details.post
+        post?.avatar = nil
+        post?.pictures = []
+        var avatar: CGImage?
+        if let data = details.post?.avatar { avatar = await ImageCache.decode(data) }
+        var postPictures: [CGImage] = []
+        for data in details.post?.pictures ?? [] {
+            if let picture = await ImageCache.decode(data) { postPictures.append(picture) }
+        }
+        let words = LinkDetails(title: details.title, author: details.author, post: post)
+        guard words != LinkDetails() || picture != nil || icon != nil else { return nil }
+        return LinkFill(bookmark: bookmark, details: words, picture: picture, icon: icon, avatar: avatar, postPictures: postPictures)
     }
 }
 
@@ -57,21 +74,6 @@ extension View {
     /// Looks for `bookmark`'s gaps while the view is on screen; leaving stops the search.
     func fillsGaps(of bookmark: Bookmark, into fill: Binding<LinkFill?>, remembering fills: LinkFills) -> some View {
         modifier(GapFiller(bookmark: bookmark, fill: fill, fills: fills))
-    }
-
-    /// The site's icon at the trailing end of a card's header line, inside the line's own height.
-    @ViewBuilder func siteIcon(_ icon: CGImage?, size: CGFloat) -> some View {
-        if let icon {
-            padding(.trailing, size + Metrics.space2)
-                .overlay(alignment: .trailing) {
-                    Image(decorative: icon, scale: 1)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: size, height: size)
-                }
-        } else {
-            self
-        }
     }
 }
 

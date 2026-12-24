@@ -81,7 +81,7 @@ enum Reading: Hashable {
     }
 }
 
-/// Picture, kind, title, keys, the object and its sections; each only if the bookmark has it.
+/// Source, title, author, keys, then what `DetailDesign` chose and the sections; each only if the bookmark has it.
 struct DetailColumn: View {
     let bookmark: Bookmark
     let library: Library
@@ -91,15 +91,11 @@ struct DetailColumn: View {
     @State private var found: LinkFill?
 
     var body: some View {
+        let design = DetailDesign(bookmark, paper: paper)
         VStack(alignment: .leading, spacing: Metrics.space6) {
-            if let id = pictureID, !pictureFailed {
-                AssetImage(id: id, library: library, images: images) { pictureFailed = true }
-            } else if pictureID == nil, let picture = fill?.picture {
-                PictureFrame(image: picture)
-            }
-            VStack(alignment: .leading, spacing: Metrics.space2) {
-                kindLine
-                if showsTitle {
+            VStack(alignment: .leading, spacing: Metrics.space3) {
+                SourceLine(bookmark: bookmark, design: design, icon: icon(in: design), date: date(in: design))
+                if let title = title(in: design) {
                     Text(title)
                         .font(.kk.readingTitle)
                         .foregroundStyle(Color.kk.ink)
@@ -107,13 +103,16 @@ struct DetailColumn: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
+                if let author = author(in: design) {
+                    Text("By \(author)")
+                        .font(.kk.reading.italic())
+                        .foregroundStyle(Color.kk.inkMuted)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            keys
-            if let paper {
-                PaperSheet(paper: paper, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
-            } else {
-                BookmarkObject(bookmark: bookmark, siteIcon: fill?.icon)
-            }
+            keys(for: design)
+            content(for: design)
             // The abstract is on the sheet; saved as the summary for other devices, it would only be there twice.
             DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary)
         }
@@ -122,17 +121,48 @@ struct DetailColumn: View {
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
     }
 
-    /// What arXiv says of it, once that is known.
-    private var paper: ArxivPaper? { library.papers.known[bookmark.id] }
-
-    private var title: String {
-        // The reader's own title, or arXiv's in place of a file name or "[1706.03762] …".
-        if let paper { return BookmarkChange(filling: bookmark, from: paper).title ?? bookmark.displayTitle }
-        return bookmark.displayTitle(filledFrom: fill?.details)
+    @ViewBuilder private func content(for design: DetailDesign) -> some View {
+        switch design {
+        case .paper where paper != nil:
+            PaperSheet(paper: paper!, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
+        case .general, .paper:
+            if bookmark.kind == .image { picture(maxHeight: 640) }
+            BookmarkObject(bookmark: bookmark) { picture() }
+        case .video(let video):
+            VideoStage(video: video) { poster }
+            BookmarkObject(bookmark: bookmark) {}
+        case .post(let post):
+            if case .link(let link) = bookmark.content {
+                PostCard(bookmark: bookmark, link: link, post: post, fill: fill) { picture(maxHeight: 480) }
+            }
+        }
     }
 
-    /// What the page itself gave for the parts Karakeep has not saved.
-    private var fill: LinkFill? { found?.bookmark == bookmark ? found : fills[bookmark] }
+    // MARK: Pictures
+
+    /// The saved picture, or the one the page gave.
+    @ViewBuilder private func picture(maxHeight: CGFloat = 360) -> some View {
+        if let id = pictureID {
+            if !pictureFailed {
+                AssetImage(id: id, library: library, images: images, maxHeight: maxHeight) { pictureFailed = true }
+            }
+        } else if let picture = fill?.picture {
+            PictureFrame(image: picture, maxHeight: maxHeight)
+        }
+    }
+
+    /// Fills the frame: YouTube's older pictures have black bars above and below, which this puts out of sight.
+    @ViewBuilder private var poster: some View {
+        if let id = pictureID {
+            if !pictureFailed {
+                AssetPicture(id: id, library: library, images: images, onFailure: { pictureFailed = true }) { image in
+                    if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+                }
+            }
+        } else if let picture = fill?.picture {
+            Image(decorative: picture, scale: 1).resizable().scaledToFill()
+        }
+    }
 
     /// The saved picture of a link, or the image itself.
     private var pictureID: String? {
@@ -144,50 +174,73 @@ struct DetailColumn: View {
         }
     }
 
-    /// A text bookmark with no title of its own would only repeat the card below.
-    private var showsTitle: Bool {
-        if case .text = bookmark.content { return bookmark.title?.nonBlank != nil }
-        return true
+    // MARK: Words
+
+    /// What arXiv says of it, once that is known.
+    private var paper: ArxivPaper? { library.papers.known[bookmark.id] }
+
+    /// What the page itself gave for the parts Karakeep has not saved.
+    private var fill: LinkFill? { found?.bookmark == bookmark ? found : fills[bookmark] }
+
+    private var link: LinkContent? {
+        guard case .link(let link) = bookmark.content else { return nil }
+        return link
     }
 
-    private var kindLine: some View {
-        let kind = bookmark.kind
-        let isPaper = paperID != nil
-        let words = isPaper ? "Paper · arXiv" : [kind.label, bookmark.domain].compactMap { $0 }.joined(separator: " · ")
-        return Text("\(Image(systemName: isPaper ? "text.document" : kind.systemImage)) \(words)")
-            .font(.kk.kicker)
-            .textCase(.uppercase)
-            .tracking(0.88)
-            .foregroundStyle(Color.kk.inkMuted)
-            .accessibilityLabel(words)
+    private func icon(in design: DetailDesign) -> CGImage? {
+        // The page of a post may give its author's photo for an icon. The card has that.
+        if case .post = design, link?.favicon == nil, fill?.avatar != nil { return nil }
+        return fill?.icon
     }
 
-    private var paperID: ArxivID? { bookmark.arxivID ?? paper?.id }
+    private func title(in design: DetailDesign) -> String? {
+        // The reader's own title, or arXiv's in place of a file name or "[1706.03762] …".
+        if let paper { return BookmarkChange(filling: bookmark, from: paper).title ?? bookmark.displayTitle }
+        // A text or a post with no title of the reader's own would only repeat the card below.
+        if case .text = bookmark.content { return bookmark.title?.nonBlank }
+        if case .post = design { return bookmark.title?.nonBlank }
+        return bookmark.displayTitle(filledFrom: fill?.details)
+    }
 
-    @ViewBuilder private var keys: some View {
-        if let paperID {
-            FlowLayout(spacing: Metrics.space3) {
-                OpenKey(title: "Open on arXiv", url: paperID.abstractURL)
-                OpenKey(title: "Open HTML", systemImage: "doc.plaintext", url: paperID.htmlURL, prominent: false)
-                CopyKey(title: "Copy link", text: paperID.abstractURL.absoluteString)
-            }
-        } else {
-            savedKeys
+    private func author(in design: DetailDesign) -> String? {
+        // Papers and posts name theirs on the card.
+        switch design {
+        case .paper, .post: nil
+        case .general, .video: link?.author?.nonBlank ?? fill?.details.author
         }
     }
 
-    @ViewBuilder private var savedKeys: some View {
-        switch bookmark.content {
-        case .link(let link):
+    private func date(in design: DetailDesign) -> Date? {
+        // A paper's is on its sheet.
+        if case .paper = design { return nil }
+        return link?.datePublished ?? fill?.details.post?.date
+    }
+
+    // MARK: Keys
+
+    @ViewBuilder private func keys(for design: DetailDesign) -> some View {
+        switch (design, bookmark.content) {
+        case (.paper(let id), _):
             FlowLayout(spacing: Metrics.space3) {
-                if ["http", "https"].contains(link.url.scheme?.lowercased()) {
-                    OpenKey(url: link.url)
+                OpenKey(title: "Open on arXiv", url: id.abstractURL)
+                OpenKey(title: "Open HTML", systemImage: "doc.plaintext", url: id.htmlURL, prominent: false)
+                CopyKey(title: "Copy link", text: id.abstractURL.absoluteString)
+            }
+        case (_, .link(let link)):
+            FlowLayout(spacing: Metrics.space3) {
+                if LinkPolicy.isWeb(link.url) {
+                    switch design {
+                    // The play key is the one to press.
+                    case .video(let video): OpenKey(title: "Open on \(video.site.rawValue)", url: link.url, prominent: false)
+                    case .post(let post): OpenKey(title: "Open on \(post.site.rawValue)", url: link.url)
+                    default: OpenKey(url: link.url)
+                    }
                 }
                 CopyKey(title: "Copy link", text: link.url.absoluteString)
             }
-        case .text(let text):
+        case (_, .text(let text)):
             CopyKey(title: "Copy text", text: text.text)
-        case .asset, .unknown:
+        case (_, .asset), (_, .unknown):
             EmptyView()
         }
     }
@@ -238,6 +291,8 @@ private struct CopyKey: View {
 #Preview("Detail, note") { DetailPreview(id: PreviewBookmarks.note.id) }
 #Preview("Detail, PDF") { DetailPreview(id: PreviewBookmarks.pdf.id) }
 #Preview("Detail, link") { DetailPreview(id: PreviewBookmarks.link.id) }
+#Preview("Detail, video") { DetailPreview(id: PreviewBookmarks.video.id) }
+#Preview("Detail, post") { DetailPreview(id: PreviewBookmarks.post.id) }
 #Preview("Detail, nothing chosen") {
     Loaded { DetailView(library: $0) }.frame(width: 560, height: 400)
 }
