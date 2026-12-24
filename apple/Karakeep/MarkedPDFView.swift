@@ -240,20 +240,30 @@ final class MarkedPDFView: PDFView {
         downAt = nil
         if clicks == 1, hypot(point.x - down.x, point.y - down.y) < 3, currentSelection?.string?.nonBlank == nil {
             click(at: down)
+        } else {
+            reader?.closeNote(save: true)
         }
         settle(after: .milliseconds(50))
     }
 
-    /// The topmost mark under a point of the view, unless a link is there.
+    /// Opens the mark there. Anywhere else is clicking away from an open note, whether or not its popover noticed.
     func click(at point: CGPoint) {
-        guard let page = page(for: point, nearest: false) else { return }
+        guard let id = markID(at: point) else {
+            reader?.closeNote(save: true)
+            return
+        }
+        reader?.openNote(id)
+        publishOpenBox()
+    }
+
+    /// The topmost mark under a point of the view, unless a link is there.
+    private func markID(at point: CGPoint) -> PDFReader.Mark.ID? {
+        guard let page = page(for: point, nearest: false) else { return nil }
         let onPage = convert(point, to: page)
         let here = page.annotations.filter { $0.bounds.contains(onPage) }
-        if here.contains(where: { $0.url != nil || $0.destination != nil }) { return }
+        if here.contains(where: { $0.url != nil || $0.destination != nil }) { return nil }
         let marks = here.compactMap { $0 as? MarkAnnotation }
-        guard let mark = marks.last(where: { $0.line.insetBy(dx: -1, dy: -2).contains(onPage) }) else { return }
-        reader?.openNote(mark.markID)
-        publishOpenBox()
+        return marks.last { $0.line.insetBy(dx: -1, dy: -2).contains(onPage) }?.markID
     }
 
     // MARK: Menu and links
