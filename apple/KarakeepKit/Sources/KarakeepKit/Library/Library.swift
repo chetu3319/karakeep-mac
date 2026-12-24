@@ -55,6 +55,9 @@ public final class Library {
         }
     }
 
+    /// What is known of the arXiv papers among the bookmarks.
+    public let papers: Papers
+
     private let client: any KarakeepAPI
     private var listNames: [BookmarkList.ID: String] = [:]
     private var hasLists = false
@@ -66,8 +69,17 @@ public final class Library {
     /// The last phase that was not `.loading`, restored when the newest load is cancelled.
     private var settledPhase = Phase.idle
 
-    public init(client: any KarakeepAPI) {
+    /// - Parameter arxiv: Without one, arXiv is never contacted and nothing is saved about papers.
+    public init(client: any KarakeepAPI, arxiv: (any ArxivProviding)? = nil, record: PaperRecord = PaperRecord()) {
         self.client = client
+        papers = Papers(client: client, arxiv: arxiv, record: record)
+        papers.changed = { [weak self] in self?.replace($0) }
+    }
+
+    /// Puts a newer copy of a bookmark in the old one's place, if it is still listed.
+    private func replace(_ bookmark: Bookmark) {
+        guard let index = bookmarks.firstIndex(where: { $0.id == bookmark.id }) else { return }
+        bookmarks[index] = bookmark
     }
 
     /// Selects a tag the sidebar knows; any other id changes nothing.

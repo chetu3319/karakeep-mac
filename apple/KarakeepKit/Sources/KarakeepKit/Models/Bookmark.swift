@@ -14,11 +14,14 @@ public struct AssetRef: Sendable, Equatable, Decodable {
     public let id: String
     public let assetType: String
     public let fileName: String?
+    /// In bytes. Older servers don't say.
+    public let size: Int?
 
-    public init(id: String, assetType: String, fileName: String? = nil) {
+    public init(id: String, assetType: String, fileName: String? = nil, size: Int? = nil) {
         self.id = id
         self.assetType = assetType
         self.fileName = fileName
+        self.size = size
     }
 }
 

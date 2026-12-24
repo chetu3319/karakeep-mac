@@ -11,6 +11,8 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
     case decoding
     case storage
     case tooLarge
+    /// arXiv, not the Karakeep server, could not be reached or had no such file.
+    case paperUnavailable
 
     public var message: String {
         switch self {
@@ -30,6 +32,8 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
             "Couldn't use the Keychain to keep your sign-in."
         case .tooLarge:
             "That file is too large to open here."
+        case .paperUnavailable:
+            "Couldn't get this paper from arXiv. Check your connection and try again."
         }
     }
 

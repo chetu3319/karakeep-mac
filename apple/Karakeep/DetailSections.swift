@@ -5,6 +5,7 @@ import SwiftUI
 struct DetailSections: View {
     let bookmark: Bookmark
     let library: Library
+    var showsSummary = true
 
     private enum Part: String {
         case summary = "Summary", note = "Note", tags = "Tags"
@@ -20,7 +21,7 @@ struct DetailSections: View {
 
     private var parts: [Part] {
         var parts: [Part] = []
-        if bookmark.summary?.nonBlank != nil { parts.append(.summary) }
+        if showsSummary, bookmark.summary?.nonBlank != nil { parts.append(.summary) }
         if bookmark.note?.nonBlank != nil { parts.append(.note) }
         if !bookmark.tags.isEmpty { parts.append(.tags) }
         return parts

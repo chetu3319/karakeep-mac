@@ -66,12 +66,32 @@ tests can't show how PDFKit draws on screen):
       -resultBundlePath shots.xcresult
     xcrun xcresulttool export attachments --path shots.xcresult --output-path shots
 
+## arXiv papers
+
+A paper has the tabs Details and PDF however it was saved: its abstract page, HTML page, PDF
+link or an uploaded file. Links are recognised by address (`ArxivID`), uploads by the stamp
+arXiv prints on the first page. `ArxivService` asks arXiv's public API for the details (one
+request at a time, three seconds apart, answers kept for 30 days) and fetches the PDF when the
+PDF tab is first chosen. It is never given the API key.
+
+`Papers` then saves in Karakeep what it lacks, so other devices have it: the title, abstract,
+authors and date when the bookmark is chosen, and the PDF as an attachment when it is opened.
+On a PDF bookmark the abstract goes in the summary, as Karakeep has no description there. Only
+blanks are filled, and a title that is a file name or the paper's number; each is done once, so
+a field cleared later stays clear. An attached PDF that isn't the paper is left alone.
+
+`LivePaperTests` saves real papers to a stand-in server, and is skipped unless that is running
+(any self-signed certificate for localhost will do, and any PDF from arXiv of paper 1706.03762):
+
+    python3 scripts/paper-server.py 59443 cert.pem key.pem 1706.03762.pdf &
+    cd KarakeepKit && PAPER_SERVER_PORT=59443 swift test --filter LivePaperTests
+
 ## API key handling
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
 or screenshots. The only things the app writes to Karakeep are highlights (make, change,
-delete); everything else is a GET. For a chosen link with
+delete) and arXiv papers' details and PDFs; everything else is a GET. For a chosen link with
 no saved title, picture or site icon it also reads that page with Apple's
 LinkPresentation, which never gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.

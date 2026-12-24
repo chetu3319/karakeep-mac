@@ -44,9 +44,11 @@ struct DetailView: View {
                 .toolbar {
                     if reading != nil {
                         // Always over this pane. The principal place is the middle of the window, which can be over the list.
-                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, kind: bookmark.kind) }
+                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     }
                 }
+                // Whichever tab shows, as this also saves a paper's details.
+                .task(id: bookmark.id) { await library.papers.look(up: bookmark) }
                 // Once opened, the page or file is kept for as long as its bookmark is chosen.
                 .onChange(of: shows ? reading : nil, initial: true) { if let new = $1 { opened = new } }
                 .onChange(of: reading) { if opened != $1 { opened = nil } }
@@ -67,7 +69,9 @@ enum Reading: Hashable {
     case pdf(PDFFile)
 
     init?(_ bookmark: Bookmark) {
-        if let url = bookmark.webURL {
+        if case .link = bookmark.content, let paper = bookmark.arxivID {
+            self = .pdf(PDFFile(bookmarkID: bookmark.id, paper: paper))
+        } else if let url = bookmark.webURL {
             self = .web(WebLink(bookmarkID: bookmark.id, url: url))
         } else if case .asset(let asset) = bookmark.content, bookmark.kind == .pdf {
             self = .pdf(PDFFile(bookmarkID: bookmark.id, assetID: asset.assetId))
@@ -96,7 +100,7 @@ struct DetailColumn: View {
             VStack(alignment: .leading, spacing: Metrics.space2) {
                 kindLine
                 if showsTitle {
-                    Text(bookmark.displayTitle(filledFrom: fill?.details))
+                    Text(title)
                         .font(.kk.readingTitle)
                         .foregroundStyle(Color.kk.ink)
                         .textSelection(.enabled)
@@ -105,12 +109,26 @@ struct DetailColumn: View {
                 }
             }
             keys
-            BookmarkObject(bookmark: bookmark, siteIcon: fill?.icon)
-            DetailSections(bookmark: bookmark, library: library)
+            if let paper {
+                PaperSheet(paper: paper, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
+            } else {
+                BookmarkObject(bookmark: bookmark, siteIcon: fill?.icon)
+            }
+            // The abstract is on the sheet; saved as the summary for other devices, it would only be there twice.
+            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary)
         }
         .frame(maxWidth: 680, alignment: .leading)
         .padding(Metrics.space8)
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
+    }
+
+    /// What arXiv says of it, once that is known.
+    private var paper: ArxivPaper? { library.papers.known[bookmark.id] }
+
+    private var title: String {
+        // The reader's own title, or arXiv's in place of a file name or "[1706.03762] …".
+        if let paper { return BookmarkChange(filling: bookmark, from: paper).title ?? bookmark.displayTitle }
+        return bookmark.displayTitle(filledFrom: fill?.details)
     }
 
     /// What the page itself gave for the parts Karakeep has not saved.
@@ -119,7 +137,8 @@ struct DetailColumn: View {
     /// The saved picture of a link, or the image itself.
     private var pictureID: String? {
         switch bookmark.content {
-        case .link(let link): link.imageAssetId?.nonBlank
+        // Every page of arXiv has the same picture, its logo.
+        case .link(let link): bookmark.arxivID == nil ? link.imageAssetId?.nonBlank : nil
         case .asset(let asset) where bookmark.kind == .image: asset.assetId
         default: nil
         }
@@ -133,8 +152,9 @@ struct DetailColumn: View {
 
     private var kindLine: some View {
         let kind = bookmark.kind
-        let words = [kind.label, bookmark.domain].compactMap { $0 }.joined(separator: " · ")
-        return Text("\(Image(systemName: kind.systemImage)) \(words)")
+        let isPaper = paperID != nil
+        let words = isPaper ? "Paper · arXiv" : [kind.label, bookmark.domain].compactMap { $0 }.joined(separator: " · ")
+        return Text("\(Image(systemName: isPaper ? "text.document" : kind.systemImage)) \(words)")
             .font(.kk.kicker)
             .textCase(.uppercase)
             .tracking(0.88)
@@ -142,7 +162,21 @@ struct DetailColumn: View {
             .accessibilityLabel(words)
     }
 
+    private var paperID: ArxivID? { bookmark.arxivID ?? paper?.id }
+
     @ViewBuilder private var keys: some View {
+        if let paperID {
+            FlowLayout(spacing: Metrics.space3) {
+                OpenKey(title: "Open on arXiv", url: paperID.abstractURL)
+                OpenKey(title: "Open HTML", systemImage: "doc.plaintext", url: paperID.htmlURL, prominent: false)
+                CopyKey(title: "Copy link", text: paperID.abstractURL.absoluteString)
+            }
+        } else {
+            savedKeys
+        }
+    }
+
+    @ViewBuilder private var savedKeys: some View {
         switch bookmark.content {
         case .link(let link):
             FlowLayout(spacing: Metrics.space3) {
@@ -161,11 +195,14 @@ struct DetailColumn: View {
 
 private struct OpenKey: View {
     @Environment(\.openURL) private var openURL
+    var title = "Open original"
+    var systemImage = "safari"
     let url: URL
+    var prominent = true
 
     var body: some View {
-        Button("Open original", systemImage: "safari") { openURL(url) }
-            .buttonStyle(KeyButtonStyle(prominent: true))
+        Button(title, systemImage: systemImage) { openURL(url) }
+            .buttonStyle(KeyButtonStyle(prominent: prominent))
     }
 }
 

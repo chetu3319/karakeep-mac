@@ -9,10 +9,12 @@ public struct LinkContent: Sendable, Equatable, Decodable {
     public let author: String?
     public let publisher: String?
     public let datePublished: Date?
+    /// "pending" until the server has read the page, which then sets the fields above.
+    public let crawlStatus: String?
 
     public init(url: URL, title: String? = nil, description: String? = nil, imageAssetId: String? = nil,
                 favicon: URL? = nil, author: String? = nil, publisher: String? = nil,
-                datePublished: Date? = nil) {
+                datePublished: Date? = nil, crawlStatus: String? = nil) {
         self.url = url
         self.title = title
         self.description = description
@@ -21,10 +23,11 @@ public struct LinkContent: Sendable, Equatable, Decodable {
         self.author = author
         self.publisher = publisher
         self.datePublished = datePublished
+        self.crawlStatus = crawlStatus
     }
 
     private enum CodingKeys: String, CodingKey {
-        case url, title, description, imageAssetId, favicon, author, publisher, datePublished
+        case url, title, description, imageAssetId, favicon, author, publisher, datePublished, crawlStatus
     }
 
     public init(from decoder: Decoder) throws {
@@ -41,6 +44,7 @@ public struct LinkContent: Sendable, Equatable, Decodable {
         publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
         // Nor may a malformed date.
         datePublished = (try? c.decodeIfPresent(Date.self, forKey: .datePublished)).flatMap { $0 }
+        crawlStatus = try? c.decodeIfPresent(String.self, forKey: .crawlStatus)
     }
 }
 
@@ -54,11 +58,14 @@ public struct AssetContent: Sendable, Equatable, Decodable {
     public let assetType: String
     public let assetId: String
     public let fileName: String?
+    /// Where the file came from, if it was saved as a link.
+    public let sourceUrl: String?
 
-    public init(assetType: String, assetId: String, fileName: String? = nil) {
+    public init(assetType: String, assetId: String, fileName: String? = nil, sourceUrl: String? = nil) {
         self.assetType = assetType
         self.assetId = assetId
         self.fileName = fileName
+        self.sourceUrl = sourceUrl
     }
 }
 

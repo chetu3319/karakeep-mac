@@ -658,8 +658,9 @@ private extension PDFReader.Mark {
             case .image, .file, .note: #expect(reading == nil, "\(bookmark.id)")
             }
         }
-        #expect(DetailTab.web.title(for: .pdf) == "PDF" && DetailTab.web.title(for: .article) == "Web")
-        #expect(DetailTab.details.title(for: .pdf) == "Details")
+        #expect(DetailTab.web.title(for: Reading(PreviewBookmarks.pdf)) == "PDF"
+            && DetailTab.web.title(for: Reading(PreviewBookmarks.article)) == "Web")
+        #expect(DetailTab.details.title(for: Reading(PreviewBookmarks.pdf)) == "Details")
         #expect(DetailTab.allCases.map(\.rawValue) == ["details", "web"])
     }
 

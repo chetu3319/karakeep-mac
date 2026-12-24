@@ -11,6 +11,9 @@ struct KarakeepApp: App {
     /// Contacts the sites of bookmarked links, so never while testing.
     static let linkDetails: (any LinkDetailsProviding)? = isHostingTests ? nil : LinkDetailsService()
 
+    /// Papers' details and files. Saves them in Karakeep too, so never while testing.
+    static let arxiv: (any ArxivProviding)? = isHostingTests ? nil : ArxivService()
+
     var body: some Scene {
         Window("Karakeep", id: "main") {
             RootView()

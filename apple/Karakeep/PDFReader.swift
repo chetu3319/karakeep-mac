@@ -5,8 +5,24 @@ import PDFKit
 
 /// The PDF of one bookmark.
 struct PDFFile: Hashable {
+    enum Source: Hashable {
+        case asset(String)
+        /// A paper saved as a link: the copy in Karakeep if there is one, or arXiv's.
+        case paper(ArxivID)
+    }
+
     let bookmarkID: Bookmark.ID
-    let assetID: String
+    let source: Source
+
+    init(bookmarkID: Bookmark.ID, assetID: String) {
+        self.bookmarkID = bookmarkID
+        source = .asset(assetID)
+    }
+
+    init(bookmarkID: Bookmark.ID, paper: ArxivID) {
+        self.bookmarkID = bookmarkID
+        source = .paper(paper)
+    }
 }
 
 /// One PDF being read: the file, its text and its highlights. Writes are tasks of its own, so nothing on screen going away
@@ -122,7 +138,7 @@ final class PDFReader {
         loadHighlights()
         loading = Task {
             do throws(KarakeepError) {
-                let data = try await library.pdfData(id: file.assetID)
+                let data = try await library.data(of: file)
                 if Task.isCancelled { return }
                 open(data)
             } catch {
@@ -487,5 +503,16 @@ final class PDFShelf {
     func leave(_ reader: PDFReader) {
         reader.close()
         if !reader.hasUnsaved { readers[reader.file] = nil }
+    }
+}
+
+extension Library {
+    fileprivate func data(of file: PDFFile) async throws(KarakeepError) -> Data {
+        switch file.source {
+        case .asset(let id): return try await pdfData(id: id)
+        case .paper(let id):
+            guard let bookmark = bookmarks.first(where: { $0.id == file.bookmarkID }) else { throw .paperUnavailable }
+            return try await papers.pdf(id, for: bookmark)
+        }
     }
 }

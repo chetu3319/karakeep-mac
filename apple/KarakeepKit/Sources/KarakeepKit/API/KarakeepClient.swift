@@ -14,9 +14,22 @@ public protocol KarakeepAPI: Sendable {
     func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight
     func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight
     func deleteHighlight(id: String) async throws(KarakeepError)
+    func bookmark(id: String) async throws(KarakeepError) -> Bookmark
+    func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError)
+    /// Stores a file that belongs to no bookmark yet, and gives its id.
+    func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String
+    func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError)
 }
 
-/// Karakeep client. It reads, and it writes only highlights.
+/// A client that keeps no papers refuses these.
+extension KarakeepAPI {
+    public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
+    public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
+    public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String { throw .server(status: 501) }
+    public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
+}
+
+/// Karakeep client. It reads, and it writes only highlights, and the details and PDF of arXiv papers.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -106,6 +119,32 @@ public struct KarakeepClient: KarakeepAPI {
             _ = try await send(request)
         } catch .server(status: 404) {
         }
+    }
+
+    public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
+        _ = try await send(try request(method: "PATCH", path: "/api/v1/bookmarks/\(Self.segment(id))", body: change))
+    }
+
+    public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String {
+        struct Reply: Decodable { let assetId: String }
+        let boundary = "karakeep-\(UUID().uuidString)"
+        // The name goes in a header, so nothing that could end it.
+        let name = fileName.filter { $0.isASCII && ($0.isLetter || $0.isNumber || " ._-".contains($0)) }
+        var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n".utf8)
+        body.append(Data("Content-Type: application/pdf\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        var request = request(path: "/api/v1/assets", query: [])
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return try decode(Reply.self, from: try await send(request)).assetId
+    }
+
+    public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) {
+        let path = "/api/v1/bookmarks/\(Self.segment(bookmarkID))/assets"
+        _ = try await send(try request(method: "POST", path: path, body: ["id": id, "assetType": "pdf"]))
     }
 
     /// An authorised request for an asset's bytes; the caller fetches it.
@@ -252,7 +291,7 @@ extension KarakeepClient: CustomStringConvertible, CustomDebugStringConvertible,
 }
 
 /// Stops a download that is, or says it is, larger than the limit, so it never fills memory.
-private final class SizeLimit: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class SizeLimit: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let limit: Int64
     private let lock = NSLock()
     private var watching: [NSKeyValueObservation] = []

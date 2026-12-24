@@ -33,7 +33,7 @@ struct SignedInLibrary: View {
     @State private var library: Library?
 
     init(client: (any KarakeepAPI)?) {
-        _library = State(initialValue: client.map { Library(client: $0) })
+        _library = State(initialValue: client.map { Library(client: $0, arxiv: KarakeepApp.arxiv, record: PaperRecord(defaults: .standard)) })
     }
 
     var body: some View {

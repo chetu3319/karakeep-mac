@@ -1,7 +1,7 @@
 import KarakeepKit
 import SwiftUI
 
-/// The two faces of a bookmark with something to read: a web link or a PDF. `web` is "read it", whichever it is, and keeps
+/// The two faces of a bookmark with something to read: a web link, a PDF or a paper. `web` is "read it", whichever it is, and keeps
 /// its old name so the remembered choice survives.
 enum DetailTab: String, CaseIterable, Identifiable {
     case details, web
@@ -11,21 +11,22 @@ enum DetailTab: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    func title(for kind: Bookmark.Kind) -> String {
+    func title(for reading: Reading?) -> String {
         switch self {
         case .details: "Details"
-        case .web: kind == .pdf ? "PDF" : "Web"
+        case .web:
+            if case .pdf = reading { "PDF" } else { "Web" }
         }
     }
 }
 
 struct DetailTabPicker: View {
     @Binding var tab: DetailTab
-    let kind: Bookmark.Kind
+    let reading: Reading?
 
     var body: some View {
         Picker("View", selection: $tab) {
-            ForEach(DetailTab.allCases) { Text($0.title(for: kind)).tag($0) }
+            ForEach(DetailTab.allCases) { Text($0.title(for: reading)).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()

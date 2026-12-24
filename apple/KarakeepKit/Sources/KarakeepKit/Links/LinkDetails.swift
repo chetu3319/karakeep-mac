@@ -32,7 +32,8 @@ extension Bookmark {
 
     /// The web address to look at, if this is a link on the web with a title, picture or site icon missing.
     var addressToFill: URL? {
-        guard case .link(let link) = content,
+        // A paper's details come from arXiv.
+        guard case .link(let link) = content, arxivID == nil,
               ["http", "https"].contains(link.url.scheme?.lowercased()), link.url.host?.isEmpty == false,
               savedLinkTitle == nil || Self.clean(link.imageAssetId) == nil || link.favicon == nil
         else { return nil }

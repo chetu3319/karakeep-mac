@@ -52,6 +52,8 @@ struct PDFReaderView: View {
             PDFProblem(title: "Couldn't read this PDF", message: "The file may be damaged.") { reader.load() }
         case .failed(.tooLarge):
             PDFProblem(title: "This PDF is too large", message: "Files over 200 MB can't be opened here.")
+        case .failed(.paperUnavailable):
+            PDFProblem(title: "Couldn't get this paper", message: "arXiv can't be reached, or has no PDF of it.") { reader.load() }
         case .failed(let error):
             PDFProblem(title: "Couldn't load this PDF", message: error.message) { reader.load() }
         }
