@@ -42,3 +42,22 @@ Look: `apple/design/README.md`, components SelectionToolbar and HighlightMarks.
 
 ## Not now
 Saved PDF copies of web links, scanned PDFs (OCR), area highlights, search inside the PDF, Explain and Ask, iPad and iPhone.
+
+## Change, 2026-12-24: notes in the margin
+Asked for after trying the first build: "move the notes to the side with a line connecting either to the right or left based on
+what's nearer. Something to indicate that there is a note associated." This replaces the note popover.
+
+- **Every noted highlight shows its note beside the page**, always, as a small card with a dotted line to the highlight.
+- **Side**: the one nearer the highlight, comparing the gaps from its box to the two page edges. A tie, or nearly one, goes right.
+- **Line**: carries on from the mark's dotted underline, just below the text, out past the page edge, then to the card. Same
+  dots as `dots-note`. It never runs through words. A mark over several lines is joined at the line nearest that side.
+- **Room**: the default fit leaves space for cards on the sides that have notes, and none where there are none. Zooming by hand is
+  respected. The page doesn't move while a note is open or typed in.
+- **Narrow pane, or zoomed in**: where a side has no room for a card, a small note marker sits at the page's edge on the same
+  line, and opens the card over the page.
+- **Stacking**: cards sit level with their highlight, in reading order, and move down rather than overlap; the line bends to
+  follow. Long notes show four lines and an ellipsis, and in full when chosen.
+- **Editing in place**: clicking a card or its highlight turns the card into the editor (colours, note, Delete, Save). A highlight
+  without a note gets an empty card the same way, gone again if nothing is typed. Saving, Escape, clicking away and failed saves
+  work as before.
+- Pointing at a card or its highlight strengthens the line, so it is clear which belongs to which.
