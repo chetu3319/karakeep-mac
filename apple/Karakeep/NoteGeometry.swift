@@ -12,8 +12,10 @@ enum NoteGeometry {
     static let marker = CGSize(width: 18, height: 16)
     /// PDFKit's own margin beside a page, in the page's points.
     static let margin: CGFloat = 4
-    /// Below this share of plain fit-to-width, a page is too small to read beside cards.
+    /// Beside cards a page keeps this share of plain fit-to-width, or at least this scale, whichever asks less: a wide
+    /// pane can spare more of its width and still be easy to read.
     static let smallestShare: CGFloat = 0.7
+    static let readableScale: CGFloat = 0.85
 
     /// The nearer edge. A tie, or within a twentieth of the page of one, goes right. Both in the page's display space.
     static func side(of box: CGRect, page: CGRect) -> Side {
@@ -32,23 +34,31 @@ enum NoteGeometry {
         var right: CGFloat
     }
 
-    /// The scale that leaves room for cards on `sides`: narrower cards before a smaller page, and only room for
-    /// markers when cards would make the page too small.
-    static func fit(width: CGFloat, page: CGFloat, sides: Set<Side>) -> Fit {
+    /// The scale that leaves room for cards on the sides that have `notes`: narrower cards before a smaller page. When both
+    /// sides would make the page too small, only the one with more notes gets cards; when even that would, neither does.
+    /// A side without cards keeps room for markers.
+    static func fit(width: CGFloat, page: CGFloat, notes: [Side: Int]) -> Fit {
         let plain = width / (page + 2 * margin)
+        let sides = Set(notes.filter { $0.value > 0 }.keys)
         guard !sides.isEmpty else { return Fit(scale: plain, left: 0, right: 0) }
-        let count = CGFloat(sides.count)
-        let paper = page + margin * (2 - count)
-        func fit(_ gutter: CGFloat, _ scale: CGFloat) -> Fit {
-            Fit(scale: scale, left: sides.contains(.left) ? gutter : 0, right: sides.contains(.right) ? gutter : 0)
-        }
-        let full = gap + widestCard + edge
-        let scale = (width - count * full) / paper
-        if scale >= smallestShare * plain { return fit(full, scale) }
-        let card = (width - smallestShare * plain * paper) / count - gap - edge
-        if card >= narrowestCard { return fit(gap + card + edge, smallestShare * plain) }
+        let paper = page + margin * CGFloat(2 - sides.count)
+        let least = min(smallestShare * plain, readableScale)
         let small = marker.width + edge
-        return fit(small, (width - count * small) / paper)
+        func fit(cards: Set<Side>, _ gutter: CGFloat, _ scale: CGFloat) -> Fit {
+            func room(_ side: Side) -> CGFloat { cards.contains(side) ? gutter : sides.contains(side) ? small : 0 }
+            return Fit(scale: scale, left: room(.left), right: room(.right))
+        }
+        let busier: Side = notes[.left, default: 0] > notes[.right, default: 0] ? .left : .right
+        for cards in sides.count == 2 ? [sides, [busier]] : [sides] {
+            let count = CGFloat(cards.count)
+            let free = width - small * CGFloat(sides.count - cards.count)
+            let full = gap + widestCard + edge
+            let scale = (free - count * full) / paper
+            if scale >= least { return fit(cards: cards, full, scale) }
+            let card = (free - least * paper) / count - gap - edge
+            if card >= narrowestCard { return fit(cards: cards, gap + card + edge, least) }
+        }
+        return fit(cards: [], 0, (width - CGFloat(sides.count) * small) / paper)
     }
 
     /// How wide a card can be with `room` between a page and the edge of the view; nil for only a marker.

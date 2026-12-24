@@ -61,3 +61,5 @@ what's nearer. Something to indicate that there is a note associated." This repl
   without a note gets an empty card the same way, gone again if nothing is typed. Saving, Escape, clicking away and failed saves
   work as before.
 - Pointing at a card or its highlight strengthens the line, so it is clear which belongs to which.
+- **How much room**: beside cards the page keeps 70% of plain fit-to-width or a scale of 0.85, whichever asks less. If both sides
+  don't fit, the side with more notes keeps its cards and the other has markers.

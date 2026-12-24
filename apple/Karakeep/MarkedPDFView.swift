@@ -184,13 +184,14 @@ final class MarkedPDFView: PDFView {
         page.bounds(for: .cropBox).applying(page.transform(for: .cropBox))
     }
 
-    private var noteSides: Set<NoteGeometry.Side> {
-        guard let reader else { return [] }
-        var sides: Set<NoteGeometry.Side> = []
+    /// How many notes go on each side.
+    private var noteCounts: [NoteGeometry.Side: Int] {
+        guard let reader else { return [:] }
+        var counts: [NoteGeometry.Side: Int] = [:]
         for mark in reader.marks where reader.cardNote(of: mark) != nil {
-            if let side = place(of: mark.id)?.side { sides.insert(side) }
+            if let side = place(of: mark.id)?.side { counts[side, default: 0] += 1 }
         }
-        return sides
+        return counts
     }
 
     /// The page a mark's note belongs to, its lines there, and the side the note goes.
@@ -207,7 +208,7 @@ final class MarkedPDFView: PDFView {
     func refit() {
         guard let document, let reader, reader.openID == nil, !zoomedByHand, widest > 0,
               let width = scrollClip?.frame.width, width > 0, bounds.height > 0 else { return }
-        let fit = NoteGeometry.fit(width: width, page: widest, sides: noteSides)
+        let fit = NoteGeometry.fit(width: width, page: widest, notes: noteCounts)
         var margins = pageBreakMargins
         margins.left = fit.left > 0 ? fit.left / fit.scale : NoteGeometry.margin
         margins.right = fit.right > 0 ? fit.right / fit.scale : NoteGeometry.margin
