@@ -120,7 +120,7 @@ private func stored(_ text: String, id: String = "h1", note: String? = nil, colo
     Highlight(id: id, bookmarkId: "b3", startOffset: 0, endOffset: 0, color: color, text: text, note: note)
 }
 
-@MainActor private func open(_ api: PDFAPI) async throws -> PDFReader {
+@MainActor func open(_ api: PDFAPI) async throws -> PDFReader {
     let reader = PDFReader(file: file, library: Library(client: api))
     reader.load()
     try await wait("load") { reader.phase == .ready && reader.text != nil && !reader.marks.contains { $0.place == .unknown } }
@@ -292,7 +292,7 @@ private extension PDFReader.Mark {
             return view.convert(CGPoint(x: box.midX, y: box.midY), from: page)
         }
         view.click(at: try point("jumps"))
-        #expect(reader.openID == "over" && reader.draft == "top" && reader.openBox != nil)
+        #expect(reader.openID == "over" && reader.draft == "top")
         view.click(at: try point("brown"))
         #expect(reader.openID == "under" && reader.draft.isEmpty)
         reader.closeNote(save: true)
@@ -327,15 +327,14 @@ private extension PDFReader.Mark {
         #expect(reader.selectionBox == nil)
         try await wait("cleared") { view.currentSelection == nil }
 
-        // Nor may the note's popover close by itself.
+        // Nor may an open note close by itself.
         let id = try #require(reader.marks.first?.id)
         reader.openNote(id)
-        try await wait("popover") { reader.openBox != nil }
         for _ in 0..<40 {
             try await Task.sleep(for: .milliseconds(20))
             try #require(reader.openID == id)
         }
-        #expect(window.childWindows?.isEmpty == false || NSApp.windows.contains { $0.className.contains("Popover") })
+        #expect(view.notes.arranged.map(\.key.kind) == [.editor])
         reader.closeNote(save: false)
     }
 
@@ -366,41 +365,6 @@ private extension PDFReader.Mark {
         NSApp.postEvent(try event(.leftMouseUp), atStart: true)
         target.mouseDown(with: down)
         try await wait("opened") { reader.openID == "a" }
-    }
-
-    /// The keys, given to the real popover as AppKit would: Escape discards, ⌘↩ saves.
-    @Test func escapeDiscardsAndCommandReturnSaves() async throws {
-        let api = PDFAPI(PreviewPDF.data(pages), highlights: [stored("brown fox", id: "a", note: "old")])
-        let reader = try await open(api)
-        let host = NSHostingView(rootView: PDFReaderView(reader: reader))
-        host.sizingOptions = []
-        let window = inWindow(host)
-        defer { window.close() }
-
-        func press(_ characters: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) async throws {
-            reader.openNote("a")
-            var popover: NSWindow?
-            try await wait("popover") {
-                popover = window.childWindows?.first { $0.isVisible }
-                return popover != nil
-            }
-            reader.draft = "typed \(code)"
-            let target = try #require(popover)
-            try await wait("key handled") {
-                let event = try #require(NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: target.windowNumber, context: nil, characters: characters,
-                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
-                return target.performKeyEquivalent(with: event)
-            }
-            try await wait("closed") { reader.openID == nil && !(window.childWindows ?? []).contains { $0.isVisible } }
-            try await saved(reader)
-        }
-
-        try await press("\u{1b}", code: 53)
-        #expect(api.writes.isEmpty)
-        try await press("\r", code: 36, .command)
-        #expect(api.writes == [.update("a", HighlightChange(note: "typed 36"))])
     }
 
     @Test func theMenuOffersTheActionsForASelection() async throws {

@@ -3,26 +3,45 @@ import KarakeepKit
 import PDFKit
 import SwiftUI
 
-/// One line of a highlight, drawn by hand. It is only ever on the copy on screen; the file is not changed.
+/// The colour on one line of a highlight. It is only ever on the copy on screen; the file is not changed.
+///
+/// PDFKit paints a highlight itself, over the page as a marker would, and on screen ignores a drawing of one's own.
 final class MarkAnnotation: PDFAnnotation {
     struct Look: Equatable {
         var color: HighlightColor
-        var noted: Bool
         /// Not yet on the server: a dashed outline and no fill.
         var pending: Bool
     }
 
-    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
     private(set) var markID = ""
     private(set) var line = CGRect.zero
-    private(set) var look = Look(color: .yellow, noted: false, pending: false)
+    private(set) var look = Look(color: .yellow, pending: false)
 
     convenience init(markID: String, line: CGRect, look: Look) {
-        // Room for the outline and the underline.
-        self.init(bounds: line.insetBy(dx: -3, dy: -4), forType: .highlight, withProperties: nil)
+        self.init(bounds: line, forType: .highlight, withProperties: nil)
         self.markID = markID
         self.line = line
         self.look = look
+        color = look.pending ? .clear : Self.shade("mark-\(look.color.rawValue)")
+    }
+
+    /// Always the light value: pages stay white in dark mode.
+    static func shade(_ token: String) -> NSColor {
+        guard let value = Palette.tokens[token].flatMap({ Palette.parse($0.light) }) else { return .black }
+        return NSColor(srgbRed: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
+    }
+}
+
+/// Dashes around a highlight still saving, which its colour can't say. Dots under a noted one are drawn with the
+/// line to its note (`NoteLayer`): PDFKit keeps an annotation's drawing at the page's own size, which blurs dots.
+final class PendingOutline: PDFAnnotation {
+    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
+    private(set) var line = CGRect.zero
+
+    convenience init(line: CGRect) {
+        // A stamp is one that PDFKit leaves to us, with room for the outline.
+        self.init(bounds: line.insetBy(dx: -3, dy: -4), forType: .stamp, withProperties: nil)
+        self.line = line
     }
 
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
@@ -30,56 +49,47 @@ final class MarkAnnotation: PDFAnnotation {
         context.saveGState()
         defer { context.restoreGState() }
         page.transform(context, for: box)
-        if look.pending {
-            context.setStrokeColor(Self.color("ink-muted"))
-            context.setLineWidth(Dots.pending.dotSize)
-            context.setLineDash(phase: 0, lengths: Dots.pending.style.dash)
-            context.stroke(line.insetBy(dx: -1, dy: -1))
-        } else {
-            // Multiplied, so the text under it stays as dark as it was.
-            context.setBlendMode(.multiply)
-            context.setFillColor(Self.color("mark-\(look.color.rawValue)"))
-            context.fill(line)
-            context.setBlendMode(.normal)
-        }
-        guard look.noted else { return }
-        context.setStrokeColor(Self.color("ink-muted"))
-        context.setLineWidth(Dots.note.dotSize)
-        context.setLineCap(.round)
-        context.setLineDash(phase: 0, lengths: Dots.note.style.dash)
-        let y = line.minY - Dots.note.dotSize / 2
-        context.strokeLineSegments(between: [CGPoint(x: line.minX + 1, y: y), CGPoint(x: line.maxX - 1, y: y)])
-    }
-
-    /// Always the light value: pages stay white in dark mode.
-    private static func color(_ token: String) -> CGColor {
-        guard let value = Palette.tokens[token].flatMap({ Palette.parse($0.light) }) else { return .black }
-        return CGColor(srgbRed: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
+        context.setStrokeColor(MarkAnnotation.shade("ink-muted").cgColor)
+        context.setLineWidth(Dots.pending.dotSize)
+        context.setLineDash(phase: 0, lengths: Dots.pending.style.dash)
+        context.stroke(line.insetBy(dx: -1, dy: -1))
     }
 }
 
 /// `PDFView` with the reader's marks on it, telling the reader what is selected and clicked, and where.
 final class MarkedPDFView: PDFView {
     private weak var reader: PDFReader?
-    private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation])] = [:]
+    private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PendingOutline])] = [:]
     private var selectionsUsed = 0
     private var downAt: CGPoint?
     private var laidOut = CGSize.zero
     private var settling: Task<Void, Never>?
     private let links = PDFLinks()
+    let notes: NoteLayer
+    /// The scale this view chose. Any other was chosen by hand, and is left alone.
+    private var fitted: CGFloat?
+    private var zoomedByHand = false
+    private var fitting = false
+    private var widest: CGFloat = 0
+    private var clickAway: Any?
 
     init(reader: PDFReader) {
         self.reader = reader
         selectionsUsed = reader.selectionsUsed
+        notes = NoteLayer(reader: reader)
         super.init(frame: .zero)
         displayMode = .singlePageContinuous
         displayDirection = .vertical
-        autoScales = true
+        // Fitted here, to leave room for the notes.
+        autoScales = false
         backgroundColor = NSColor(Color.kk.paperSunk)
         delegate = links
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
-        center.addObserver(self, selector: #selector(moved), name: .PDFViewScaleChanged, object: self)
+        center.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
+        notes.scroll = { [weak self] in self?.scrollClip?.enclosingScrollView?.scrollWheel(with: $0) }
+        notes.rearrange = { [weak self] in self?.arrangeNotes() }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -87,13 +97,19 @@ final class MarkedPDFView: PDFView {
     func show(_ document: PDFDocument) {
         guard self.document !== document else { return }
         drawn = [:]
+        fitted = nil
+        zoomedByHand = false
+        widest = (0..<document.pageCount).compactMap { document.page(at: $0).map { Self.shown($0).width } }.max() ?? 0
         self.document = document
+        // Above the pages' scroll view.
+        addSubview(notes)
         // The scroll view is made with the document.
         if let clip = scrollClip {
             clip.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(moved),
                                                    name: NSView.boundsDidChangeNotification, object: clip)
         }
+        refit()
     }
 
     private var scrollClip: NSClipView? {
@@ -105,9 +121,11 @@ final class MarkedPDFView: PDFView {
 
     override func layout() {
         super.layout()
+        notes.frame = bounds
         // Only a new size moves things. It is laid out again whenever the toolbar appears, which would hide it again.
         guard bounds.size != laidOut else { return }
         laidOut = bounds.size
+        refit()
         moved()
     }
 
@@ -119,24 +137,32 @@ final class MarkedPDFView: PDFView {
         for mark in marks {
             guard case .at(let spans) = mark.place else { continue }
             wanted.insert(mark.id)
-            let look = MarkAnnotation.Look(color: mark.color, noted: mark.note != nil, pending: mark.isPending)
+            let look = MarkAnnotation.Look(color: mark.color, pending: mark.isPending)
             if let old = drawn[mark.id] {
                 if old.look == look, old.spans == spans { continue }
-                remove(old.lines)
+                remove(old.lines + old.extras)
             }
-            drawn[mark.id] = (look, spans, lines(of: spans).map { page, line in
-                let annotation = MarkAnnotation(markID: mark.id, line: line, look: look)
-                page.addAnnotation(annotation)
-                return annotation
-            })
+            var fills: [MarkAnnotation] = []
+            var extras: [PendingOutline] = []
+            for (page, line) in lines(of: spans) {
+                fills.append(MarkAnnotation(markID: mark.id, line: line, look: look))
+                page.addAnnotation(fills[fills.count - 1])
+                guard look.pending else { continue }
+                extras.append(PendingOutline(line: line))
+                page.addAnnotation(extras[extras.count - 1])
+            }
+            drawn[mark.id] = (look, spans, fills, extras)
         }
         for (id, old) in drawn where !wanted.contains(id) {
-            remove(old.lines)
+            remove(old.lines + old.extras)
             drawn[id] = nil
         }
+        refit()
+        arrangeNotes()
+        watchClicks()
     }
 
-    private func remove(_ annotations: [MarkAnnotation]) {
+    private func remove(_ annotations: [PDFAnnotation]) {
         for annotation in annotations { annotation.page?.removeAnnotation(annotation) }
     }
 
@@ -149,6 +175,169 @@ final class MarkedPDFView: PDFView {
                 return bounds.width > 0.5 ? (page, bounds) : nil
             }
         }
+    }
+
+    // MARK: Fitting
+
+    /// A page's box as it is shown, turned if the page is.
+    private static func shown(_ page: PDFPage) -> CGRect {
+        page.bounds(for: .cropBox).applying(page.transform(for: .cropBox))
+    }
+
+    private var noteSides: Set<NoteGeometry.Side> {
+        guard let reader else { return [] }
+        var sides: Set<NoteGeometry.Side> = []
+        for mark in reader.marks where reader.cardNote(of: mark) != nil {
+            if let side = place(of: mark.id)?.side { sides.insert(side) }
+        }
+        return sides
+    }
+
+    /// The page a mark's note belongs to, its lines there, and the side the note goes.
+    private func place(of id: PDFReader.Mark.ID) -> (page: PDFPage, lines: [CGRect], side: NoteGeometry.Side)? {
+        guard let all = drawn[id]?.lines, let page = all.first?.page else { return nil }
+        let lines = all.filter { $0.page === page }.map(\.line)
+        let turn = page.transform(for: .cropBox)
+        let box = lines.reduce(CGRect.null) { $0.union($1.applying(turn)) }
+        return (page, lines, NoteGeometry.side(of: box, page: Self.shown(page)))
+    }
+
+    /// Fits the pages to the width, leaving room for the notes there are. Not while one is open, which would move the
+    /// page under the reader, nor once they have zoomed for themselves.
+    func refit() {
+        guard let document, let reader, reader.openID == nil, !zoomedByHand, widest > 0,
+              let width = scrollClip?.frame.width, width > 0, bounds.height > 0 else { return }
+        let fit = NoteGeometry.fit(width: width, page: widest, sides: noteSides)
+        var margins = pageBreakMargins
+        margins.left = fit.left > 0 ? fit.left / fit.scale : NoteGeometry.margin
+        margins.right = fit.right > 0 ? fit.right / fit.scale : NoteGeometry.margin
+        guard abs(scaleFactor - fit.scale) > 0.0005 || abs(pageBreakMargins.left - margins.left) > 0.05
+                || abs(pageBreakMargins.right - margins.right) > 0.05 else { return }
+        // Keeps what is being read where it is: the top of the document if that shows, else what is in the middle.
+        var anchor: (page: PDFPage, point: CGPoint, at: CGPoint)?
+        if fitted != nil, let first = document.page(at: 0) {
+            let top = CGPoint(x: first.bounds(for: .cropBox).minX, y: first.bounds(for: .cropBox).maxY)
+            let at = convert(top, from: first)
+            if at.y <= bounds.maxY {
+                anchor = (first, top, at)
+            } else {
+                let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+                if let page = page(for: middle, nearest: true) { anchor = (page, convert(middle, to: page), middle) }
+            }
+        }
+        let isFirst = fitted == nil
+        fitting = true
+        defer { fitting = false }
+        pageBreakMargins = margins
+        scaleFactor = fit.scale
+        fitted = scaleFactor
+        layoutDocumentView()
+        guard let clip = scrollClip else { return }
+        // The first time, the top: far enough up that the scroll view stops there.
+        if isFirst, let first = document.page(at: 0) {
+            let top = CGPoint(x: first.bounds(for: .cropBox).minX, y: first.bounds(for: .cropBox).maxY)
+            anchor = (first, top, CGPoint(x: bounds.minX, y: -100_000))
+        }
+        if let anchor {
+            let now = convert(anchor.point, from: anchor.page)
+            let shift = clip.convert(now, from: self).y - clip.convert(anchor.at, from: self).y
+            var bounds = clip.bounds
+            bounds.origin.y += shift
+            clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+            clip.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+    }
+
+    @objc private func scaled() {
+        if !fitting {
+            if autoScales {
+                // "Automatically Resize", from the menu.
+                autoScales = false
+                zoomedByHand = false
+                refit()
+            } else if let fitted, abs(scaleFactor - fitted) > 0.0005 {
+                zoomedByHand = true
+            }
+        }
+        moved()
+    }
+
+    // MARK: Notes
+
+    /// Puts each note beside its mark, for the pages in view and a screen either way.
+    func arrangeNotes() {
+        guard let reader, document != nil else { return }
+        let near = bounds.insetBy(dx: 0, dy: -bounds.height)
+        var pages: [PDFPage: CGRect] = [:]
+        var spots: [(order: (Int, CGFloat, CGFloat), spot: NoteSpot)] = []
+        for mark in reader.marks {
+            let note = reader.cardNote(of: mark)
+            guard note != nil || mark.id == reader.openID, let lines = drawn[mark.id]?.lines,
+                  let page = lines.first?.page else { continue }
+            var inView = false
+            for page in lines.compactMap(\.page) {
+                let box = pages[page] ?? convert(page.bounds(for: .cropBox), from: page)
+                pages[page] = box
+                inView = inView || box.intersects(near)
+            }
+            guard inView || mark.id == reader.openID, let box = pages[page], let place = place(of: mark.id),
+                  let index = document?.index(for: page) else { continue }
+            let onScreen = place.lines.map { fromTop(convert($0, from: page)) }
+            guard let line = NoteGeometry.joinLine(onScreen, side: place.side) else { continue }
+            let first = place.lines.map { $0.applying(page.transform(for: .cropBox)) }.reduce(CGRect.null) { $0.union($1) }
+            let underlined = note == nil ? [] : lines.compactMap { annotation in
+                annotation.page.map { fromTop(convert(annotation.line, from: $0)) }
+            }
+            spots.append(((index, -first.maxY, first.minX), NoteSpot(mark: mark, note: note ?? "", side: place.side,
+                                                                     line: line, page: fromTop(box),
+                                                                     scale: scaleFactor, underlined: underlined)))
+        }
+        notes.arrange(spots.sorted { $0.order < $1.order }.map(\.spot))
+    }
+
+    private func fromTop(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// While a note is open, a press anywhere else in the window saves and closes it. Presses on the pages are seen to
+    /// by their release, and those on notes open them.
+    private func watchClicks() {
+        if reader?.openID == nil {
+            if let clickAway { NSEvent.removeMonitor(clickAway) }
+            clickAway = nil
+        } else if clickAway == nil {
+            clickAway = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.pressed(event)
+                return event
+            }
+        }
+    }
+
+    func pressed(_ event: NSEvent) {
+        guard let window, event.window === window,
+              let hit = window.contentView?.superview?.hitTest(event.locationInWindow),
+              !hit.isDescendant(of: self) else { return }
+        reader?.closeNote(save: true)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window == nil, let clickAway else { return }
+        NSEvent.removeMonitor(clickAway)
+        self.clickAway = nil
+    }
+
+    /// Tab from the pages goes to the first note.
+    override func keyDown(with event: NSEvent) {
+        guard event.keyCode == 48, !event.modifierFlags.contains(.shift), let first = notes.arranged.first,
+              window?.makeFirstResponder(first) == true else { return super.keyDown(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        // Over a card the card says.
+        if notes.hitTest(point) == nil { notes.hovered = markID(at: point) }
     }
 
     // MARK: Places on screen
@@ -176,8 +365,11 @@ final class MarkedPDFView: PDFView {
         settle(after: .milliseconds(150))
     }
 
-    /// Scrolled or zoomed: the toolbar hides until it is still again.
-    @objc private func moved() { settle(after: .milliseconds(200)) }
+    /// Scrolled or zoomed: the notes go with the pages at once; the toolbar hides until it is still again.
+    @objc private func moved() {
+        arrangeNotes()
+        settle(after: .milliseconds(200))
+    }
 
     /// Publishes where things are once nothing has happened for a moment; never in the middle of a drag.
     private func settle(after delay: Duration) {
@@ -199,14 +391,6 @@ final class MarkedPDFView: PDFView {
         let spans = selectedSpans
         reader.selection = spans
         reader.selectionBox = spans.isEmpty ? nil : box(lines(of: spans))
-        publishOpenBox()
-    }
-
-    /// Where the open note's mark is. It keeps its last place if scrolled away, so the popover stays.
-    func publishOpenBox() {
-        guard let reader, let id = reader.openID, let lines = drawn[id]?.lines else { return }
-        let parts = lines.compactMap { annotation in annotation.page.map { ($0, annotation.line) } }
-        if let box = box(parts), box != reader.openBox { reader.openBox = box }
     }
 
     /// Drops the selection when the reader has used it.
@@ -253,17 +437,20 @@ final class MarkedPDFView: PDFView {
             return
         }
         reader?.openNote(id)
-        publishOpenBox()
     }
 
     /// The topmost mark under a point of the view, unless a link is there.
     private func markID(at point: CGPoint) -> PDFReader.Mark.ID? {
         guard let page = page(for: point, nearest: false) else { return nil }
         let onPage = convert(point, to: page)
-        let here = page.annotations.filter { $0.bounds.contains(onPage) }
+        let here = page.annotations.filter { annotation in
+            // A mark takes a press a little around its words.
+            let slack = (annotation as? MarkAnnotation).map { $0.line.insetBy(dx: -1, dy: -2) }
+            return (slack ?? annotation.bounds).contains(onPage)
+        }
         if here.contains(where: { $0.url != nil || $0.destination != nil }) { return nil }
         let marks = here.compactMap { $0 as? MarkAnnotation }
-        return marks.last { $0.line.insetBy(dx: -1, dy: -2).contains(onPage) }?.markID
+        return marks.last?.markID
     }
 
     // MARK: Menu and links

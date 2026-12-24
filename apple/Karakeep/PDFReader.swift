@@ -84,9 +84,8 @@ final class PDFReader {
     /// Goes up when the view should drop its selection.
     private(set) var selectionsUsed = 0
 
-    /// The mark whose popover is open, where it is, and what is typed in it.
+    /// The mark whose note is open, and what is typed in it.
     private(set) var openID: Mark.ID?
-    var openBox: CGRect?
     var draft = ""
     private var openedDraft = ""
 
@@ -182,7 +181,8 @@ final class PDFReader {
 
     /// The server's list, keeping what is not yet saved.
     private func merge(_ list: [Highlight]) {
-        let kept = all.filter { $0.isUnsettled || syncing.contains($0.id) }
+        // The one being typed in keeps its identity too, or its card would go from under the reader.
+        let kept = all.filter { $0.isUnsettled || syncing.contains($0.id) || $0.id == openID }
         let known = Set(kept.compactMap(\.stored?.id)).union(deleted)
         var fresh = list.filter { !known.contains($0.id) }
         var adopted: [Mark] = []
@@ -323,7 +323,6 @@ final class PDFReader {
         closeNote(save: true)
         guard let mark = marks.first(where: { $0.id == id }) else { return }
         openID = id
-        openBox = nil
         draft = unsavedNote(of: mark) ?? mark.note ?? ""
         openedDraft = draft
     }
@@ -332,7 +331,6 @@ final class PDFReader {
     func closeNote(save: Bool) {
         guard let id = openID else { return }
         openID = nil
-        openBox = nil
         if save, draft != openedDraft { setNote(draft, of: id) }
     }
 
@@ -342,6 +340,9 @@ final class PDFReader {
         closeNote(save: false)
         setNote(draft, of: id)
     }
+
+    /// What a card shows: the note, or the one that wasn't saved.
+    func cardNote(of mark: Mark) -> String? { unsavedNote(of: mark) ?? mark.note }
 
     private func unsavedNote(of mark: Mark) -> String? {
         guard case .edit(let lost, _) = mark.failure, let note = lost.note else { return nil }

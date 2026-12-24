@@ -63,18 +63,11 @@ struct PDFReaderView: View {
                 PDFSurface(reader: reader, document: document, marks: reader.marks,
                            selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
-                    .popover(isPresented: noteShown, attachmentAnchor: .rect(.rect(reader.openBox ?? .zero)),
-                             arrowEdge: .bottom) { NotePopover(reader: reader) }
                     // Under the window's toolbar, as the web page is.
                     .ignoresSafeArea()
             }
             PDFStrip(reader: reader)
         }
-    }
-
-    private var noteShown: Binding<Bool> {
-        Binding(get: { reader.openID != nil && reader.openBox != nil },
-                set: { if !$0 { reader.closeNote(save: true) } })
     }
 }
 
@@ -126,8 +119,6 @@ private struct PDFSurface: NSViewRepresentable {
         view.show(document)
         view.update(marks)
         view.follow(selectionsUsed: selectionsUsed)
-        // Not while SwiftUI is updating.
-        if openID != nil { Task { view.publishOpenBox() } }
     }
 }
 

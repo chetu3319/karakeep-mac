@@ -20,8 +20,8 @@ private final class FrontWindow: NSWindow {
     }
 }
 
-/// The whole library window, on screen and in front, worked with the mouse through the app's own event queue. It takes the
-/// keyboard for a few seconds, so it only runs when asked:
+/// The whole library window, on screen behind the others, worked with the mouse through the app's own event queue. It
+/// stands in as the key window without taking the keyboard from anyone, and only runs when asked:
 ///
 ///     TEST_RUNNER_PDF_WINDOW=1 xcodebuild test … -only-testing:KarakeepTests/PDFWindowTests
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["PDF_WINDOW"] != nil))
@@ -39,17 +39,16 @@ struct PDFWindowTests {
         let defaults = try #require(UserDefaults(suiteName: "karakeep.tests.window.\(UUID().uuidString)"))
         defaults.set(DetailTab.web.rawValue, forKey: DetailTab.storageKey)
 
-        let window = FrontWindow(contentRect: NSRect(x: 80, y: 80, width: 1100, height: 760),
+        let window = FrontWindow(contentRect: NSRect(x: 80, y: 80, width: 1400, height: 800),
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingController(rootView: LibraryView(library: library).defaultAppStorage(defaults))
         host.sizingOptions = []
         host.sceneBridgingOptions = .all
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 1100, height: 760))
+        window.setContentSize(NSSize(width: 1400, height: 800))
         defer { window.close() }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        window.orderBack(nil)
 
         func find(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(find).first }
         try await wait("pages") { window.contentView.flatMap(find)?.document != nil }
@@ -80,14 +79,20 @@ struct PDFWindowTests {
             try press([CGPoint(x: box.midX, y: box.midY)])
             try await Task.sleep(for: .milliseconds(50))
         }
-        func popover() -> NSWindow? { window.childWindows?.first { $0.isVisible && $0.className.contains("Popover") } }
         func editor() -> NSTextView? {
             func find(_ view: NSView) -> NSTextView? { view as? NSTextView ?? view.subviews.lazy.compactMap(find).first }
-            return popover()?.contentView.flatMap(find)
+            return find(view.notes)
+        }
+        /// The card or marker itself, as the mouse finds it.
+        func clickNote(_ id: String) async throws {
+            let note = try #require(view.notes.arranged.first { $0.key.id == id }, "no note for \(id)")
+            try press([note.convert(CGPoint(x: note.bounds.midX, y: note.bounds.midY), to: nil)])
+            try await Task.sleep(for: .milliseconds(50))
         }
         /// Time to take a picture of the window from outside.
         func pause(_ name: String) async throws {
-            print("PDFWINDOW \(name) \(window.windowNumber) key=\(window.isKeyWindow)")
+            print("PDFWINDOW \(name) \(window.windowNumber)")
+            fflush(stdout)
             try await Task.sleep(for: .seconds(1))
         }
 
@@ -97,13 +102,14 @@ struct PDFWindowTests {
         try await pause("open")
 
         // Drag over some words: they are selected, and nothing is written yet.
+        try await wait("notes") { view.notes.arranged.count == 2 }
         let words = try box("fibres that lie in a mat")
         try press([words.minX + 1, words.midX, words.maxX - 1].map { CGPoint(x: $0, y: words.midY) })
         try await wait("selected") { view.currentSelection?.string?.contains("that lie in a") == true }
-        #expect(popover() == nil && api.writes.isEmpty)
+        #expect(editor() == nil && api.writes.isEmpty)
         try await pause("selected")
 
-        // A click elsewhere drops the selection; a click on a mark opens it.
+        // A click elsewhere drops the selection; a click on a mark opens its note.
         try await click("Weight is")
         try await wait("dropped") { view.currentSelection?.string?.isEmpty != false }
         try await click("strip each")
@@ -116,15 +122,28 @@ struct PDFWindowTests {
         try await wait("saved") { api.writes == [.update("a", HighlightChange(note: "one more"))] }
         try await Task.sleep(for: .seconds(1))
         let second = editor()?.string
-        #expect(second == "", "the second note is open: \(second ?? "no popover")")
+        #expect(second == "", "the second note is open: \(second ?? "none")")
         try await pause("second")
 
-        // Clicking away saves what was typed.
-        if popover() == nil { try await click("Office paper") }
-        try await wait("second note") { editor() != nil }
+        // Clicking away on the page saves what was typed.
         editor()?.insertText("two", replacementRange: NSRange(location: 0, length: 0))
         try await click("Weight is")
         try await wait("saved too") { api.writes.last == .update("b", HighlightChange(note: "two")) }
-        try await wait("closed") { popover() == nil }
+        try await wait("closed") { editor() == nil }
+
+        // From one note to another by the cards themselves.
+        try await clickNote("top")
+        try await wait("card") { editor()?.string == "first" }
+        editor()?.insertText("!", replacementRange: NSRange(location: 5, length: 0))
+        try await clickNote("a")
+        try await wait("card saved") { api.writes.last == .update("top", HighlightChange(note: "first!")) }
+        try await wait("other card") { editor()?.string == "one more" }
+
+        // And away from the pages altogether.
+        editor()?.insertText("?", replacementRange: NSRange(location: 8, length: 0))
+        try press([CGPoint(x: 60, y: 40)])
+        try await wait("saved from outside") { api.writes.last == .update("a", HighlightChange(note: "one more?")) }
+        try await wait("closed again") { editor() == nil }
+        try await pause("done")
     }
 }

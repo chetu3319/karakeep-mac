@@ -14,63 +14,105 @@ import Testing
 ///     xcrun xcresulttool export attachments --path <result bundle> --output-path <folder>
 ///
 /// PDFKit doesn't draw its pages into an offscreen window, so they are drawn here with `PDFPage.draw` (which runs the
-/// marks' own drawing) where the view has them, and the toolbar is laid back on top. Popovers are drawn on their own.
+/// marks' own drawing) where the view has them; the notes and the toolbar are laid back on top. With `PDF_WINDOW` set
+/// too, each window also waits a moment and prints its number, for `screencapture -l` from outside.
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["PDF_SHOTS"] != nil))
 struct PDFSnapshotTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func shots(appearance: NSAppearance.Name) async throws {
         let name = appearance == .aqua ? "light" : "dark"
-        func stored(_ text: String, _ id: String, _ color: HighlightColor, note: String? = nil) -> Highlight {
+        func stored(_ text: String, _ id: String, _ color: HighlightColor = .yellow, _ note: String? = nil) -> Highlight {
             Highlight(id: id, bookmarkId: "b3", startOffset: 0, endOffset: 0, color: color, text: text, note: note)
         }
-        let api = PDFAPI(highlights: [
-            stored("Grain runs the way the fibres settled", "y", .yellow, note: "Check this on the walking map."),
-            stored("a fold along the grain is clean", "r", .red),
-            stored("Tear a strip each way", "g", .green),
-            stored("Office paper is near 80 gsm", "b", .blue),
-            stored("A sentence from an earlier edition of this guide.", "gone", .blue, note: "Where did this go?"),
-        ])
-        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api))
-        reader.load()
-        try await wait("load") { reader.text != nil && reader.unplaced.count == 1 }
+        let sides = [
+            stored("A field guide", "title", .yellow, "Start here."),
+            stored("Grain runs the way the fibres settled", "grain", .red, "Check this on the walking map."),
+            stored("Weight is given", "weight", .blue, "gsm, not pounds."),
+            stored("80 gsm", "gsm", .green, "Our printer takes up to 120."),
+            stored("A sentence from an earlier edition of this guide.", "gone", .blue, "Where did this go?"),
+        ]
+        let long = "A longer note that runs well past four lines, to see where it is cut and that the ellipsis shows. "
+            + "It goes on about grain, weight, damp walls and posters that ripple on wet days."
+        let crowded = [
+            stored("Paper is made", "a", .yellow, long), stored("of fibres", "b", .green, "Short."),
+            stored("lie in a mat", "c", .red, long), stored("Grain runs", "d", .blue, "Also short."),
+        ]
 
-        let size = CGSize(width: 640, height: 640)
-        let host = NSHostingView(rootView: PDFReaderView(reader: reader).background(Color.kk.paperRaised))
-        host.sizingOptions = []
-        let window = window(host, size: size, appearance: appearance)
-        defer { window.close() }
-        func find(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(find).first }
-        try await wait("view") { find(host) != nil }
-        let view = try #require(find(host))
+        var tab = try await tab(sides, width: 1400, appearance: appearance)
+        try await snapshot(tab, "\(name)-1-both-sides")
+        tab.view.notes.hovered = "grain"
+        try await snapshot(tab, "\(name)-2-hovered")
+        tab.window.close()
 
-        // One still saving.
-        api.hold()
+        tab = try await self.tab(crowded, width: 1400, appearance: appearance)
+        try await snapshot(tab, "\(name)-3-crowded")
+        tab.reader.openNote("c")
+        try await snapshot(tab, "\(name)-4-chosen")
+        tab.reader.closeNote(save: false)
+        // A failed save and one still on its way.
+        tab.api.fail(.unreachable)
+        tab.reader.setNote("This one did not get there.", of: "b")
+        try await wait("failed") { !tab.reader.failed.isEmpty }
+        tab.reader.openNote("b")
+        try await snapshot(tab, "\(name)-5-chosen-failed")
+        tab.window.close()
+
+        tab = try await self.tab(sides, width: 860, appearance: appearance)
+        try await snapshot(tab, "\(name)-6-middling")
+        tab.window.close()
+
+        tab = try await self.tab(sides, width: 480, appearance: appearance)
+        try await snapshot(tab, "\(name)-7-narrow")
+        tab.reader.openNote("gsm")
+        try await snapshot(tab, "\(name)-8-narrow-open")
+        tab.reader.closeNote(save: false)
+        tab.api.hold()
         func select(_ words: String) throws {
-            let page = try #require(view.document?.page(at: 0))
+            let page = try #require(tab.view.document?.page(at: 0))
             let range = (try #require(page.string) as NSString).range(of: words)
-            view.setCurrentSelection(page.selection(for: range), animate: false)
+            tab.view.setCurrentSelection(page.selection(for: range), animate: false)
         }
         try select("postcard is three or four times")
-        reader.selection = view.selectedSpans
-        reader.highlightSelection()
-        try await wait("used") { view.currentSelection == nil }
-        try select("fibres that lie in a mat")
-        try await wait("toolbar") { reader.selectionBox != nil }
-        try await snapshot(host, "\(name)-1-marks-toolbar", pages: view, reader: reader)
+        tab.reader.selection = tab.view.selectedSpans
+        tab.reader.highlightSelection()
+        try await wait("used") { tab.view.currentSelection == nil }
+        try select("Tear a strip")
+        try await wait("toolbar") { tab.reader.selectionBox != nil }
+        try await snapshot(tab, "\(name)-9-narrow-toolbar")
+        tab.api.release()
+        tab.window.close()
 
-        view.clearSelection()
-        api.fail(.unreachable)
-        api.release()
-        try await wait("failed") { !reader.failed.isEmpty && reader.selectionBox == nil }
-        try await snapshot(host, "\(name)-2-failed-unplaced", pages: view, reader: reader)
+        try await popover(UnplacedList(marks: tab.reader.unplaced), "\(name)-10-unplaced-list", appearance: appearance)
+    }
 
-        // Without the view behind, which would show a popover of its own.
-        window.contentView = nil
-        reader.openNote("y")
-        try await popover(NotePopover(reader: reader), "\(name)-3-note", appearance: appearance)
-        reader.closeNote(save: false)
-        reader.openNote(try #require(reader.failed.first).id)
-        try await popover(NotePopover(reader: reader), "\(name)-4-note-failed", appearance: appearance)
-        try await popover(UnplacedList(marks: reader.unplaced), "\(name)-5-unplaced-list", appearance: appearance)
+    private struct Tab {
+        let api: PDFAPI
+        let reader: PDFReader
+        let host: NSView
+        let window: NSWindow
+        let view: MarkedPDFView
+    }
+
+    private func tab(_ highlights: [Highlight], width: CGFloat, appearance: NSAppearance.Name) async throws -> Tab {
+        let api = PDFAPI(highlights: highlights)
+        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api))
+        reader.load()
+        try await wait("load") { reader.text != nil && !reader.marks.contains { $0.place == .unknown } }
+        let host = NSHostingView(rootView: PDFReaderView(reader: reader).background(Color.kk.paperRaised))
+        host.sizingOptions = []
+        let window = window(host, size: CGSize(width: width, height: 700), appearance: appearance)
+        func find(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(find).first }
+        try await wait("view") { find(host)?.document != nil }
+        let view = try #require(find(host))
+        try await wait("notes") { !view.notes.arranged.isEmpty }
+        return Tab(api: api, reader: reader, host: host, window: window, view: view)
+    }
+
+    private func snapshot(_ tab: Tab, _ name: String) async throws {
+        try await snapshot(tab.host, name, pages: tab.view, reader: tab.reader)
+        guard ProcessInfo.processInfo.environment["PDF_WINDOW"] != nil else { return }
+        print("PDFWINDOW \(name) \(tab.window.windowNumber)")
+        fflush(stdout)
+        try await Task.sleep(for: .seconds(1.5))
     }
 
     private func window(_ host: NSView, size: CGSize, appearance: NSAppearance.Name) -> NSWindow {
@@ -132,6 +174,11 @@ struct PDFSnapshotTests {
             page.draw(with: .cropBox, to: context)
             context.restoreGState()
         }
+        // The notes are over the pages.
+        context.resetClip()
+        let notes = try #require(pdf.notes.bitmapImageRepForCachingDisplay(in: pdf.notes.bounds))
+        pdf.notes.cacheDisplay(in: pdf.notes.bounds, to: notes)
+        notes.draw(in: flipped(frame), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
         guard reader.selectionBox != nil else { return }
         // The selection as PDFKit would tint it, then the toolbar where the app puts it.
         if let selection = pdf.currentSelection, let page = selection.pages.first {
