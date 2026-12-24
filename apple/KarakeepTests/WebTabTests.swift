@@ -323,14 +323,15 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
 
     private func address(_ bookmark: Bookmark) -> String { bookmark.webURL!.absoluteString }
 
-    @Test func onlyWebLinksHaveTabs() async throws {
+    @Test func onlyWebLinksAndPDFsHaveTabs() async throws {
         let library = PreviewSession.makeLibrary()
         await library.load()
         let window = show(library, StubSite())
         defer { window.close() }
         for bookmark in PreviewBookmarks.all {
             library.selectedBookmarkID = bookmark.id
-            func isRight() -> Bool { (picker(in: window) != nil) == (bookmark.webURL != nil) }
+            let second = bookmark.webURL != nil ? "Web" : bookmark.kind == .pdf ? "PDF" : nil
+            func isRight() -> Bool { picker(in: window)?.label(forSegment: 1) == second }
             try await wait("tabs for \(bookmark.id)") { isRight() }
             // And it stays that way.
             try await Task.sleep(for: .milliseconds(150))

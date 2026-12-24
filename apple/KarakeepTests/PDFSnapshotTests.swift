@@ -1,0 +1,154 @@
+import AppKit
+import KarakeepKit
+import PDFKit
+import SwiftUI
+import Testing
+@testable import Karakeep
+
+/// Pictures of the PDF tab for looking at, made only when asked:
+///
+///     TEST_RUNNER_PDF_SHOTS=1 xcodebuild test … -only-testing:KarakeepTests/PDFSnapshotTests
+///
+/// The test host is sandboxed, so they are attached to the test results:
+///
+///     xcrun xcresulttool export attachments --path <result bundle> --output-path <folder>
+///
+/// PDFKit doesn't draw its pages into an offscreen window, so they are drawn here with `PDFPage.draw` (which runs the
+/// marks' own drawing) where the view has them, and the toolbar is laid back on top. Popovers are drawn on their own.
+@MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["PDF_SHOTS"] != nil))
+struct PDFSnapshotTests {
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func shots(appearance: NSAppearance.Name) async throws {
+        let name = appearance == .aqua ? "light" : "dark"
+        func stored(_ text: String, _ id: String, _ color: HighlightColor, note: String? = nil) -> Highlight {
+            Highlight(id: id, bookmarkId: "b3", startOffset: 0, endOffset: 0, color: color, text: text, note: note)
+        }
+        let api = PDFAPI(highlights: [
+            stored("Grain runs the way the fibres settled", "y", .yellow, note: "Check this on the walking map."),
+            stored("a fold along the grain is clean", "r", .red),
+            stored("Tear a strip each way", "g", .green),
+            stored("Office paper is near 80 gsm", "b", .blue),
+            stored("A sentence from an earlier edition of this guide.", "gone", .blue, note: "Where did this go?"),
+        ])
+        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api))
+        reader.load()
+        try await wait("load") { reader.text != nil && reader.unplaced.count == 1 }
+
+        let size = CGSize(width: 640, height: 640)
+        let host = NSHostingView(rootView: PDFReaderView(reader: reader).background(Color.kk.paperRaised))
+        host.sizingOptions = []
+        let window = window(host, size: size, appearance: appearance)
+        defer { window.close() }
+        func find(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(find).first }
+        try await wait("view") { find(host) != nil }
+        let view = try #require(find(host))
+
+        // One still saving.
+        api.hold()
+        func select(_ words: String) throws {
+            let page = try #require(view.document?.page(at: 0))
+            let range = (try #require(page.string) as NSString).range(of: words)
+            view.setCurrentSelection(page.selection(for: range), animate: false)
+        }
+        try select("postcard is three or four times")
+        reader.selection = view.selectedSpans
+        reader.highlightSelection()
+        try await wait("used") { view.currentSelection == nil }
+        try select("fibres that lie in a mat")
+        try await wait("toolbar") { reader.selectionBox != nil }
+        try await snapshot(host, "\(name)-1-marks-toolbar", pages: view, reader: reader)
+
+        view.clearSelection()
+        api.fail(.unreachable)
+        api.release()
+        try await wait("failed") { !reader.failed.isEmpty && reader.selectionBox == nil }
+        try await snapshot(host, "\(name)-2-failed-unplaced", pages: view, reader: reader)
+
+        // Without the view behind, which would show a popover of its own.
+        window.contentView = nil
+        reader.openNote("y")
+        try await popover(NotePopover(reader: reader), "\(name)-3-note", appearance: appearance)
+        reader.closeNote(save: false)
+        reader.openNote(try #require(reader.failed.first).id)
+        try await popover(NotePopover(reader: reader), "\(name)-4-note-failed", appearance: appearance)
+        try await popover(UnplacedList(marks: reader.unplaced), "\(name)-5-unplaced-list", appearance: appearance)
+    }
+
+    private func window(_ host: NSView, size: CGSize, appearance: NSAppearance.Name) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = host
+        window.setContentSize(size)
+        window.orderBack(nil)
+        return window
+    }
+
+    private func popover(_ view: some View, _ name: String, appearance: NSAppearance.Name) async throws {
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        let size = host.fittingSize
+        host.sizingOptions = []
+        let window = window(host, size: size, appearance: appearance)
+        defer { window.close() }
+        try await snapshot(host, name, size: size)
+    }
+
+    private func snapshot(_ view: NSView, _ name: String, size: CGSize? = nil, pages: MarkedPDFView? = nil,
+                          reader: PDFReader? = nil) async throws {
+        // Long enough for layout and animations to end; there is nothing to ask.
+        try await Task.sleep(for: .milliseconds(500))
+        // An offscreen window now and then shrinks to nothing around a popover's content.
+        if let size { view.window?.setContentSize(size) }
+        view.layoutSubtreeIfNeeded()
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds), "\(name) \(view.bounds)")
+        view.cacheDisplay(in: view.bounds, to: image)
+        if let pages, let reader { try draw(pages, of: reader, into: image, of: view) }
+        let data = try #require(image.representation(using: .png, properties: [:]))
+        Attachment.record(data, named: "\(name).png")
+    }
+
+    private func draw(_ pdf: MarkedPDFView, of reader: PDFReader, into image: NSBitmapImageRep, of host: NSView) throws {
+        let graphics = try #require(NSGraphicsContext(bitmapImageRep: image))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        let context = graphics.cgContext
+        let frame = pdf.convert(pdf.bounds, to: host)
+        // The hosting view counts from the top, the bitmap from the bottom.
+        func flipped(_ rect: CGRect) -> CGRect {
+            host.isFlipped ? CGRect(x: rect.minX, y: host.bounds.height - rect.maxY, width: rect.width, height: rect.height) : rect
+        }
+        context.clip(to: flipped(frame))
+        let document = try #require(pdf.document)
+        for index in 0..<document.pageCount {
+            let page = try #require(document.page(at: index))
+            let box = flipped(pdf.convert(pdf.convert(page.bounds(for: .cropBox), from: page), to: host))
+            guard box.intersects(flipped(frame)) else { continue }
+            context.saveGState()
+            context.translateBy(x: box.minX, y: box.minY)
+            context.scaleBy(x: box.width / page.bounds(for: .cropBox).width, y: box.height / page.bounds(for: .cropBox).height)
+            context.setFillColor(.white)
+            context.fill(CGRect(origin: .zero, size: page.bounds(for: .cropBox).size))
+            page.draw(with: .cropBox, to: context)
+            context.restoreGState()
+        }
+        guard reader.selectionBox != nil else { return }
+        // The selection as PDFKit would tint it, then the toolbar where the app puts it.
+        if let selection = pdf.currentSelection, let page = selection.pages.first {
+            context.setFillColor(NSColor.selectedTextBackgroundColor.withAlphaComponent(0.5).cgColor)
+            context.setBlendMode(.multiply)
+            context.fill(flipped(pdf.convert(pdf.convert(selection.bounds(for: page), from: page), to: host)))
+            context.setBlendMode(.normal)
+        }
+        let overlay = NSHostingView(rootView: SelectionOverlay(reader: reader, topInset: 0))
+        overlay.sizingOptions = []
+        let window = window(overlay, size: frame.size, appearance: host.effectiveAppearance.name)
+        defer { window.close() }
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        overlay.layoutSubtreeIfNeeded()
+        let toolbar = try #require(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
+        overlay.cacheDisplay(in: overlay.bounds, to: toolbar)
+        toolbar.draw(in: flipped(frame), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+    }
+}
