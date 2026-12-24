@@ -3,9 +3,9 @@
 A native SwiftUI client for a self-hosted Karakeep server. Phase 0 is the
 foundation: sign in with a server address and API key, and see who you are.
 
-- `KarakeepKit/` is a Swift package shared by every platform: models, a
-  read-only API client, Keychain storage, session state, design tokens and
-  small shared views.
+- `KarakeepKit/` is a Swift package shared by every platform: models, an
+  API client, Keychain storage, session state, placing of quotes in a PDF's
+  text, design tokens and small shared views.
 - `Karakeep.xcodeproj` is a thin macOS app (`Karakeep/`) that holds the
   sign-in, account and offline screens.
 - `design/` is the design guide: `README.md`, `tokens.json` and
@@ -37,11 +37,32 @@ A web link has two tabs, Details and Web. Web loads the live page in a `WKWebVie
 its own content world; the page is never changed). The site is first loaded when Web is
 chosen, and the page is kept behind Details until another bookmark is chosen. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
 
+## The PDF tab
+
+An uploaded PDF has two tabs, Details and PDF. The file is fetched when PDF is chosen
+(at most 200 MB) and shown in a `PDFView` (`MarkedPDFView.swift`). Selecting text shows
+four colours and Note; the right-click menu has the same, and the Edit menu has
+Highlight (⌃⌘H) and Add Note (⌃⌘N). Clicking a mark opens its colours, note and Delete.
+
+Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one
+again from its offsets, quote and surrounding text; one that isn't found is listed under
+the pages, never guessed. Marks are annotations on the copy on screen: the file is not
+changed or uploaded. `PDFReader` owns the saving, so leaving the bookmark doesn't cancel
+it, and a failed save keeps what was typed until you try again or discard it (or quit).
+
+Pictures of the tab, for looking at:
+
+    TEST_RUNNER_PDF_SHOTS=1 xcodebuild test -project Karakeep.xcodeproj -scheme Karakeep \
+      -destination 'platform=macOS' -only-testing:KarakeepTests/PDFSnapshotTests \
+      -resultBundlePath shots.xcresult
+    xcrun xcresulttool export attachments --path shots.xcresult --output-path shots
+
 ## API key handling
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
-or screenshots. The app only sends GET requests to Karakeep. For a chosen link with
+or screenshots. The only things the app writes to Karakeep are highlights (make, change,
+delete); everything else is a GET. For a chosen link with
 no saved title, picture or site icon it also reads that page with Apple's
 LinkPresentation, which never gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.
