@@ -334,7 +334,7 @@ private extension PDFReader.Mark {
             try await Task.sleep(for: .milliseconds(20))
             try #require(reader.openID == id)
         }
-        #expect(view.notes.arranged.map(\.key.kind) == [.editor])
+        #expect(view.notes.overlay.shown?.isOpen == true && view.notes.arranged.isEmpty)
         reader.closeNote(save: false)
     }
 

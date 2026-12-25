@@ -72,6 +72,18 @@ final class MarkedPDFView: PDFView {
     private var fitting = false
     private var widest: CGFloat = 0
     private var clickAway: Any?
+    /// Cards beside the pages, which make room for them, rather than dots on them.
+    var notesBeside = false {
+        didSet {
+            guard notesBeside != oldValue else { return }
+            notes.isBeside = notesBeside
+            // Asked for, so even after a zoom by hand.
+            if notesBeside { zoomedByHand = false }
+            refit()
+            arrangeNotes()
+        }
+    }
+    var setNotesBeside: (Bool) -> Void = { _ in }
 
     init(reader: PDFReader) {
         self.reader = reader
@@ -90,7 +102,7 @@ final class MarkedPDFView: PDFView {
         notes.scroll = { [weak self] in self?.scrollClip?.enclosingScrollView?.scrollWheel(with: $0) }
         notes.pages = { [weak self] in self?.documentView }
         notes.rearrange = { [weak self] in self?.arrangeNotes() }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -187,7 +199,7 @@ final class MarkedPDFView: PDFView {
 
     /// How many notes go on each side.
     private var noteCounts: [NoteGeometry.Side: Int] {
-        guard let reader else { return [:] }
+        guard notesBeside, let reader else { return [:] }
         var counts: [NoteGeometry.Side: Int] = [:]
         for mark in reader.marks where reader.cardNote(of: mark) != nil {
             if let side = place(of: mark.id)?.side { counts[side, default: 0] += 1 }
@@ -266,7 +278,7 @@ final class MarkedPDFView: PDFView {
 
     // MARK: Notes
 
-    /// Puts each note beside its mark, for the pages in view and a screen either way.
+    /// Puts each note by its mark, for the pages in view and a screen either way.
     func arrangeNotes() {
         guard let reader, document != nil else { return }
         let near = bounds.insetBy(dx: 0, dy: -bounds.height)
@@ -292,7 +304,10 @@ final class MarkedPDFView: PDFView {
             }
             spots.append(((index, -first.maxY, first.minX), NoteSpot(mark: mark, note: note ?? "", side: place.side,
                                                                      line: line, page: fromTop(box),
-                                                                     scale: scaleFactor, underlined: underlined)))
+                                                                     scale: scaleFactor, underlined: underlined,
+                                                                     lines: lines.compactMap { annotation in
+                                                                         annotation.page.map { fromTop(convert(annotation.line, from: $0)) }
+                                                                     })))
         }
         notes.arrange(spots.sorted { $0.order < $1.order }.map(\.spot))
     }
@@ -338,8 +353,17 @@ final class MarkedPDFView: PDFView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         let point = convert(event.locationInWindow, from: nil)
-        // Over a card the card says.
-        if notes.hitTest(point) == nil { notes.hovered = markID(at: point) }
+        // Over a note the note says.
+        if let hit = notes.hitTest(point) {
+            if (hit as? NoteView)?.key.kind == .dot { NSCursor.pointingHand.set() }
+        } else {
+            notes.hovered = markID(at: point)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        notes.hovered = nil
     }
 
     // MARK: Places on screen
@@ -464,8 +488,15 @@ final class MarkedPDFView: PDFView {
            let url = page.annotation(at: convert(point, to: page))?.url, !LinkPolicy.opensFromPDF(url) { return nil }
         let menu = super.menu(for: event) ?? NSMenu()
         addHighlightItems(to: menu)
+        let beside = NSMenuItem(title: NotesBeside.title, action: #selector(toggleNotesBeside), keyEquivalent: "")
+        beside.target = self
+        beside.state = notesBeside ? .on : .off
+        menu.addItem(.separator())
+        menu.addItem(beside)
         return menu
     }
+
+    @objc private func toggleNotesBeside() { setNotesBeside(!notesBeside) }
 
     func addHighlightItems(to menu: NSMenu) {
         guard !selectedSpans.isEmpty, reader?.hasNoText == false else { return }

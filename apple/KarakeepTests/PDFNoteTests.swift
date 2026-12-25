@@ -14,10 +14,11 @@ import Testing
     let view: MarkedPDFView
     let window: NSWindow
 
-    init(_ highlights: [Highlight], pages: [String] = PreviewPDF.pages, width: CGFloat = 1100, height: CGFloat = 700) async throws {
+    init(_ highlights: [Highlight], pages: [String] = PreviewPDF.pages, width: CGFloat = 1100, height: CGFloat = 700,
+         beside: Bool = true) async throws {
         api = PDFAPI(PreviewPDF.data(pages), highlights: highlights)
         reader = try await open(api)
-        let host = NSHostingView(rootView: PDFReaderView(reader: reader))
+        let host = NSHostingView(rootView: PDFReaderView(reader: reader, notesBeside: .constant(beside)))
         host.sizingOptions = []
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled],
                           backing: .buffered, defer: false)
@@ -91,6 +92,135 @@ import Testing
     Highlight(id: id, bookmarkId: "b3", startOffset: 0, endOffset: 0, text: text, note: note)
 }
 
+/// Dots on the pages, as notes are unless asked for beside them.
+@MainActor @Suite(.serialized) struct PDFDotTests {
+    @Test func aNoteNeverMovesThePage() async throws {
+        let tab = try await Tab([], beside: false)
+        defer { tab.window.close() }
+        let before = try tab.pageBox, scale = tab.view.scaleFactor
+        let page = try tab.pdfPage
+        tab.view.setCurrentSelection(page.selection(for: (try #require(page.string) as NSString).range(of: "Paper is made")), animate: false)
+        tab.reader.selection = tab.view.selectedSpans
+        tab.reader.highlightSelection(note: true)
+        try await wait("typing") { tab.editor != nil && tab.window.firstResponder === tab.editor }
+        #expect(try tab.pageBox == before)
+        tab.reader.draft = "Rags, once."
+        tab.reader.saveNote()
+        try await wait("saved") { tab.api.highlights.first?.note == "Rags, once." }
+        try await tab.settle()
+        #expect(try tab.pageBox == before && tab.view.scaleFactor == scale)
+        #expect(tab.view.notes.overlay.shown == nil && tab.view.notes.arranged.map(\.key.kind) == [.dot])
+        // At the upper corner where the words end.
+        let words = try tab.box("Paper is made"), id = try #require(tab.reader.marks.first?.id)
+        let dot = try tab.note(id).frame
+        #expect(abs(dot.midX - words.maxX - 2) < 1.5 && abs(dot.midY - words.minY + 1) < 1.5, "\(dot) \(words)")
+    }
+
+    @Test func pointingShowsTheNoteAndAClickOpensIt() async throws {
+        let tab = try await Tab([noted("Paper is made", "a", "Why"), noted("Office paper", "bare", nil)], beside: false)
+        defer { tab.window.close() }
+        func move(to words: String) throws {
+            let box = try tab.box(words)
+            tab.view.mouseMoved(with: try #require(NSEvent.mouseEvent(
+                with: .mouseMoved, location: tab.view.convert(CGPoint(x: box.midX, y: tab.view.bounds.height - box.midY), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: tab.window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 0, pressure: 0)))
+        }
+        let overlay = tab.view.notes.overlay
+        try move(to: "Paper is made")
+        try await wait("shown") { overlay.shown?.note == "Why" }
+        let made = try tab.box("Paper is made")
+        #expect(tab.reader.openID == nil && !overlay.frame.intersects(made))
+        #expect(tab.view.bounds.contains(overlay.frame))
+        // Onto the note in time keeps it; off it doesn't.
+        try move(to: "Weight is")
+        overlay.pointedAt(true)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(overlay.shown != nil)
+        overlay.pointedAt(false)
+        try await wait("gone") { overlay.shown == nil }
+        try move(to: "Office paper")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(overlay.shown == nil)
+        // The dot, found by the mouse, shows it and opens it.
+        let dot = try tab.note("a")
+        let middle = tab.view.notes.convert(CGPoint(x: dot.frame.midX, y: dot.frame.midY), to: tab.view.superview)
+        #expect(tab.view.hitTest(middle) === dot)
+        dot.hover(true)
+        try await wait("shown by its dot") { overlay.shown?.isOpen == false && dot.shown?.isStrong == true }
+        try tab.press(dot)
+        try await wait("editor") { overlay.shown?.isOpen == true && tab.editor?.string == "Why" }
+        // Another's words: this is saved, that opens.
+        tab.reader.draft = "Why not"
+        let office = try tab.box("Office paper")
+        tab.view.click(at: CGPoint(x: office.midX, y: tab.view.bounds.height - office.midY))
+        try await wait("next") { overlay.shown?.id == "bare" && tab.api.highlights.first { $0.id == "a" }?.note == "Why not" }
+        #expect(tab.view.notes.arranged.map(\.key.id) == ["a"])
+    }
+
+    @Test func dotsAndTheNoteStayWithTheirWords() async throws {
+        let tab = try await Tab([noted("Weight is", "a")], beside: false)
+        defer { tab.window.close() }
+        tab.reader.openNote("a")
+        try await wait("open") { tab.editor != nil }
+        let overlay = tab.view.notes.overlay
+        func check(_ what: String) throws {
+            let words = try tab.box("Weight is"), dot = try tab.note("a").frame
+            #expect(abs(dot.midX - words.maxX - 2) < 1.5 && abs(dot.midY - words.minY + 1) < 1.5, "\(what)")
+            #expect(min(abs(overlay.frame.minY - words.maxY - 8), abs(words.minY - 8 - overlay.frame.maxY)) < 1.5, "\(what)")
+        }
+        try check("first")
+        let clip = try #require(tab.view.documentView?.enclosingScrollView?.contentView)
+        clip.scroll(to: CGPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y + 60))
+        // At once, with no turn of the run loop in between.
+        try check("scrolled")
+        tab.view.scaleFactor *= 1.3
+        try await tab.settle()
+        try check("zoomed")
+        #expect(tab.reader.openID == "a")
+        // On a page turned on its side the dot is still at the upper right of the words as they are shown.
+        try tab.pdfPage.rotation = 90
+        tab.view.layoutDocumentView()
+        tab.view.arrangeNotes()
+        try check("turned")
+    }
+
+    @Test(arguments: [360.0, 700]) func theNoteStaysInThePane(width: Double) async throws {
+        let tab = try await Tab([noted("A field guide", "a"), noted("Weight is", "b")], width: width, beside: false)
+        defer { tab.window.close() }
+        for id in ["a", "b"] {
+            tab.reader.openNote(id)
+            try await wait("open") { tab.view.notes.overlay.shown?.id == id }
+            try await tab.settle()
+            #expect(tab.view.bounds.contains(tab.view.notes.overlay.frame), "\(id) \(tab.view.notes.overlay.frame)")
+        }
+    }
+
+    /// The switch, with the view as it is: cards and room for them, then dots and the page as before.
+    @Test func notesCanBePutBesideThePageAndBack() async throws {
+        let tab = try await Tab([noted("A field guide", "a")], width: 1100, beside: false)
+        defer { tab.window.close() }
+        let before = try tab.pageBox
+        tab.view.scaleFactor *= 1.5
+        try await tab.settle()
+        tab.view.notesBeside = true
+        try await tab.settle()
+        #expect(tab.view.notes.arranged.map(\.key.kind) == [.card])
+        #expect(try tab.pageBox.minX > 220 && tab.view.notes.overlay.shown == nil)
+        tab.view.notesBeside = false
+        try await tab.settle()
+        #expect(tab.view.notes.arranged.map(\.key.kind) == [.dot])
+        let after = try tab.pageBox
+        #expect(abs(after.width - before.width) < 1)
+        let press = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: tab.view.convert(CGPoint(x: 300, y: 300), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: tab.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let menu = try #require(tab.view.menu(for: press))
+        #expect(menu.items.last?.title == "Notes Beside the Page" && menu.items.last?.state == .off)
+    }
+}
+
+/// Cards beside the pages.
 @MainActor @Suite(.serialized) struct PDFNoteTests {
     @Test func eachNoteSitsOnTheNearerSide() async throws {
         let probe = try await Tab([])

@@ -63,3 +63,13 @@ what's nearer. Something to indicate that there is a note associated." This repl
 - Pointing at a card or its highlight strengthens the line, so it is clear which belongs to which.
 - **How much room**: beside cards the page keeps 70% of plain fit-to-width or a scale of 0.85, whichever asks less. If both sides
   don't fit, the side with more notes keeps its cards and the other has markers.
+
+## Change, 2026-12-24: dots, and notes in the margin as a choice
+After trying dots on web pages the owner said they work "beautifully" and asked how PDFs could follow. Awaiting a try-out.
+
+- **By default** a noted highlight has the web page's dot at its upper end corner. Resting on the dot or the words shows the note over
+  the page, a click opens it to edit. No dotted lines, and the page is fitted to the full width whether or not there are notes.
+- **Notes Beside the Page** (View menu, ⌃⌘B, right-click menu; remembered) brings the margin cards above, with room made for them.
+  Kept because they show every note at once, which suits rereading; the page then moves only when asked to.
+- Dots are half as tall as their line, from 7 to 12 points, so they fit between the close-set lines of papers.
+- Only drawn on screen: nothing is added to the file.

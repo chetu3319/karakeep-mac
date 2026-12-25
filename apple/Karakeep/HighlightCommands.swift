@@ -18,9 +18,16 @@ extension FocusedValues {
     @Entry var highlightActions: HighlightActions?
 }
 
-/// Highlight and Add Note in the Edit menu.
+/// Whether a PDF's notes are all shown, as cards beside its pages, or each behind a dot on them.
+enum NotesBeside {
+    static let key = "pdf.notesBeside"
+    static let title = "Notes Beside the Page"
+}
+
+/// Highlight and Add Note in the Edit menu, and a PDF's notes in the View menu.
 struct HighlightCommands: Commands {
     @FocusedValue(\.highlightActions) private var actions
+    @AppStorage(NotesBeside.key) private var notesBeside = false
 
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
@@ -31,6 +38,12 @@ struct HighlightCommands: Commands {
             Button("Add Note") { actions?.reader.highlightSelection(note: true) }
                 .keyboardShortcut("n", modifiers: [.control, .command])
                 .disabled(actions?.canHighlight != true)
+        }
+        CommandGroup(before: .toolbar) {
+            Toggle(NotesBeside.title, isOn: $notesBeside)
+                .keyboardShortcut("b", modifiers: [.control, .command])
+                .disabled(!(actions?.reader is PDFReader))
+            Divider()
         }
     }
 }

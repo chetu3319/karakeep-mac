@@ -10,11 +10,12 @@ struct PDFTab: View {
     let shelf: ReaderShelf
     let isActive: Bool
     @State private var reader: PDFReader?
+    @AppStorage(NotesBeside.key) private var notesBeside = false
 
     var body: some View {
         ZStack {
             Color.clear
-            if let reader { PDFReaderView(reader: reader, isActive: isActive) }
+            if let reader { PDFReaderView(reader: reader, isActive: isActive, notesBeside: $notesBeside) }
         }
         .opacity(isActive ? 1 : 0)
         .allowsHitTesting(isActive)
@@ -37,6 +38,7 @@ struct PDFTab: View {
 struct PDFReaderView: View {
     let reader: PDFReader
     var isActive = true
+    var notesBeside = Binding.constant(false)
 
     var body: some View {
         switch reader.phase {
@@ -63,7 +65,7 @@ struct PDFReaderView: View {
         VStack(spacing: 0) {
             GeometryReader { pane in
                 PDFSurface(reader: reader, document: document, marks: reader.marks,
-                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive)
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive, notesBeside: notesBeside)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
                     // Under the window's toolbar, as the web page is.
                     .ignoresSafeArea()
@@ -112,12 +114,15 @@ private struct PDFSurface: NSViewRepresentable {
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
     let isActive: Bool
+    @Binding var notesBeside: Bool
 
     func makeNSView(context: Context) -> MarkedPDFView { MarkedPDFView(reader: reader) }
 
     func updateNSView(_ view: MarkedPDFView, context: Context) {
         // Behind Details it takes no clicks and sets no cursor.
         view.isHidden = !isActive
+        view.setNotesBeside = { notesBeside = $0 }
+        view.notesBeside = notesBeside
         view.show(document)
         view.update(marks)
         view.follow(selectionsUsed: selectionsUsed)

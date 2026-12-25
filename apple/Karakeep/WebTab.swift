@@ -200,7 +200,7 @@ private struct WebViewHost: NSViewRepresentable {
         view.card.isHidden = !isActive
         // The pane shows through until there is something to see, rather than white.
         page.webView.alphaValue = hasPainted ? 1 : 0
-        view.update(items, openID: openID)
+        view.update(items)
     }
 }
 

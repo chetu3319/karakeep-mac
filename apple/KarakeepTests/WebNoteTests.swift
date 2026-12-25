@@ -139,7 +139,7 @@ private let essay = """
 
 private extension AnnotatedWebView {
     /// As the page says when the pointer comes to a mark or its dot.
-    func page(pointsAt id: String?) { pointed(at: id) }
+    func page(pointsAt id: String?) { card.pointed(at: id) }
 }
 
 @MainActor @Suite(.serialized) struct WebNoteTests {
@@ -200,10 +200,10 @@ private extension AnnotatedWebView {
         #expect(tab.reader.openID == nil)
         // Off the dot, and onto the note in time.
         tab.view.page(pointsAt: nil)
-        tab.view.card.pointed(true)
+        tab.view.card.pointedAt(true)
         try await Task.sleep(for: .milliseconds(500))
         #expect(tab.shown != nil)
-        tab.view.card.pointed(false)
+        tab.view.card.pointedAt(false)
         try await wait("gone") { tab.shown == nil }
         // One without a note has none to show.
         tab.view.page(pointsAt: "bare")
@@ -212,7 +212,7 @@ private extension AnnotatedWebView {
         // A press on the note opens it.
         tab.view.page(pointsAt: "h")
         try await wait("shown again") { tab.shown != nil }
-        tab.view.card.pressed()
+        tab.view.card.press()
         try await wait("open") { tab.shown?.isOpen == true && tab.reader.openID == "h" }
     }
 

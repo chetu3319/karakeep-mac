@@ -86,4 +86,20 @@ import Testing
         let over = NoteGeometry.connector(side: .right, line: line, page: page, to: CGPoint(x: 460, y: 61))
         #expect(over.off.isEmpty && over.onPage.first == CGPoint(x: 400, y: 61) && over.onPage.last == CGPoint(x: 460, y: 61))
     }
+
+    @Test func dotsAreOnThePageAndApart() {
+        let page = CGRect(x: 100, y: 50, width: 400, height: 600)
+        let line = CGRect(x: 150, y: 200, width: 80, height: 16)
+        let first = NoteGeometry.dot(after: line, page: page, taken: [])
+        #expect(first == CGRect(x: 228, y: 195, width: 8, height: 8))
+        let second = NoteGeometry.dot(after: line, page: page, taken: [first])
+        #expect(second == CGRect(x: 236, y: 195, width: 8, height: 8))
+        #expect(NoteGeometry.dot(after: line, page: page, taken: [first, second]).minX == 244)
+        // At the page's edge and its top.
+        #expect(NoteGeometry.dot(after: CGRect(x: 450, y: 50, width: 50, height: 16), page: page, taken: [])
+                == CGRect(x: 492, y: 50, width: 8, height: 8))
+        // Never too small to see, nor larger than on a web page.
+        #expect(NoteGeometry.dot(after: CGRect(x: 150, y: 200, width: 80, height: 6), page: page, taken: []).width == 7)
+        #expect(NoteGeometry.dot(after: CGRect(x: 150, y: 200, width: 80, height: 60), page: page, taken: []).width == 12)
+    }
 }

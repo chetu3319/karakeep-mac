@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Where notes go beside a PDF's pages. Plain arithmetic: nothing here knows about views.
+/// Where notes go on a PDF's pages or beside them. Plain arithmetic: nothing here knows about views.
 enum NoteGeometry {
     enum Side: Equatable, CaseIterable { case left, right }
 
@@ -10,6 +10,8 @@ enum NoteGeometry {
     static let gap: CGFloat = 16
     static let edge: CGFloat = 8
     static let marker = CGSize(width: 18, height: 16)
+    /// How much around a dot takes the mouse too.
+    static let dotSlack: CGFloat = 4
     /// PDFKit's own margin beside a page, in the page's points.
     static let margin: CGFloat = 4
     /// Beside cards a page keeps this share of plain fit-to-width, or at least this scale, whichever asks less: a wide
@@ -25,6 +27,16 @@ enum NoteGeometry {
     /// The line that reaches furthest towards `side`; the first of those that do.
     static func joinLine(_ lines: [CGRect], side: Side) -> CGRect? {
         lines.min { side == .right ? $0.maxX > $1.maxX : $0.minX < $1.minX }
+    }
+
+    /// The dot for a mark that ends with `line`: at its upper corner, on the page, and beside any dot there already. It is half
+    /// as tall as the line, within reason, to fit between the lines of close-set text.
+    static func dot(after line: CGRect, page: CGRect, taken: [CGRect]) -> CGRect {
+        let size = min(12, max(7, line.height / 2))
+        var dot = CGRect(x: min(line.maxX + 2 - size / 2, page.maxX - size), y: max(line.minY - 1 - size / 2, page.minY),
+                         width: size, height: size)
+        while let other = taken.first(where: { $0.intersects(dot) }), other.maxX + size <= page.maxX { dot.origin.x = other.maxX }
+        return dot
     }
 
     struct Fit: Equatable {

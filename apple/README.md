@@ -81,7 +81,11 @@ An uploaded PDF has two tabs, Details and PDF. The file is fetched when PDF is c
 four colours and Note; the right-click menu has the same, and the Edit menu has
 Highlight (⌃⌘H) and Add Note (⌃⌘N).
 
-A note shows beside the page, on the side nearer its highlight, joined to it by dots
+A note is a dot at the end of its highlight, as on a web page, and opens over the page the same
+way (`NoteOverlay.swift`, shared by both). The page is not moved or resized for it.
+
+View ▸ Notes Beside the Page (⌃⌘B, also in the right-click menu) shows every note at once: each
+beside the page, on the side nearer its highlight, joined to it by dots
 (`PDFNotes.swift`; the arithmetic is in `NoteGeometry.swift`). Clicking the card or the
 highlight edits it there. The page is fitted to leave room for the cards, unless you have
 zoomed yourself. Where there is no room, a marker at the page's edge opens the note over
