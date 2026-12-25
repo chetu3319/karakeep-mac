@@ -14,20 +14,15 @@ struct NoteSpot {
     let page: CGRect
     /// View points to a page point: the dots are as large on screen as the page makes them.
     let scale: CGFloat
-    /// Every line of a noted highlight, to dot under. None where the page does it.
+    /// Every line of a noted highlight, to dot under.
     let underlined: [CGRect]
-    /// The page's own text is light, so what is drawn on it must be too.
-    var isLightText = false
-    /// The page's colour goes on behind the notes, so its lines do too.
-    var fillsMargins = false
 }
 
 /// Over the pages. It takes the mouse only where a card or marker is, so text is selected and scrolled as before.
 final class NoteLayer: NSView {
     private weak var reader: HighlightKeeper?
     private var views: [NoteView.Key: NoteView] = [:]
-    private var lines: [(onPage: [CGPoint], off: [CGPoint], id: HighlightKeeper.Mark.ID, scale: CGFloat, origin: CGFloat,
-                        light: Bool)] = []
+    private var lines: [(onPage: [CGPoint], off: [CGPoint], id: HighlightKeeper.Mark.ID, scale: CGFloat, origin: CGFloat)] = []
     var scroll: (NSEvent) -> Void = { _ in }
     /// Where Tab goes after the last note.
     var pages: () -> NSView? = { nil }
@@ -113,7 +108,7 @@ final class NoteLayer: NSView {
                 let path = NoteGeometry.connector(side: side, line: item.spot.line, page: item.spot.page, to: end,
                                                   drop: item.spot.scale)
                 let spot = item.spot
-                var onPage = path.onPage + (spot.fillsMargins ? path.off.dropFirst() : [])
+                var onPage = path.onPage
                 for line in spot.underlined {
                     let y = line.maxY + spot.scale
                     let ends = [CGPoint(x: line.minX, y: y), CGPoint(x: line.maxX, y: y)]
@@ -121,10 +116,10 @@ final class NoteLayer: NSView {
                     if line == spot.line {
                         onPage.insert(side == .right ? ends[0] : ends[1], at: 0)
                     } else {
-                        lines.append((ends, [], spot.mark.id, spot.scale, spot.page.minX, spot.isLightText))
+                        lines.append((ends, [], spot.mark.id, spot.scale, spot.page.minX))
                     }
                 }
-                lines.append((onPage, spot.fillsMargins ? [] : path.off, spot.mark.id, spot.scale, spot.page.minX, spot.isLightText))
+                lines.append((onPage, path.off, spot.mark.id, spot.scale, spot.page.minX))
             }
         }
 
@@ -184,9 +179,9 @@ final class NoteLayer: NSView {
         // The one pointed at or open lies on top.
         for line in lines.filter({ !isStrong($0.id) }) + lines.filter({ isStrong($0.id) }) {
             let strong = isStrong(line.id)
-            // A page keeps its own colours whatever the app's theme, so what crosses one is drawn as the marks are.
+            // Pages stay white in dark mode, so what crosses one is drawn as the marks are.
             let token = strong ? "ink" : "ink-muted"
-            let value = Palette.tokens[token].flatMap { Palette.parse(line.light ? $0.dark : $0.light) }
+            let value = Palette.tokens[token].flatMap { Palette.parse($0.light) }
             let onPage = value.map {
                 NSColor(srgbRed: $0.red / 255, green: $0.green / 255, blue: $0.blue / 255, alpha: $0.alpha)
             } ?? .black

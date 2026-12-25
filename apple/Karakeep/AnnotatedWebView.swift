@@ -1,44 +1,46 @@
 import AppKit
 import KarakeepKit
-import WebKit
+import SwiftUI
 
-/// A page with the reader's notes beside it, as `MarkedPDFView` is for PDFs. The page is drawn in another process, so where its
-/// marks are is what it last reported.
+/// A page, and over it the one note being looked at. The page is never moved or made narrower for a note: a dot at the end of
+/// the highlight stands for it. Pointing at the dot or the words shows the note, a click opens it to edit. The page is drawn in
+/// another process, so where the words are is what it last reported.
 final class AnnotatedWebView: NSView {
     private let page: BrowserPage
     private weak var reader: WebReader?
-    let notes: NoteLayer
-    private var paper = CGRect.zero
-    private var spots: [PageMarks.Spot] = []
-    /// Kept while the pane has the same width: making room for a note moves the words, which must not send it across.
-    private var sides: [HighlightKeeper.Mark.ID: NoteGeometry.Side] = [:]
-    private var laidOutWidth: CGFloat = 0
-    private var gutters: (left: CGFloat, right: CGFloat) = (0, 0)
-    /// Behind the notes, in the page's own colour, so the page seems to have wide margins.
-    private let margins = (left: PassingView(), right: PassingView())
+    let card = NoteOverlay()
+    private var spot: PageMarks.Spot?
+    /// The note shown because it is pointed at.
+    private(set) var peekedID: HighlightKeeper.Mark.ID?
+    private var pointing: Task<Void, Never>?
     private var clickAway: Any?
-    private var colouring: NSKeyValueObservation?
 
-    var topInset: CGFloat = 0 { didSet { if topInset != oldValue { inset() } } }
+    /// How much of the top lies under the window's toolbar.
+    var topInset: CGFloat = 0 {
+        didSet {
+            guard topInset != oldValue else { return }
+            page.webView.obscuredContentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+        }
+    }
 
     init(page: BrowserPage, reader: WebReader) {
         self.page = page
         self.reader = reader
-        notes = NoteLayer(reader: reader)
         super.init(frame: .zero)
+        clipsToBounds = true
         page.webView.alphaValue = 0
         addSubview(page.webView)
-        for margin in [margins.left, margins.right] {
-            margin.wantsLayer = true
-            addSubview(margin)
+        addSubview(card)
+        card.scroll = { [weak page] in page?.webView.scrollWheel(with: $0) }
+        card.resized = { [weak self] in self?.arrange() }
+        card.pointed = { [weak self] inside in
+            guard let self else { return }
+            pointed(at: inside ? peekedID : nil)
         }
-        addSubview(notes)
-        colouring = (page.webView as WKWebView).observe(\.underPageBackgroundColor, options: .initial) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.colour() }
+        card.pressed = { [weak self] in
+            guard let self, let peekedID else { return }
+            self.reader?.openNote(peekedID)
         }
-        notes.scroll = { [weak page] in page?.webView.scrollWheel(with: $0) }
-        notes.pages = { [weak page] in page?.webView }
-        notes.rearrange = { [weak self] in self?.arrangeNotes() }
         page.webView.addToMenu = { [weak self] menu in
             guard let self, self.reader?.canHighlight == true else { return }
             highlightMenu.add(to: menu)
@@ -47,19 +49,17 @@ final class AnnotatedWebView: NSView {
             clicked: { [weak reader] id in
                 if let id { reader?.openNote(id) } else { reader?.closeNote(save: true) }
             },
-            pointed: { [weak self] in self?.notes.hovered = $0 },
+            pointed: { [weak self] in self?.pointed(at: $0) },
             selected: { [weak reader] isSelected, box in
                 reader?.hasSelection = isSelected
                 reader?.selectionBox = box
             },
-            laidOut: { [weak self] paper, spots in
-                self?.paper = paper
-                self?.spots = spots
-                self?.refit()
-                self?.arrangeNotes()
+            laidOut: { [weak self] in
+                self?.spot = $0
+                self?.arrange()
             },
             left: { [weak self] in
-                self?.sides = [:]
+                self?.peek(at: nil)
                 self?.reader?.pageLeft()
             })
     }
@@ -73,92 +73,52 @@ final class AnnotatedWebView: NSView {
     override func layout() {
         super.layout()
         page.webView.frame = bounds
-        placeMargins()
-        if bounds.width != laidOutWidth {
-            laidOutWidth = bounds.width
-            sides = [:]
-            refit()
-        }
-        arrangeNotes()
+        arrange()
     }
 
     func update(_ items: [PageMarks.Item], openID: HighlightKeeper.Mark.ID?) {
         page.items = items
-        page.openID = openID
-        refit()
-        arrangeNotes()
+        if openID != nil {
+            pointing?.cancel()
+            peekedID = nil
+        }
+        arrange()
         watchClicks()
     }
 
-    // MARK: Room for the notes
+    // MARK: Pointing
 
-    /// Makes the page narrower where there are notes. Not while one is open, which would move the words under the reader.
-    private func refit() {
-        guard let reader, reader.openID == nil, bounds.width > 0 else { return }
-        let noted = Set(reader.marks.filter { reader.cardNote(of: $0) != nil }.map(\.id))
-        var counts: [NoteGeometry.Side: Int] = [:]
-        for spot in spots where noted.contains(spot.id) { counts[side(of: spot), default: 0] += 1 }
-        let wanted = NoteGeometry.gutters(width: bounds.width, notes: counts)
-        guard wanted != gutters else { return }
-        gutters = wanted
-        inset()
-    }
-
-    private func inset() {
-        page.webView.obscuredContentInsets = NSEdgeInsets(top: topInset, left: gutters.left, bottom: 0, right: gutters.right)
-        placeMargins()
-    }
-
-    private func placeMargins() {
-        margins.left.frame = CGRect(x: 0, y: 0, width: gutters.left, height: bounds.height)
-        margins.right.frame = CGRect(x: bounds.width - gutters.right, y: 0, width: gutters.right, height: bounds.height)
-        colour()
-    }
-
-    private func colour() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let colour = page.webView.underPageBackgroundColor.cgColor
-            for margin in [margins.left, margins.right] { margin.layer?.backgroundColor = colour }
+    /// A moment's rest shows the note, and it stays for another after, long enough to reach it.
+    func pointed(at id: HighlightKeeper.Mark.ID?) {
+        pointing?.cancel()
+        guard id != peekedID else { return }
+        pointing = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(id == nil ? 300 : 180)) } catch { return }
+            self?.peek(at: id)
         }
     }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        colour()
+    private func peek(at id: HighlightKeeper.Mark.ID?) {
+        pointing?.cancel()
+        let noted = reader?.marks.contains { $0.id == id && reader?.cardNote(of: $0) != nil } == true
+        peekedID = noted && reader?.openID == nil ? id : nil
+        arrange()
     }
 
-    private func side(of spot: PageMarks.Spot) -> NoteGeometry.Side {
-        if let side = sides[spot.id] { return side }
-        let side = NoteGeometry.side(of: spot.lines.reduce(.null) { $0.union($1) }, page: paper)
-        sides[spot.id] = side
-        return side
-    }
+    // MARK: The note
 
-    // MARK: Notes
-
-    /// Puts each note beside its mark, for what is in view and a screen either way.
-    func arrangeNotes() {
+    private func arrange() {
         guard let reader else { return }
-        // Clear of a scroll bar that takes room of its own.
-        let free = gutters.right > 0 || paper.isEmpty ? bounds.width : min(bounds.width, paper.maxX)
-        notes.frame = CGRect(x: 0, y: 0, width: free, height: bounds.height)
-        let near = bounds.insetBy(dx: 0, dy: -bounds.height)
-        let marks = Dictionary(reader.marks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var placed: [(first: CGRect, spot: NoteSpot)] = []
-        for spot in spots {
-            guard let mark = marks[spot.id], let first = spot.lines.first else { continue }
-            let note = reader.cardNote(of: mark)
-            let isOpen = mark.id == reader.openID
-            guard isOpen || note != nil && spot.lines.contains(where: near.intersects) else { continue }
-            let side = side(of: spot)
-            guard let line = NoteGeometry.joinLine(spot.lines, side: side) else { continue }
-            // The page dots under its own marks.
-            placed.append((first, NoteSpot(mark: mark, note: note ?? "", side: side, line: line, page: paper, scale: 1,
-                                           underlined: [], isLightText: spot.isLight, fillsMargins: true)))
+        let id = reader.openID ?? peekedID
+        page.followedID = id
+        guard let id, let mark = reader.marks.first(where: { $0.id == id }), let spot, spot.id == id else {
+            // Whoever typed goes back to the page.
+            if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: card) {
+                window?.makeFirstResponder(page.webView)
+            }
+            return card.dismiss()
         }
-        notes.arrange(placed.sorted { ($0.first.minY, $0.first.minX) < ($1.first.minY, $1.first.minX) }.map(\.spot))
-        let next = notes.arranged.first
-        if page.webView.nextKeyView !== next { page.webView.nextKeyView = next }
+        card.show(mark, isOpen: id == reader.openID, reader: reader, beside: spot.lines, in: bounds, topInset: topInset)
     }
 
     /// While a note is open, a press elsewhere in the window saves and closes it. The page tells of clicks on it.
@@ -187,11 +147,172 @@ final class AnnotatedWebView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { stopWatching() }
+        guard window == nil else { return }
+        stopWatching()
+        pointing?.cancel()
     }
 }
 
-/// Takes no mouse: a scroll beside the page is the page's.
-private final class PassingView: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+/// The note over the page: to read while pointed at, to edit once clicked. It goes where its words go.
+final class NoteOverlay: NSView {
+    struct Shown: Equatable {
+        let id: HighlightKeeper.Mark.ID
+        let isOpen: Bool
+        /// Only of a note being read: the editor follows the reader by itself.
+        let note: String?
+        let color: HighlightColor?
+        /// Where the dot is along the card, from which it grows.
+        let from: UnitPoint
+    }
+
+    static let width: CGFloat = 264
+    private static let gap: CGFloat = 8
+
+    private(set) var shown: Shown?
+    private var isBelow = true
+    private var host: NSHostingView<AnyView>?
+    var scroll: (NSEvent) -> Void = { _ in }
+    var resized: () -> Void = {}
+    var pointed: (Bool) -> Void = { _ in }
+    var pressed: () -> Void = {}
+
+    init() {
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self))
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+
+    /// Under the last line, or over the first where there is more room, so the words themselves stay in sight. The choice holds
+    /// for as long as the note shows, however the page is scrolled.
+    func show(_ mark: HighlightKeeper.Mark, isOpen: Bool, reader: HighlightKeeper, beside lines: [CGRect], in pane: CGRect,
+              topInset: CGFloat) {
+        guard let first = lines.first, let last = lines.last else { return dismiss() }
+        let width = min(Self.width, pane.width - 2 * Self.gap)
+        let x = max(Self.gap, min(last.maxX - width / 2, pane.width - width - Self.gap)).rounded()
+        let isNew = shown?.id != mark.id
+        let from = isNew ? UnitPoint(x: min(max((last.maxX - x) / width, 0), 1), y: 0) : shown?.from ?? .top
+        var next = Shown(id: mark.id, isOpen: isOpen, note: isOpen ? nil : reader.cardNote(of: mark),
+                         color: isOpen ? nil : mark.color, from: from)
+        if isNew || shown?.isOpen != isOpen || shown?.note != next.note || shown?.color != next.color {
+            draw(next, mark: mark, reader: reader, width: width)
+            let height = host?.fittingSize.height ?? 0
+            if isNew {
+                let below = pane.height - last.maxY, above = first.minY - topInset
+                // An editor grows as it is typed in.
+                isBelow = below >= height + 48 || below >= above
+                if !isBelow {
+                    next = Shown(id: next.id, isOpen: next.isOpen, note: next.note, color: next.color,
+                                 from: UnitPoint(x: from.x, y: 1))
+                    draw(next, mark: mark, reader: reader, width: width)
+                }
+            }
+            shown = next
+        }
+        let height = host?.fittingSize.height ?? 0
+        frame = CGRect(x: x, y: (isBelow ? last.maxY + Self.gap : first.minY - Self.gap - height).rounded(),
+                       width: width, height: height)
+        host?.frame = bounds
+    }
+
+    func dismiss() {
+        guard shown != nil else { return }
+        shown = nil
+        host?.removeFromSuperview()
+        host = nil
+        frame = .zero
+    }
+
+    private func draw(_ shown: Shown, mark: HighlightKeeper.Mark, reader: HighlightKeeper, width: CGFloat) {
+        let content = shown.isOpen
+            ? AnyView(NoteEditor(reader: reader, id: mark.id, width: width, floating: true) { [weak self] in self?.resized() })
+            : AnyView(NotePeek(note: shown.note ?? "", color: mark.color, failed: mark.failure != nil, width: width))
+        // Growing from its dot is for arriving; from reading to editing it only changes.
+        let root = AnyView(content.modifier(Arriving(from: shown.from)).id(mark.id))
+        if let host {
+            host.rootView = root
+        } else {
+            let host = NSHostingView(rootView: root)
+            host.sizingOptions = [.intrinsicContentSize]
+            // Near the window's toolbar it would otherwise move its contents down.
+            host.safeAreaRegions = []
+            addSubview(host)
+            self.host = host
+        }
+        setAccessibilityElement(!shown.isOpen)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Note")
+        setAccessibilityValue(shown.note)
+    }
+
+    // MARK: The mouse
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return shown?.isOpen == true || hit == nil ? hit : self
+    }
+
+    // What the card doesn't use must not reach the page underneath, but a scroll is the page's.
+    override func mouseDown(with event: NSEvent) { if shown?.isOpen == false { pressed() } }
+    override func mouseDragged(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+    override func scrollWheel(with event: NSEvent) { scroll(event) }
+    override func mouseEntered(with event: NSEvent) { pointed(true) }
+    override func mouseExited(with event: NSEvent) { pointed(false) }
+
+    override func accessibilityPerformPress() -> Bool {
+        pressed()
+        return true
+    }
+}
+
+/// A note to read, in the editor's place and size, so a click only turns one into the other.
+private struct NotePeek: View {
+    let note: String
+    let color: HighlightColor
+    let failed: Bool
+    let width: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Metrics.radiusSm)
+        VStack(alignment: .leading, spacing: Metrics.space1) {
+            Text(verbatim: note)
+                .font(.kk.callout)
+                .foregroundStyle(Color.kk.ink)
+                .lineLimit(12)
+            if failed {
+                Text("Not saved")
+                    .font(.kk.caption)
+                    .foregroundStyle(Color.kk.signal)
+            }
+        }
+        .padding(.leading, Metrics.space4)
+        .padding(.trailing, Metrics.space3)
+        .padding(.vertical, Metrics.space3)
+        .frame(width: width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.kk.paperRaised)
+        .overlay(alignment: .leading) { Swatch.shade(color).frame(width: 4) }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.kk.hairline, lineWidth: 1) }
+        .shadow(color: .black.opacity(0.16), radius: 14, y: 10)
+    }
+}
+
+/// Grows out of the dot.
+private struct Arriving: ViewModifier {
+    let from: UnitPoint
+    @State private var hasArrived = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(hasArrived || reduceMotion ? 1 : 0.85, anchor: from)
+            .opacity(hasArrived ? 1 : 0)
+            .onAppear { withAnimation(.snappy(duration: 0.18)) { hasArrived = true } }
+    }
 }

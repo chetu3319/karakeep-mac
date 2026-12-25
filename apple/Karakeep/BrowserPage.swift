@@ -27,8 +27,8 @@ final class BrowserPage: NSObject {
         var pointed: (HighlightKeeper.Mark.ID?) -> Void = { _ in }
         /// Whether there is selected text to act on, and its box if that is in view.
         var selected: (Bool, CGRect?) -> Void = { _, _ in }
-        /// The page's own box, and the noted marks on it.
-        var laidOut: (CGRect, [PageMarks.Spot]) -> Void = { _, _ in }
+        /// Where the followed mark is.
+        var laidOut: (PageMarks.Spot?) -> Void = { _ in }
         /// The bookmark's page is going from the screen, for another or for a fresh copy.
         var left: () -> Void = {}
     }
@@ -56,11 +56,11 @@ final class BrowserPage: NSObject {
     @ObservationIgnored var items: [PageMarks.Item] = [] {
         didSet { if items != oldValue { mark() } }
     }
-    /// The mark whose note is open. The page says where it is even if it has no note yet.
-    @ObservationIgnored var openID: HighlightKeeper.Mark.ID? {
+    /// The mark whose note shows. The page keeps saying where it is.
+    @ObservationIgnored var followedID: HighlightKeeper.Mark.ID? {
         didSet {
-            guard openID != oldValue, hasPage else { return }
-            run(PageMarks.followBody, ["open": PageMarks.openArgument(openID)])
+            guard followedID != oldValue, hasPage else { return }
+            run(PageMarks.followBody, ["open": PageMarks.openArgument(followedID)])
         }
     }
 
@@ -205,7 +205,7 @@ final class BrowserPage: NSObject {
         guard hasPage else { return }
         guard isBookmarkPage, !items.isEmpty else { return run(PageMarks.clearBody, [:]) }
         // Too early for a new page fails, and is made up for when its script says it is ready.
-        run(PageMarks.applyBody, PageMarks.arguments(token: token, items: items, open: openID))
+        run(PageMarks.applyBody, PageMarks.arguments(token: token, items: items, open: followedID))
     }
 
     private func run(_ body: String, _ arguments: [String: Any]) {
@@ -222,7 +222,7 @@ final class BrowserPage: NSObject {
     private func leave() {
         events.selected(false, nil)
         events.left()
-        events.laidOut(.zero, [])
+        events.laidOut(nil)
     }
 
     func receive(_ message: PageMarks.Message) {
@@ -234,11 +234,10 @@ final class BrowserPage: NSObject {
         case .painted: hasPainted = true
         case .click(let token, let id): if token == self.token { events.clicked(id) }
         case .pointed(let token, let id): if token == self.token { events.pointed(id) }
-        case .layout(let token, let width, let spots):
+        case .layout(let token, let spots):
             guard token == self.token || spots.isEmpty else { return }
-            events.laidOut(CGRect(x: insets.left, y: 0, width: width, height: webView.bounds.height), spots.map { spot in
-                PageMarks.Spot(id: spot.id, lines: spot.lines.map { $0.offsetBy(dx: insets.left, dy: insets.top) },
-                               isLight: spot.isLight)
+            events.laidOut(spots.first.map { spot in
+                PageMarks.Spot(id: spot.id, lines: spot.lines.map { $0.offsetBy(dx: insets.left, dy: insets.top) })
             })
         case .selection(let box):
             // A highlight belongs to the bookmark, so other pages offer none.

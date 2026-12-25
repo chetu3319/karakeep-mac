@@ -73,12 +73,10 @@ enum PageMarks {
         return (Quote(startOffset: start, endOffset: end, text: text, prefix: prefix, suffix: suffix), at)
     }
 
-    /// A noted or open mark on screen, in the page's own coordinates.
+    /// The mark whose note shows, line by line, in the page's own coordinates.
     struct Spot: Equatable {
         let id: String
         let lines: [CGRect]
-        /// Its text is light, on a dark page.
-        let isLight: Bool
     }
 
     private static let style: [String: Any] = {
@@ -87,7 +85,7 @@ enum PageMarks {
             return ["light": token.light, "dark": token.dark]
         }
         let marks = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0.rawValue, shades("mark-\($0.rawValue)")) })
-        return ["marks": marks, "note": shades("ink-muted")]
+        return ["marks": marks, "note": shades("ink-muted"), "ink": shades("ink")]
     }()
 
     enum Message: Equatable {
@@ -99,8 +97,8 @@ enum PageMarks {
         case click(token: Int, id: String?)
         /// The pointer is over a mark, or no longer.
         case pointed(token: Int, id: String?)
-        /// Where the noted marks are now, and how wide the page is without its scroll bar.
-        case layout(token: Int, width: CGFloat, spots: [Spot])
+        /// Where the mark whose note shows is now; none if it isn't on the page.
+        case layout(token: Int, spots: [Spot])
         /// There is selected text, with its box if that is in view; or there is none.
         case selection(CGRect?)
         case noSelection
@@ -116,17 +114,17 @@ enum PageMarks {
                 let id = body["id"] as? String
                 self = type == "click" ? .click(token: token, id: id) : .pointed(token: token, id: id)
             case "layout":
-                guard let token = body["token"] as? Int, let width = body["width"] as? Double, width.isFinite, width >= 0,
+                guard let token = body["token"] as? Int,
                       let spots = body["spots"] as? [[String: Any]] else { return nil }
                 var read: [Spot] = []
                 for spot in spots {
-                    guard let id = spot["id"] as? String, let light = spot["light"] as? Bool,
+                    guard let id = spot["id"] as? String,
                           let lines = spot["lines"] as? [[Double]], !lines.isEmpty else { return nil }
                     let boxes = lines.compactMap(Self.box)
                     guard boxes.count == lines.count else { return nil }
-                    read.append(Spot(id: id, lines: boxes, isLight: light))
+                    read.append(Spot(id: id, lines: boxes))
                 }
-                self = .layout(token: token, width: width, spots: read)
+                self = .layout(token: token, spots: read)
             case "selection":
                 if body["x"] == nil { self = .noSelection; return }
                 guard let box = Self.box(["x", "y", "width", "height"].compactMap { body[$0] as? Double }) else { return nil }

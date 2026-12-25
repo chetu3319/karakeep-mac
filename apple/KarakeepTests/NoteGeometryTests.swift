@@ -86,18 +86,4 @@ import Testing
         let over = NoteGeometry.connector(side: .right, line: line, page: page, to: CGPoint(x: 460, y: 61))
         #expect(over.off.isEmpty && over.onPage.first == CGPoint(x: 400, y: 61) && over.onPage.last == CGPoint(x: 460, y: 61))
     }
-
-    @Test func aWebPageGivesWidthForCards() {
-        func gutters(_ width: CGFloat, _ notes: [NoteGeometry.Side: Int]) -> [CGFloat] {
-            let room = NoteGeometry.gutters(width: width, notes: notes)
-            return [room.left, room.right]
-        }
-        #expect(gutters(1200, [:]) == [0, 0])
-        #expect(gutters(1200, [.right: 1]) == [0, 224])
-        #expect(gutters(1200, [.left: 1, .right: 2]) == [224, 224])
-        // Not enough for both sides: the busier one, with a narrower card if need be.
-        #expect(gutters(800, [.left: 3, .right: 2]) == [224, 0])
-        #expect(gutters(700, [.right: 1]) == [0, 180])
-        #expect(gutters(600, [.right: 1]) == [0, 0])
-    }
 }

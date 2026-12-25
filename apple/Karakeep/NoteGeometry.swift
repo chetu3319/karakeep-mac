@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Where notes go beside a PDF's pages, or a web page. Plain arithmetic: nothing here knows about views.
+/// Where notes go beside a PDF's pages. Plain arithmetic: nothing here knows about views.
 enum NoteGeometry {
     enum Side: Equatable, CaseIterable { case left, right }
 
@@ -59,26 +59,6 @@ enum NoteGeometry {
             if card >= narrowestCard { return fit(cards: cards, gap + card + edge, least) }
         }
         return fit(cards: [], 0, (width - CGFloat(sides.count) * small) / paper)
-    }
-
-    /// A web page is made narrower for the cards beside it, but not than this: below it many sites turn into their phone
-    /// selves, and lines get short.
-    static let narrowestWebPage: CGFloat = 520
-
-    /// Room to keep on each side of a web page: as `fit`, but a page has no scale to give up, only width. A side without
-    /// room gets none, and its markers lie at the page's edge.
-    static func gutters(width: CGFloat, notes: [Side: Int]) -> (left: CGFloat, right: CGFloat) {
-        let sides = Side.allCases.filter { notes[$0, default: 0] > 0 }
-        guard !sides.isEmpty else { return (0, 0) }
-        let busier: Side = notes[.left, default: 0] > notes[.right, default: 0] ? .left : .right
-        for cards in sides.count == 2 ? [sides, [busier]] : [sides] {
-            let room = ((width - narrowestWebPage) / CGFloat(cards.count)).rounded(.down)
-            if cardWidth(room: room) != nil {
-                let gutter = min(room, gap + widestCard + edge)
-                return (cards.contains(.left) ? gutter : 0, cards.contains(.right) ? gutter : 0)
-            }
-        }
-        return (0, 0)
     }
 
     /// How wide a card can be with `room` between a page and the edge of the view; nil for only a marker.

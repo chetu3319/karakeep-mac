@@ -103,7 +103,29 @@ private func stored(_ text: String, _ id: String, _ color: HighlightColor = .yel
             """, arguments: [:], contentWorld: PageMarks.world) as? [String] ?? []
     }
 
-    var cards: [NoteView] { view.notes.arranged }
+    /// The dots on the page: whose, whether hidden, and where in the view.
+    func dots() async throws -> [(id: String, hidden: Bool, box: CGRect)] {
+        let found = try await web.callAsyncJavaScript(
+            "return karakeepMarks.dots().map((d) => [d.id, d.hidden, d.box.x, d.box.y, d.box.width, d.box.height])",
+            arguments: [:], contentWorld: PageMarks.world) as? [[Any]] ?? []
+        let insets = web.obscuredContentInsets
+        return found.compactMap { dot in
+            let n = dot.dropFirst(2).compactMap { $0 as? Double }
+            guard let id = dot[0] as? String, let hidden = dot[1] as? Bool, n.count == 4 else { return nil }
+            return (id, hidden, CGRect(x: n[0] + insets.left, y: n[1] + insets.top, width: n[2], height: n[3]))
+        }
+    }
+
+    /// Where every word of the page is, and how tall it is: the same whatever is noted.
+    func layout() async throws -> String {
+        try await run("""
+            return JSON.stringify([innerWidth, scrollX, scrollY, document.documentElement.scrollWidth, document.documentElement.scrollHeight,
+              document.body.innerHTML, ...[...document.querySelectorAll('body *')].map((e) => { const b = e.getBoundingClientRect()
+              return [b.x, b.y, b.width, b.height] })])
+            """) as? String ?? ""
+    }
+
+    var shown: NoteOverlay.Shown? { view.card.shown }
 }
 
 private let essay = """
@@ -114,6 +136,11 @@ private let essay = """
     <p>Paper takes up water from the air and grows across the grain more than along it, which is why a poster ripples on a wet day.</p>
     <p style="height:1800px">Much further down there is only a little more.</p></main>
     """
+
+private extension AnnotatedWebView {
+    /// As the page says when the pointer comes to a mark or its dot.
+    func page(pointsAt id: String?) { pointed(at: id) }
+}
 
 @MainActor @Suite(.serialized) struct WebNoteTests {
     @Test func aSelectionIsHighlightedAndSaved() async throws {
@@ -140,70 +167,122 @@ private let essay = """
         try await wait("blue") { tab.api.highlights.map(\.color) == [.blue] }
     }
 
-    @Test func aNoteIsTypedBesideThePage() async throws {
+    /// The whole of it, from the selection to the dot, without the page moving by a point.
+    @Test func aNoteNeverMovesThePage() async throws {
         let tab = try await WebWindow(essay)
         defer { tab.window.close() }
+        _ = try await tab.run("window.scrollTo(0, 40)")
+        let before = try await tab.layout()
         try await tab.select("damp walls")
         tab.reader.highlightSelection(note: true)
-        try await wait("editor") { tab.cards.contains { $0.key.kind == .marker || $0.key.kind == .editor } && tab.reader.openID != nil }
-        // The page doesn't move under the reader while they type.
-        #expect(tab.web.obscuredContentInsets.right == 0 && tab.web.obscuredContentInsets.left == 0)
+        try await wait("editor") { tab.shown?.isOpen == true }
+        #expect(try await tab.layout() == before)
         tab.reader.draft = "The cellar is out."
         tab.reader.saveNote()
         try await wait("note saved") { tab.api.highlights.first?.note == "The cellar is out." }
-        // Then it makes room for the card.
-        try await wait("card") { tab.cards.map(\.key.kind) == [.card] }
-        let insets = tab.web.obscuredContentInsets
-        #expect(max(insets.left, insets.right) == NoteGeometry.gap + NoteGeometry.widestCard + NoteGeometry.edge)
-        try await wait("dotted") { try await tab.painted() == ["note-light: damp walls", "yellow-light: damp walls"] }
-        // The card is level with its words.
-        try await wait("level") {
-            let at = try await tab.point(of: "damp walls")
-            guard let card = tab.cards.first else { return false }
-            return card.frame.minY < at.y + 20 && card.frame.maxY > at.y
+        try await wait("put away") { tab.shown == nil }
+        try await wait("dot") { try await tab.dots().count == 1 }
+        #expect(try await tab.layout() == before)
+        let dot = try await tab.dots()[0], words = try await tab.point(of: "damp walls")
+        // After the words, at their upper corner.
+        #expect(!dot.hidden && dot.box.midX > words.x && dot.box.midY < words.y && dot.box.midY > words.y - 24)
+        #expect(try await tab.painted() == ["yellow-light: damp walls"])
+        #expect(tab.web.frame == tab.view.bounds)
+    }
+
+    /// Pointing shows the note, leaving puts it away, and going from the dot to the note keeps it.
+    @Test func pointingShowsTheNote() async throws {
+        let tab = try await WebWindow(essay, highlights: [stored("damp walls", "h", .red, "Why"), stored("wet day", "bare")])
+        defer { tab.window.close() }
+        try await wait("dot") { try await tab.dots().map(\.id) == ["h"] }
+        tab.view.page(pointsAt: "h")
+        try await wait("shown") { tab.shown?.note == "Why" && tab.shown?.isOpen == false }
+        #expect(tab.reader.openID == nil)
+        // Off the dot, and onto the note in time.
+        tab.view.page(pointsAt: nil)
+        tab.view.card.pointed(true)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(tab.shown != nil)
+        tab.view.card.pointed(false)
+        try await wait("gone") { tab.shown == nil }
+        // One without a note has none to show.
+        tab.view.page(pointsAt: "bare")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(tab.shown == nil)
+        // A press on the note opens it.
+        tab.view.page(pointsAt: "h")
+        try await wait("shown again") { tab.shown != nil }
+        tab.view.card.pressed()
+        try await wait("open") { tab.shown?.isOpen == true && tab.reader.openID == "h" }
+    }
+
+    @Test func aClickOnTheDotOpensIt() async throws {
+        let tab = try await WebWindow(essay, highlights: [stored("damp walls", "h", .red, "Why")])
+        defer { tab.window.close() }
+        try await wait("dot") { try await tab.dots().first?.hidden == false }
+        let box = try await tab.dots()[0].box
+        try tab.click(CGPoint(x: box.midX, y: box.midY))
+        try await wait("open") { tab.reader.openID == "h" && tab.shown?.isOpen == true }
+        // The page heard nothing it could act on, and the words are not under the note.
+        let words = try await tab.point(of: "damp walls")
+        #expect(!tab.view.card.frame.contains(words) && tab.view.bounds.contains(tab.view.card.frame))
+    }
+
+    /// The page scrolls with a note open, and dot and note go with the words.
+    @Test func thePageScrollsWithANoteOpen() async throws {
+        let tab = try await WebWindow(essay, highlights: [stored("damp walls", "h", .red, "Why")])
+        defer { tab.window.close() }
+        try await wait("dot") { try await tab.dots().count == 1 }
+        tab.reader.openNote("h")
+        try await wait("open") { tab.shown?.isOpen == true }
+        try await Task.sleep(for: .milliseconds(300))
+        let card = tab.view.card.frame.minY, dot = try await tab.dots()[0].box.minY
+        _ = try await tab.run("window.scrollTo(0, 60)")
+        try await wait("moved") { abs(tab.view.card.frame.minY - card + 60) <= 1.5 }
+        #expect(abs(try await tab.dots()[0].box.minY - dot + 60) <= 1.5)
+        #expect(tab.reader.openID == "h")
+    }
+
+    /// Narrow panes, words at the right edge, and words at the foot of the pane.
+    @Test(arguments: [320.0, 480, 1000]) func theNoteStaysInThePane(width: Double) async throws {
+        let html = "<body style='margin:0;font:18px/30px Georgia'><p style='text-align:right;margin:0'>far right</p><p style='position:absolute;top:540px'>low down</p>"
+        let tab = try await WebWindow(html, highlights: [stored("far right", "r", .red, "R"), stored("low down", "l", .red, "L")], width: width)
+        defer { tab.window.close() }
+        try await wait("dots") { try await tab.dots().count == 2 }
+        #expect(try await tab.run("return document.documentElement.scrollWidth <= innerWidth") as? Bool == true)
+        for (id, words) in [("r", "far right"), ("l", "low down")] {
+            tab.reader.openNote(id)
+            try await wait("open \(id)") { tab.shown?.id == id }
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(tab.view.bounds.contains(tab.view.card.frame), "\(id) \(tab.view.card.frame)")
+            #expect(!tab.view.card.frame.contains(try await tab.point(of: words)))
         }
     }
 
-    @Test func theCardFollowsThePage() async throws {
-        let tab = try await WebWindow(essay, highlights: [stored("damp walls", "h", .red, "Why")])
+    /// Not over a fixed header, nor outside the box its words scroll in.
+    @Test func aDotIsHiddenWithItsWords() async throws {
+        let html = """
+            <body style="margin:0;height:3000px"><header style="position:fixed;top:0;left:0;right:0;height:60px;background:#fff">Top</header>
+            <p style="margin:100px 0 0">Under the header</p>
+            <div id=box style="height:80px;overflow:auto"><p>In a box</p><p style="height:600px">More</p></div>
+            """
+        let tab = try await WebWindow(html, highlights: [stored("Under the header", "u", .red, "U"), stored("In a box", "b", .red, "B")])
         defer { tab.window.close() }
-        try await wait("card") { tab.cards.count == 1 && tab.cards[0].key.kind == .card }
-        try await Task.sleep(for: .milliseconds(300))
-        let before = tab.cards[0].frame.minY
-        _ = try await tab.run("window.scrollTo(0, 60)")
-        try await wait("moved") { tab.cards.first.map { abs($0.frame.minY - before + 60) <= 1.5 } == true }
+        func hidden() async throws -> [String] { try await tab.dots().filter(\.hidden).map(\.id).sorted() }
+        try await wait("both") { let none = try await hidden().isEmpty; return try await tab.dots().count == 2 && none }
+        _ = try await tab.run("box.scrollTop = 200")
+        try await wait("box") { try await hidden() == ["b"] }
+        _ = try await tab.run("box.scrollTop = 0; window.scrollTo(0, 80)")
+        try await wait("header") { try await hidden() == ["u"] }
     }
 
-    /// Making room for a card wraps the lines anew, but what is being read stays where it is.
-    @Test func thePageHoldsItsPlaceWhenItMakesRoom() async throws {
-        let filler = String(repeating: "<p>" + String(repeating: "Words that wrap when the page gets narrower. ", count: 12) + "</p>", count: 12)
-        let tab = try await WebWindow("<main>\(filler)<p>The very spot.</p>\(filler)</main>", width: 900)
+    /// Marks that end at the same word have a dot each.
+    @Test func dotsDoNotCoverEachOther() async throws {
+        let tab = try await WebWindow(essay, highlights: [stored("away from damp walls", "a", .red, "A"), stored("damp walls", "b", .blue, "B")])
         defer { tab.window.close() }
-        let start = try await tab.point(of: "very spot").y
-        _ = try await tab.run("window.scrollTo(0, \(start - 200))")
-        try await wait("scrolled") { abs(try await tab.point(of: "very spot").y - 200) < 2 }
-        // As much time as the page takes to note where it is.
-        try await Task.sleep(for: .milliseconds(200))
-        try await tab.select("very spot")
-        tab.reader.highlightSelection(note: true)
-        try await wait("open") { tab.reader.openID != nil }
-        tab.reader.draft = "Here"
-        tab.reader.saveNote()
-        try await wait("room") { tab.web.obscuredContentInsets.left + tab.web.obscuredContentInsets.right > 0 }
-        try await wait("card") { tab.cards.first?.key.kind == .card }
-        try await Task.sleep(for: .milliseconds(300))
-        let end = try await tab.point(of: "very spot").y
-        #expect(abs(end - 200) < 40, "\(end)")
-    }
-
-    @Test func aNarrowPaneHasAMarker() async throws {
-        let tab = try await WebWindow(essay, highlights: [stored("damp walls", "h", .red, "Why")], width: 480)
-        defer { tab.window.close() }
-        try await wait("marker") { tab.cards.map(\.key.kind) == [.marker] }
-        #expect(tab.web.obscuredContentInsets.right == 0 && tab.web.obscuredContentInsets.left == 0)
-        #expect(tab.view.bounds.contains(tab.cards[0].frame))
-        tab.reader.openNote("h")
-        try await wait("open") { tab.view.notes.subviews.contains { ($0 as? NoteView)?.key.kind == .editor } }
+        try await wait("dots") { try await tab.dots().count == 2 }
+        let dots = try await tab.dots()
+        #expect(abs(dots[0].box.midX - dots[1].box.midX) >= 12)
     }
 
     /// Clicking a mark opens it, elsewhere closes and saves it, and a link in a mark is still a link.
@@ -213,7 +292,7 @@ private let essay = """
         try await wait("marks") { try await tab.painted().first?.contains("fibres") == true }
         try tab.click(try await tab.point(of: "fibres settled"))
         try await wait("opened") { tab.reader.openID == "h" }
-        try await wait("editor") { !tab.cards.isEmpty }
+        try await wait("editor") { tab.shown?.isOpen == true }
         tab.reader.draft = "Typed"
         try tab.click(try await tab.point(of: "poster ripples"))
         try await wait("saved") { tab.reader.openID == nil && tab.api.highlights.first { $0.id == "h" }?.note == "Typed" }
@@ -226,11 +305,15 @@ private let essay = """
     @Test func deletingUnmarks() async throws {
         let tab = try await WebWindow(essay, highlights: [stored("damp walls", "h", .red, "Why")])
         defer { tab.window.close() }
-        try await wait("card") { !tab.cards.isEmpty }
+        try await wait("dot") { try await tab.dots().count == 1 }
+        tab.reader.openNote("h")
+        try await wait("open") { tab.shown != nil }
         tab.reader.delete("h")
-        try await wait("gone") { try await tab.painted().isEmpty && tab.cards.isEmpty && tab.api.highlights.isEmpty }
-        // And the page has the pane to itself again.
-        try await wait("room") { tab.web.obscuredContentInsets.right == 0 && tab.web.obscuredContentInsets.left == 0 }
+        try await wait("gone") {
+            let left = try await tab.painted().count + tab.dots().count
+            return left == 0 && tab.shown == nil && tab.api.highlights.isEmpty
+        }
+        #expect(try await tab.run("return document.querySelector('karakeep-notes') === null") as? Bool == true)
     }
 
     /// The words chosen are the ones marked, though they are there more than once.
@@ -310,14 +393,17 @@ struct WebNoteSnapshotTests {
         let name = "\(dark ? "dark" : "light")-\(Int(width))"
         let tab = try await WebWindow(html, highlights: Self.noted, width: width, appearance: appearance)
         defer { tab.window.close() }
-        try await wait("cards") { !tab.cards.isEmpty }
+        try await wait("dots") { try await !tab.dots().isEmpty }
         try await snapshot(tab, "\(name)-1-notes")
+        tab.view.page(pointsAt: "c")
+        try await wait("peek") { tab.shown != nil }
+        try await snapshot(tab, "\(name)-2-pointed")
         tab.reader.openNote("c")
-        try await snapshot(tab, "\(name)-2-open")
+        try await snapshot(tab, "\(name)-3-open")
         tab.reader.closeNote(save: false)
         try await tab.select("Store sheets flat")
         try await wait("toolbar") { tab.reader.selectionBox != nil }
-        try await snapshot(tab, "\(name)-3-toolbar")
+        try await snapshot(tab, "\(name)-4-toolbar")
     }
 
     private func snapshot(_ tab: WebWindow, _ name: String) async throws {

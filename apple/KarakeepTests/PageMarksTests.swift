@@ -144,13 +144,16 @@ extension PageMarks.Item {
 
     @Test func marksDoNotSetThemselvesOff() async throws {
         let page = try await MarkedPage("<p id=p>Some words</p>")
-        let before = try await page.page("return document.documentElement.outerHTML") as? String
+        let before = try await page.page("return document.head.outerHTML + document.body.outerHTML") as? String
         try await page.apply([mark("Some words", note: "n"), mark("absent", id: "2")])
         try await Task.sleep(for: .milliseconds(500))
         let passes = try await page.run("return karakeepMarks.passes()") as? Int
         try await Task.sleep(for: .seconds(1.5))
         #expect(try await page.run("return karakeepMarks.passes()") as? Int == passes)
-        #expect(try await page.page("return document.documentElement.outerHTML") as? String == before)
+        // All that is added is one element, beside the page's own.
+        #expect(try await page.page("return document.head.outerHTML + document.body.outerHTML") as? String == before)
+        #expect(try await page.page("return document.documentElement.lastElementChild.outerHTML") as? String
+                == "<karakeep-notes></karakeep-notes>")
     }
 
     /// A page that changes all the time is read at a steady pace, not on every change.
@@ -167,7 +170,7 @@ extension PageMarks.Item {
         let page = try await MarkedPage("<p>red green blue yellow</p>")
         try await page.apply([mark("red", id: "1", color: .red), mark("green", id: "2", color: .green, note: " \n"),
                               mark("blue", id: "3", color: .blue, note: "Why"), mark("yellow", id: "4")])
-        #expect(try await page.marks() == ["blue-light: blue", "green-light: green", "note-light: blue", "red-light: red",
+        #expect(try await page.marks() == ["blue-light: blue", "green-light: green", "red-light: red",
                                            "yellow-light: yellow"])
     }
 
@@ -265,9 +268,9 @@ extension PageMarks.Item {
 
     @Test func malformedMessagesAreDropped() {
         typealias Message = PageMarks.Message
-        let spot: [String: Any] = ["id": "h", "lines": [[1.0, 2.0, 3.0, 4.0]], "light": false]
-        #expect(Message(["type": "layout", "token": 1, "width": 500.0, "spots": [spot]])
-                == .layout(token: 1, width: 500, spots: [.init(id: "h", lines: [CGRect(x: 1, y: 2, width: 3, height: 4)], isLight: false)]))
+        let spot: [String: Any] = ["id": "h", "lines": [[1.0, 2.0, 3.0, 4.0]]]
+        #expect(Message(["type": "layout", "token": 1, "spots": [spot]])
+                == .layout(token: 1, spots: [.init(id: "h", lines: [CGRect(x: 1, y: 2, width: 3, height: 4)])]))
         #expect(Message(["type": "click", "token": 1, "id": NSNull()]) == .click(token: 1, id: nil))
         #expect(Message(["type": "selection"]) == .noSelection)
         #expect(Message(["type": "selection", "x": 1.0, "y": 2.0, "width": 0.0, "height": 0.0]) == .selection(nil))
@@ -276,9 +279,9 @@ extension PageMarks.Item {
                          ["type": "selection", "x": Double.nan, "y": 0.0, "width": 1.0, "height": 1.0],
                          ["type": "selection", "x": 1.0, "y": 0.0, "width": -1.0, "height": 1.0],
                          ["type": "selection", "x": 1.0],
-                         ["type": "layout", "token": 1, "width": 500.0, "spots": [["id": "h", "lines": [[1.0]], "light": false]]],
-                         ["type": "layout", "token": 1, "width": 500.0, "spots": [["id": "h", "lines": [], "light": false]]],
-                         ["type": "layout", "token": 1, "spots": []]] as [Any] {
+                         ["type": "layout", "token": 1, "spots": [["id": "h", "lines": [[1.0]]]]],
+                         ["type": "layout", "token": 1, "spots": [["id": "h", "lines": []]]],
+                         ["type": "layout", "spots": []]] as [Any] {
             #expect(Message(bad) == nil, "\(bad)")
         }
         let good: [String: Any] = ["text": "ab", "start": 0, "end": 2, "at": 5, "prefix": "", "suffix": ""]

@@ -112,7 +112,7 @@ final class WebReader: HighlightKeeper {
     }
 }
 
-/// The page with its notes beside it, its progress line, and what went wrong if it did.
+/// The page and an open note over it, its progress line, and what went wrong if it did.
 private struct WebSurface: View {
     let page: BrowserPage
     let reader: WebReader
@@ -196,7 +196,7 @@ private struct WebViewHost: NSViewRepresentable {
         view.topInset = topInset
         // A hidden web view is treated like a background tab.
         page.webView.isHidden = !isActive
-        view.notes.isHidden = !isActive
+        view.card.isHidden = !isActive
         // The pane shows through until there is something to see, rather than white.
         page.webView.alphaValue = hasPainted ? 1 : 0
         view.update(items, openID: openID)

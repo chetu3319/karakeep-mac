@@ -1,5 +1,6 @@
 // Marks a bookmark's highlights on a live page, and tells the app what is selected and where the marks are. Runs in its own content world, so the page can't see or call it.
-// The page is never changed: marks are drawn with the CSS Custom Highlight API.
+// The page's text is never changed: marks are drawn with the CSS Custom Highlight API, and the dots that stand for notes are
+// in one element of our own.
 (() => {
   if (window.karakeepMarks) return
 
@@ -252,14 +253,13 @@
       }
     }
     for (const shade of ['light', 'dark']) {
-      rules.push(`::highlight(${NAME}note-${shade}) { text-decoration: underline dotted ${style.note[shade]} 2px;
-        text-underline-offset: 3px }`)
       // Not saved yet: dashes above and below, and no colour.
       rules.push(`::highlight(${NAME}pending-${shade}) { text-decoration: underline overline dashed ${style.note[shade]} 1.5px;
         text-underline-offset: 3px }`)
     }
     sheet = new CSSStyleSheet()
     sheet.replaceSync(rules.join('\n'))
+    buildDotSheet(style)
   }
 
   function erase() {
@@ -280,12 +280,10 @@
         if (!element) continue
         const shade = hasLightText(element) ? 'dark' : 'light'
         add(`${item.pending ? 'pending' : item.color}-${shade}`, range)
-        if (item.note && !item.pending) add(`note-${shade}`, range)
       }
     }
     erase()
     for (const [name, highlight] of groups) {
-      highlight.priority = name.startsWith('note') ? 1 : 0
       CSS.highlights.set(NAME + name, highlight)
     }
   }
@@ -384,7 +382,8 @@
     // A click may open a fold, or fetch more text.
     watch(10_000)
     schedule()
-    if (event.button !== 0 || !job) return
+    // A dot answers for itself.
+    if (event.button !== 0 || !job || event.target === holder) return
     // The target of a click in a component is inside it.
     const target = event.composedPath()[0]
     const plain = target instanceof Element && !target.closest(CONTROLS) && getSelection().isCollapsed
@@ -417,7 +416,7 @@
     return lines
   }
 
-  /** At the next frame, says where the noted marks, the one whose note is open, and the selection are, if they moved. */
+  /** At the next frame, puts the dots where the marks are now, and says where the one whose note shows is, if it moved. */
   function report() {
     if (reporting) return
     reporting = true
@@ -425,58 +424,137 @@
   }
 
   function reportNow() {
-    // The marks may be drawn anew after the page got its new width and before it says so.
-    holdPlace()
+    placeDots()
     const spots = []
     for (const { item, ranges } of job?.marks ?? []) {
-      if (!item.note && item.id !== job.open) continue
+      if (item.id !== job.open) continue
       const lines = linesOf(ranges)
-      const element = ranges[0].startContainer.parentElement
-      if (lines.length && element) spots.push({ id: item.id, lines, light: hasLightText(element) })
+      if (lines.length) spots.push({ id: item.id, lines })
     }
-    const message = { type: 'layout', token: job?.token ?? 0, width: document.documentElement?.clientWidth ?? 0, spots }
+    const message = { type: 'layout', token: job?.token ?? 0, spots }
     const now = JSON.stringify(message)
-    if (now !== reported) {
-      reported = now
-      post(message)
-    }
-    keepPlace()
+    if (now === reported) return
+    reported = now
+    post(message)
   }
 
-  /** The mark whose note is open is reported even without one. */
+  /** The app is showing this mark's note, or is about to, and must know where the mark is. */
   function follow(id) {
     if (!job) return
     job.open = id
     reportNow()
   }
 
-  // What is being read, and how far down it is, so it can stay there when the page is made narrower for the notes.
-  let reading = null
+  // ── The dots ──
 
-  function keepPlace() {
-    reading = null
-    if (scrollY < 1) return
-    const range = document.caretRangeFromPoint?.(document.documentElement.clientWidth / 2, innerHeight / 3)
-    if (range) reading = { range, top: range.getBoundingClientRect().top, width: innerWidth }
+  // One element beside the page's body holds them all, so no text is split or moved, and the page's own scripts find
+  // everything as they left it. Being part of the document, the dots scroll with the words. The page can't look inside.
+  const holder = document.createElement('karakeep-notes')
+  const inside = holder.attachShadow({ mode: 'closed' })
+  /** Mark id → its dot. */
+  const dots = new Map()
+  const DOT = 12
+  const REACH = 24
+
+  function buildDotSheet(style) {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(`
+      :host { all: initial !important; position: absolute !important; top: 0 !important; left: 0 !important; width: 0 !important;
+        height: 0 !important; z-index: 2147483647 !important; pointer-events: none !important }
+      button { all: initial; position: absolute; width: ${REACH}px; height: ${REACH}px; cursor: pointer; pointer-events: auto;
+        -webkit-user-select: none }
+      button[hidden] { display: none }
+      button::before { content: ''; position: absolute; inset: ${(REACH - DOT) / 2}px; box-sizing: border-box; border-radius: 50%;
+        border: 3px solid var(--ring); background: var(--ink); transition: transform 0.12s ease-out }
+      button:hover::before, button:focus-visible::before, button.open::before { transform: scale(1.35) }
+      button:focus-visible::before { outline: 2px solid var(--ink); outline-offset: 1px }
+      @media (prefers-reduced-motion: reduce) { button::before { transition: none } }
+      @media print { button { display: none } }`)
+    inside.adoptedStyleSheets = [sheet]
+    dotColours = style
+  }
+  let dotColours = null
+
+  function makeDot(id) {
+    const dot = document.createElement('button')
+    dot.setAttribute('aria-label', 'Note')
+    dot.addEventListener('click', (event) => {
+      if (event.isTrusted && job) post({ type: 'click', token: job.token, id })
+    })
+    inside.append(dot)
+    dots.set(id, dot)
+    return dot
   }
 
-  /** Puts what is being read back where it was, if the page has been made narrower or wider since. */
-  function holdPlace() {
-    if (!reading || reading.width === innerWidth) return
-    const { range, top } = reading
-    reading = null
-    if (!range.startContainer.isConnected) return
-    const box = range.getBoundingClientRect()
-    if (box.height) scrollBy({ top: box.top - top, behavior: 'instant' })
+  /** Whether the end of a mark can be seen: not under a fixed header, nor scrolled out of a box of its own. */
+  function isInSight(element, x, y) {
+    for (let e = element.parentElement; e && e !== document.body; e = e.parentElement) {
+      if (getComputedStyle(e).overflow === 'visible') continue
+      const box = e.getBoundingClientRect()
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return false
+    }
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true
+    const top = document.elementsFromPoint(x, y).find((e) => e !== holder)
+    if (top && !top.contains(element) && !element.contains(top)) return false
+    return true
   }
 
-  window.addEventListener('resize', () => {
-    holdPlace()
-    moved()
-  })
+  /** Puts a dot at the upper corner where each noted mark ends, above the words rather than on them. */
+  function placeDots() {
+    const wanted = new Map()
+    for (const { item, ranges } of job?.marks ?? []) {
+      if (!item.note) continue
+      const range = ranges.at(-1)
+      const box = [...range.getClientRects()].findLast((r) => r.width >= 1 && r.height >= 1)
+      const element = range.startContainer.parentElement
+      if (box && element) wanted.set(item.id, { item, box, element })
+    }
+    for (const [id, dot] of dots) if (!wanted.has(id)) { dot.remove(); dots.delete(id) }
+    if (!wanted.size) { holder.remove(); return }
+    if (!holder.isConnected) document.documentElement.append(holder)
+    const origin = holder.getBoundingClientRect()
+    const width = document.documentElement.clientWidth
+    const taken = []
+    // Measured first and moved after, so the page is laid out once.
+    const moves = [...wanted].map(([id, { item, box, element }]) => {
+      const shade = hasLightText(element) ? 'dark' : 'light'
+      const shown = isInSight(element, box.right - 1, box.top + box.height / 2)
+      let x = Math.min(box.right + 2, width - REACH / 2)
+      const y = Math.max(box.top - 1, DOT / 2 - scrollY)
+      // Marks that end together have their dots side by side.
+      while (shown && taken.some((t) => Math.abs(t.x - x) < DOT && Math.abs(t.y - y) < DOT)) {
+        // At the edge there is no more room that way.
+        if (x + DOT + REACH / 2 > width) break
+        x += DOT
+      }
+      if (shown) taken.push({ x, y })
+      return { id, item, shade, shown, x: x - origin.left - REACH / 2, y: y - origin.top - REACH / 2 }
+    })
+    for (const { id, item, shade, shown, x, y } of moves) {
+      const dot = dots.get(id) ?? makeDot(id)
+      dot.hidden = !shown
+      dot.className = id === job.open ? 'open' : ''
+      dot.style.left = `${x}px`
+      dot.style.top = `${y}px`
+      dot.style.setProperty('--ring', dotColours.marks[item.color][shade])
+      // The ring is pale on any page.
+      dot.style.setProperty('--ink', dotColours.ink.light)
+    }
+  }
+
+  /** The dot at a point, which may reach a little over the words of another mark. */
+  function dotAt(x, y) {
+    for (const [id, dot] of dots) {
+      const box = dot.getBoundingClientRect()
+      if (box.width && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return id
+    }
+    return null
+  }
+
+  window.addEventListener('resize', moved)
   window.addEventListener('scroll', moved, { capture: true, passive: true })
 
-  /** The notes go with the page at once; the toolbar hides until it is still again. */
+  /** The note goes with the page at once; the toolbar hides until it is still again. */
   function moved() {
     report()
     if (!offered) return
@@ -493,11 +571,16 @@
 
   window.addEventListener('pointermove', (event) => {
     if (!job?.marks.length || event.buttons) return
-    const id = event.target instanceof Element ? markAt(event.clientX, event.clientY, event.target) : null
-    if (id === pointed) return
+    const { clientX: x, clientY: y, target } = event
+    point(target === holder ? dotAt(x, y) : target instanceof Element ? markAt(x, y, target) : null)
+  }, { capture: true, passive: true })
+  document.addEventListener('pointerleave', () => point(null))
+
+  function point(id) {
+    if (id === pointed || !job) return
     pointed = id
     post({ type: 'pointed', token: job.token, id })
-  }, { capture: true, passive: true })
+  }
 
   // ── The selection ──
 
@@ -608,7 +691,7 @@
     }, { capture: true, passive: true })
   }
 
-  window.karakeepMarks = { apply, clear, follow, take, markAt, found: () => job?.marks.length ?? 0,
+  window.karakeepMarks = { apply, clear, follow, take, markAt, dots: () => [...dots].map(([id, dot]) => ({ id, hidden: dot.hidden, box: dot.getBoundingClientRect().toJSON() })), found: () => job?.marks.length ?? 0,
     passes: () => job?.passes ?? 0 }
   post({ type: 'ready' })
   // Until then the web view would only show white.
