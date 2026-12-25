@@ -241,6 +241,8 @@ private extension PDFReader.Mark {
         let page = try #require(document.page(at: 0))
         page.rotation = rotation
         let view = MarkedPDFView(reader: reader)
+        // Whatever theme this Mac has.
+        view.appearance = NSAppearance(named: .aqua)
         view.show(document)
 
         func colours(_ marks: [PDFReader.Mark]) throws -> (yellow: Int, dark: Int) {

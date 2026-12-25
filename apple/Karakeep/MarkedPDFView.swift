@@ -11,6 +11,8 @@ final class MarkAnnotation: PDFAnnotation {
         var color: HighlightColor
         /// Not yet on the server: a dashed outline and no fill.
         var pending: Bool
+        /// On a dark page.
+        var isOnDark = false
     }
 
     private(set) var markID = ""
@@ -22,12 +24,13 @@ final class MarkAnnotation: PDFAnnotation {
         self.markID = markID
         self.line = line
         self.look = look
-        color = look.pending ? .clear : Self.shade("mark-\(look.color.rawValue)")
+        // A dark page has a `DarkFill` to show it, as PDFKit's own would multiply it away. This one is still what is clicked.
+        color = look.pending || look.isOnDark ? .clear : Self.shade("mark-\(look.color.rawValue)")
     }
 
-    /// Always the light value: marks are laid on the page as the file has it, and turned dark with it (`PageTint`).
-    static func shade(_ token: String) -> NSColor {
-        guard let value = Palette.tokens[token].flatMap({ Palette.parse($0.light) }) else { return .black }
+    /// For the page there is, which may be light in dark mode.
+    static func shade(_ token: String, isOnDark: Bool = false) -> NSColor {
+        guard let value = Palette.tokens[token].flatMap({ Palette.parse(isOnDark ? $0.dark : $0.light) }) else { return .black }
         return NSColor(srgbRed: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
     }
 }
@@ -37,11 +40,13 @@ final class MarkAnnotation: PDFAnnotation {
 final class PendingOutline: PDFAnnotation {
     // Set once, before the annotation is on a page: PDFKit draws off the main actor.
     private(set) var line = CGRect.zero
+    private var stroke = NSColor.clear.cgColor
 
-    convenience init(line: CGRect) {
+    convenience init(line: CGRect, isOnDark: Bool) {
         // A stamp is one that PDFKit leaves to us, with room for the outline.
         self.init(bounds: line.insetBy(dx: -3, dy: -4), forType: .stamp, withProperties: nil)
         self.line = line
+        stroke = MarkAnnotation.shade("ink-muted", isOnDark: isOnDark).cgColor
     }
 
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
@@ -49,17 +54,54 @@ final class PendingOutline: PDFAnnotation {
         context.saveGState()
         defer { context.restoreGState() }
         page.transform(context, for: box)
-        context.setStrokeColor(MarkAnnotation.shade("ink-muted").cgColor)
+        context.setStrokeColor(stroke)
         context.setLineWidth(Dots.pending.dotSize)
         context.setLineDash(phase: 0, lengths: Dots.pending.style.dash)
         context.stroke(line.insetBy(dx: -1, dy: -1))
     }
 }
 
+/// A mark's colour on a dark page: the theme's translucent one, over the words.
+final class DarkFill: PDFAnnotation {
+    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
+    private var fill = NSColor.clear.cgColor
+
+    convenience init(line: CGRect, color: HighlightColor) {
+        self.init(bounds: line, forType: .stamp, withProperties: nil)
+        fill = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        guard let page else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        page.transform(context, for: box)
+        context.setFillColor(fill)
+        context.fill(bounds)
+    }
+}
+
+/// PDFKit's dark mode, which Preview has too: print turned light on a dark page, sharp, with hues kept and pictures left alone.
+/// It isn't in PDFKit's public headers (as of macOS 27), so it is asked for first; without it pages stay as they are in the file.
+/// A filter over the pages does the same with public means, but blurs them.
+enum DarkPages {
+    private static let allows = "allowsDarkAppearanceContent"
+    private static let paper = "darkModeBackgroundColor"
+
+    /// False if this system can't.
+    @MainActor static func set(_ isDark: Bool, on view: PDFView) -> Bool {
+        guard view.responds(to: NSSelectorFromString("setAllowsDarkAppearanceContent:")),
+              view.responds(to: NSSelectorFromString("setDarkModeBackgroundColor:")) else { return false }
+        view.setValue(MarkAnnotation.shade("paper-raised", isOnDark: true), forKey: paper)
+        view.setValue(isDark, forKey: allows)
+        return true
+    }
+}
+
 /// `PDFView` with the reader's marks on it, telling the reader what is selected and clicked, and where.
 final class MarkedPDFView: PDFView {
     private weak var reader: PDFReader?
-    private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PendingOutline])] = [:]
+    private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PDFAnnotation])] = [:]
     private var selectionsUsed = 0
     private var downAt: CGPoint?
     private var laidOut = CGSize.zero
@@ -89,7 +131,6 @@ final class MarkedPDFView: PDFView {
         didSet { if originalColors != oldValue { tint() } }
     }
     var setOriginalColors: (Bool) -> Void = { _ in }
-    private var tinted: PageTint?
 
     init(reader: PDFReader) {
         self.reader = reader
@@ -128,22 +169,17 @@ final class MarkedPDFView: PDFView {
             NotificationCenter.default.addObserver(self, selector: #selector(moved),
                                                    name: NSView.boundsDidChangeNotification, object: clip)
         }
-        tinted = nil
         tint()
         refit()
     }
 
-    /// Colours the pages, and no more than them: the pane around is behind what is filtered, and the notes are over it.
+    /// Dark pages in dark mode, unless the file's own colours are wanted.
     private func tint() {
-        guard let clip = scrollClip else { return }
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let tint = originalColors ? nil : PageTint(isDark: isDark)
-        guard tint != tinted || (tint == nil) != clip.contentFilters.isEmpty else { return }
-        tinted = tint
-        clip.contentFilters = [tint?.filter].compactMap { $0 }
-        // Turned over, a shadow would be a glow.
-        pageShadowsEnabled = tint?.isDark != true
-        notes.isOnDark = tint?.isDark == true
+        let isDark = !originalColors && effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let isOnDark = DarkPages.set(isDark, on: self) && isDark
+        guard isOnDark != notes.isOnDark else { return }
+        notes.isOnDark = isOnDark
+        if let reader { update(reader.marks) }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -176,18 +212,18 @@ final class MarkedPDFView: PDFView {
         for mark in marks {
             guard case .at(let spans) = mark.place else { continue }
             wanted.insert(mark.id)
-            let look = MarkAnnotation.Look(color: mark.color, pending: mark.isPending)
+            let look = MarkAnnotation.Look(color: mark.color, pending: mark.isPending, isOnDark: notes.isOnDark)
             if let old = drawn[mark.id] {
                 if old.look == look, old.spans == spans { continue }
                 remove(old.lines + old.extras)
             }
             var fills: [MarkAnnotation] = []
-            var extras: [PendingOutline] = []
+            var extras: [PDFAnnotation] = []
             for (page, line) in lines(of: spans) {
                 fills.append(MarkAnnotation(markID: mark.id, line: line, look: look))
                 page.addAnnotation(fills[fills.count - 1])
-                guard look.pending else { continue }
-                extras.append(PendingOutline(line: line))
+                guard look.pending || look.isOnDark else { continue }
+                extras.append(look.pending ? PendingOutline(line: line, isOnDark: look.isOnDark) : DarkFill(line: line, color: look.color))
                 page.addAnnotation(extras[extras.count - 1])
             }
             drawn[mark.id] = (look, spans, fills, extras)
