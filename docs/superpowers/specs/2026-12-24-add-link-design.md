@@ -71,3 +71,18 @@ App:
 - `PreviewAPI` accepts links, and there are previews of the sheet, light, dark and with an error.
 - `apple/README.md`: a short section, and links in the list of what the app writes.
 - `DetailView` always has a toolbar item: with none there, macOS moves the list's + to the far side of the window.
+
+## The sheet, second version (2026-12-24)
+
+The owner found the first sheet "too simple" and asked for an upright one, with a big link box in the middle, the page's title and icon
+at the top once a link is pasted, a nice list dropdown, and two buttons, Save and Cancel. This replaces the look described above.
+
+- 380 pt wide and taller than wide, on `paper`. Top: the site's icon on the Details page's tile, the title in New York, the site as a kicker.
+  This part has a fixed height, so nothing moves when the page answers. Before a link: "Add a link".
+- Middle: a `paper-sunk` well, 136 pt high, with the link centred and wrapped. The system has no field like it, which is when the guide
+  allows our own. `signal` ring while typing.
+- The list is a system menu opened by a raised row: LIST in `green-ink` (green is for lists), then the list's emoji and name.
+- Save and Cancel are system buttons of equal width; only Save has `signal`.
+- Title and icon come from `LinkDetailsService` (arXiv's API for a paper), so the Details page has them at once after saving. A pasted link is
+  looked up at once, a typed one after 0.9 s, so half-typed addresses are not contacted. They are not sent to Karakeep, which reads the page itself.
+  Without an answer the site's name stands in, with "No title found", and saving works all the same.

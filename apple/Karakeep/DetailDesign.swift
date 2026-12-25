@@ -45,7 +45,7 @@ struct SourceLine: View {
     var body: some View {
         let label = design.label(for: bookmark)
         HStack(spacing: Metrics.space3) {
-            tile(symbol: label.systemImage)
+            SiteTile(icon: icon, symbol: label.systemImage, side: side)
             VStack(alignment: .leading, spacing: 2) {
                 if let name = name(label.site) {
                     Text(name)
@@ -74,11 +74,17 @@ struct SourceLine: View {
         let domain = name(site) == bookmark.domain || site != nil ? nil : bookmark.domain
         return [kind, domain, date?.objectDate].compactMap { $0 }.joined(separator: " · ")
     }
+}
 
-    /// The symbol keeps the icon's place, so nothing moves when one arrives.
-    private func tile(symbol: String) -> some View {
+/// A site's icon on a small tile. The symbol keeps the icon's place, so nothing moves when one arrives.
+struct SiteTile: View {
+    let icon: CGImage?
+    let symbol: String
+    let side: CGFloat
+
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radiusSm)
-        return ZStack {
+        ZStack {
             // White in the dark theme too: many icons are black on nothing.
             shape.fill(icon == nil ? Color.kk.paper : .white)
             if let icon {

@@ -54,6 +54,21 @@ private final class SavingAPI: KarakeepAPI, @unchecked Sendable {
     }
 }
 
+/// Notes which pages were asked for.
+private final class Pages: LinkDetailsProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _asked: [String] = []
+    private let answer: LinkDetails?
+    var asked: [String] { lock.withLock { _asked } }
+
+    init(_ answer: LinkDetails? = nil) { self.answer = answer }
+
+    func details(for bookmark: Bookmark) async -> LinkDetails? {
+        lock.withLock { _asked.append(bookmark.webURL?.absoluteString ?? "") }
+        return answer
+    }
+}
+
 /// As `SignedInLibrary` shows it, with the library in reach.
 private struct Signed: View {
     let library: Library
@@ -70,8 +85,49 @@ private struct Signed: View {
         for failure in [nil, AddFailure.link(.unauthorized)] {
             let host = NSHostingView(rootView: AddLinkSheet(library: library, text: "example.com", failure: failure))
             let size = host.fittingSize
-            #expect(size.width == 440 && size.height > 150 && size.height < 420)
+            #expect(size.width == 380 && size.height > size.width && size.height < 620)
         }
+    }
+
+    /// A pasted link's page is asked at once, one being typed only after a pause, and Return saves.
+    @Test func pastingLooksUpThePageAndReturnSaves() async throws {
+        let library = Library(client: SavingAPI())
+        await library.load()
+        let pages = Pages()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 500),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: AddLinkSheet(library: library).environment(\.linkDetails, pages))
+        window.orderBack(nil)
+        defer { window.close() }
+        // Focus is only given by itself in a window in use, which a test must not take from the person at the Mac.
+        try await Task.sleep(for: .milliseconds(200))
+        if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field(in: try #require(window.contentView))) }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        func type(_ text: String) { editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+
+        type("https://example.com/new")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(pages.asked == ["https://example.com/new"])
+        type("s")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(pages.asked.count == 1)
+        try await wait { pages.asked.last == "https://example.com/news" }
+
+        editor.insertNewline(nil)
+        try await wait { library.added?.id == "new" }
+        #expect(editor.string == "https://example.com/news")
+    }
+
+    @Test func aPageWithoutATitleGivesAPostsWords() async {
+        let papers = Library(client: SavingAPI()).papers
+        let url = URL(string: "https://example.com/new")!
+        let titled = await LinkedPage.found(url, by: Pages(LinkDetails(title: "T", post: PostDetails(text: "words"))), papers: papers)
+        #expect(titled.title == "T")
+        let post = await LinkedPage.found(url, by: Pages(LinkDetails(post: PostDetails(author: "A", text: "words"))), papers: papers)
+        #expect(post.title == "words")
+        let nothing = await LinkedPage.found(url, by: nil, papers: papers)
+        #expect(nothing.title == nil && nothing.icon == nil)
     }
 
     /// The list must not clear the choice while its rows are on the way, or when the page leaves the row out.
@@ -122,6 +178,11 @@ private struct Signed: View {
             ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap { tables(in: $0) }
         }
         return try #require(window.contentView.map { tables(in: $0) }?.first { $0.numberOfRows == rows })
+    }
+
+    private func field(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view.subviews.lazy.compactMap { field(in: $0) }.first
     }
 
     private func wait(_ condition: () -> Bool) async throws {

@@ -34,7 +34,9 @@ small site on this Mac, and is skipped unless that is running:
 
 **+** over the bookmark list, or File ▸ Add Link… (⌘N), takes a link and the manual list to put it
 in (`AddLinkSheet.swift`). `example.com/page` is taken as https (`LinkAddress`); only http and
-https are saved. A link that is already there is chosen, not saved twice. Karakeep reads the page
+https are saved. The page is asked for its title and icon as soon as a link is pasted (after a
+pause when it is typed), the same way as for the Details page; they are only shown, as Karakeep
+finds its own. A link that is already there is chosen, not saved twice. Karakeep reads the page
 after saving, so the app asks for the bookmark again for about two minutes, until its title,
 picture and tags have arrived.
 
