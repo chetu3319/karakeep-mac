@@ -42,7 +42,8 @@ picture and tags have arrived.
 
 ## Deleting a bookmark
 
-Swiping a row to the left with two fingers shows Delete, which deletes the bookmark from Karakeep for good, with its
+Swiping a row to the left with two fingers shows a Delete key (`RowSwipe.swift`: Apple's swipe action is always a pill, and
+moves the dotted lines with the row). It deletes the bookmark from Karakeep for good, with its
 highlights and files (`Library.delete`). It is not only taken out of the list or tag being looked at. A long swipe does
 not delete by itself. The row goes at once and comes back, with an alert, if the server refuses.
 

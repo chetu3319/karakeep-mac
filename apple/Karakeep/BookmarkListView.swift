@@ -3,6 +3,8 @@ import SwiftUI
 
 struct BookmarkListView: View {
     @Bindable var library: Library
+    @State private var swipe = RowSwipe()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -88,8 +90,10 @@ struct BookmarkListView: View {
         List(selection: $library.selectedBookmarkID) {
             ForEach(library.bookmarks) { bookmark in
                 VStack(spacing: Metrics.space1) {
-                    BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID)
-                    // Outside the row's box, and lined up with its text.
+                    SwipedRow(id: bookmark.id, swipe: swipe, delete: { delete(bookmark) }) {
+                        BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID)
+                    }
+                    // Outside the row's box, and lined up with its text. It stays where it is when the row is swiped.
                     DottedRule(.sub)
                         .padding(.horizontal, Metrics.space2)
                         .opacity(bookmark.id == library.bookmarks.last?.id ? 0 : 1)
@@ -99,12 +103,6 @@ struct BookmarkListView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-                // Deleting can't be undone, so it takes the click as well: a long swipe only shows the button.
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Delete", systemImage: "trash", role: .destructive) {
-                        Task { await library.delete(bookmark) }
-                    }
-                }
             }
             if library.hasMore {
                 Text("More bookmarks load in a later step.")
@@ -119,6 +117,15 @@ struct BookmarkListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .background(RowSwipeReader(swipe: swipe, ids: library.bookmarks.map(\.id),
+                                   animation: reduceMotion ? nil : .snappy(duration: 0.25)))
+        .onChange(of: library.selection) { swipe.close() }
+    }
+
+    /// Deleting can't be undone, so it always takes a press: a long swipe only shows the key.
+    private func delete(_ bookmark: Bookmark) {
+        swipe.close()
+        Task { await library.delete(bookmark) }
     }
 }
 
