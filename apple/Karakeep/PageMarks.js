@@ -425,6 +425,8 @@
   }
 
   function reportNow() {
+    // The marks may be drawn anew after the page got its new width and before it says so.
+    holdPlace()
     const spots = []
     for (const { item, ranges } of job?.marks ?? []) {
       if (!item.note && item.id !== job.open) continue
@@ -458,11 +460,18 @@
     if (range) reading = { range, top: range.getBoundingClientRect().top, width: innerWidth }
   }
 
+  /** Puts what is being read back where it was, if the page has been made narrower or wider since. */
+  function holdPlace() {
+    if (!reading || reading.width === innerWidth) return
+    const { range, top } = reading
+    reading = null
+    if (!range.startContainer.isConnected) return
+    const box = range.getBoundingClientRect()
+    if (box.height) scrollBy({ top: box.top - top, behavior: 'instant' })
+  }
+
   window.addEventListener('resize', () => {
-    if (reading && reading.width !== innerWidth && reading.range.startContainer.isConnected) {
-      const { top, height } = reading.range.getBoundingClientRect()
-      if (height) scrollBy({ top: top - reading.top, behavior: 'instant' })
-    }
+    holdPlace()
     moved()
   })
   window.addEventListener('scroll', moved, { capture: true, passive: true })
