@@ -115,7 +115,7 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         async throws -> (BrowserPage, StubSite) {
         let site = StubSite(others.merging([Self.home: html]) { $1 })
         let page = BrowserPage(url: URL(string: Self.home)!, source: site.source)
-        page.highlights = highlights
+        page.items = highlights.map(PageMarks.Item.init)
         page.loadBookmark()
         try await wait("load") { page.isBookmarkPage && !page.isLoading }
         return (page, site)
@@ -128,9 +128,9 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
     @Test func highlightsCanComeAfterThePage() async throws {
         let (page, _) = try await open("<p>Some words</p>", highlights: [])
         #expect(try await painted(page.webView).isEmpty)
-        page.highlights = [highlight("Some words"), highlight("Gone", id: "2")]
+        page.items = [highlight("Some words"), highlight("Gone", id: "2")].map(PageMarks.Item.init)
         try await wait("mark") { try await isMarked(page) }
-        page.highlights = []
+        page.items = []
         try await wait("clear") { try await painted(page.webView).isEmpty }
     }
 
@@ -240,43 +240,14 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
     }
 
     @Test func staleAnswersAreDropped() async throws {
-        let (page, _) = try await open("<p>Some words</p>", highlights: [highlight("Some words", note: " Why \n")])
+        let (page, _) = try await open("<p>Some words</p>")
         try await wait("mark") { try await isMarked(page) }
-        page.receive(.note(token: 0, id: "h", box: CGRect(x: 0, y: 0, width: 5, height: 5)))
-        #expect(page.openNote == nil)
-        // Nor does a note open where the page isn't.
-        for token in 1...9 { page.receive(.note(token: token, id: "h", box: CGRect(x: 9_000, y: 9_000, width: 5, height: 5))) }
-        #expect(page.openNote == nil)
-    }
-
-    /// A real click on a noted mark opens its note; scrolling closes it.
-    @Test(arguments: [0.0, 52]) func clickingAMarkShowsItsNote(inset: Double) async throws {
-        let (page, _) = try await open("<p style='margin:0;height:3000px;font:24px/40px Courier'>Some words</p>",
-                                       highlights: [highlight("Some words", note: " Why \n")])
-        try await wait("mark") { try await isMarked(page) }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        page.webView.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
-        // As under the window's toolbar.
-        page.webView.obscuredContentInsets = NSEdgeInsets(top: inset, left: 0, bottom: 0, right: 0)
-        window.contentView = page.webView
-        window.orderBack(nil)
-        defer { window.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            // 60 from the left, 28 from the top, where the first line is.
-            let event = try #require(NSEvent.mouseEvent(
-                with: kind, location: NSPoint(x: 60, y: 400 - 28 - inset), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            if kind == .leftMouseDown { page.webView.mouseDown(with: event) } else { page.webView.mouseUp(with: event) }
-        }
-        try await wait("note") { page.openNote != nil }
-        let note = try #require(page.openNote)
-        #expect(note.text == "Why")
-        #expect(note.box.contains(CGPoint(x: 60, y: 28 + inset)), "\(note.box)")
-        try await run("window.scrollTo(0, 200)", in: page)
-        try await wait("closed") { page.openNote == nil }
+        var clicks: [String?] = []
+        page.events.clicked = { clicks.append($0) }
+        page.receive(.click(token: 0, id: "h"))
+        #expect(clicks.isEmpty)
+        for token in 1...9 { page.receive(.click(token: token, id: "h")) }
+        #expect(clicks == ["h"])
     }
 
     /// Only web content is let off App Transport Security.

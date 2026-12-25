@@ -11,6 +11,8 @@ final class MarkAnnotation: PDFAnnotation {
         var color: HighlightColor
         /// Not yet on the server: a dashed outline and no fill.
         var pending: Bool
+        /// On a dark page.
+        var isOnDark = false
     }
 
     private(set) var markID = ""
@@ -22,12 +24,13 @@ final class MarkAnnotation: PDFAnnotation {
         self.markID = markID
         self.line = line
         self.look = look
-        color = look.pending ? .clear : Self.shade("mark-\(look.color.rawValue)")
+        // A dark page has a `DarkFill` to show it, as PDFKit's own would multiply it away. This one is still what is clicked.
+        color = look.pending || look.isOnDark ? .clear : Self.shade("mark-\(look.color.rawValue)")
     }
 
-    /// Always the light value: pages stay white in dark mode.
-    static func shade(_ token: String) -> NSColor {
-        guard let value = Palette.tokens[token].flatMap({ Palette.parse($0.light) }) else { return .black }
+    /// For the page there is, which may be light in dark mode.
+    static func shade(_ token: String, isOnDark: Bool = false) -> NSColor {
+        guard let value = Palette.tokens[token].flatMap({ Palette.parse(isOnDark ? $0.dark : $0.light) }) else { return .black }
         return NSColor(srgbRed: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
     }
 }
@@ -37,11 +40,13 @@ final class MarkAnnotation: PDFAnnotation {
 final class PendingOutline: PDFAnnotation {
     // Set once, before the annotation is on a page: PDFKit draws off the main actor.
     private(set) var line = CGRect.zero
+    private var stroke = NSColor.clear.cgColor
 
-    convenience init(line: CGRect) {
+    convenience init(line: CGRect, isOnDark: Bool) {
         // A stamp is one that PDFKit leaves to us, with room for the outline.
         self.init(bounds: line.insetBy(dx: -3, dy: -4), forType: .stamp, withProperties: nil)
         self.line = line
+        stroke = MarkAnnotation.shade("ink-muted", isOnDark: isOnDark).cgColor
     }
 
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
@@ -49,17 +54,54 @@ final class PendingOutline: PDFAnnotation {
         context.saveGState()
         defer { context.restoreGState() }
         page.transform(context, for: box)
-        context.setStrokeColor(MarkAnnotation.shade("ink-muted").cgColor)
+        context.setStrokeColor(stroke)
         context.setLineWidth(Dots.pending.dotSize)
         context.setLineDash(phase: 0, lengths: Dots.pending.style.dash)
         context.stroke(line.insetBy(dx: -1, dy: -1))
     }
 }
 
+/// A mark's colour on a dark page: the theme's translucent one, over the words.
+final class DarkFill: PDFAnnotation {
+    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
+    private var fill = NSColor.clear.cgColor
+
+    convenience init(line: CGRect, color: HighlightColor) {
+        self.init(bounds: line, forType: .stamp, withProperties: nil)
+        fill = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        guard let page else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        page.transform(context, for: box)
+        context.setFillColor(fill)
+        context.fill(bounds)
+    }
+}
+
+/// PDFKit's dark mode, which Preview has too: print turned light on a dark page, sharp, with hues kept and pictures left alone.
+/// It isn't in PDFKit's public headers (as of macOS 27), so it is asked for first; without it pages stay as they are in the file.
+/// A filter over the pages does the same with public means, but blurs them.
+enum DarkPages {
+    private static let allows = "allowsDarkAppearanceContent"
+    private static let paper = "darkModeBackgroundColor"
+
+    /// False if this system can't.
+    @MainActor static func set(_ isDark: Bool, on view: PDFView) -> Bool {
+        guard view.responds(to: NSSelectorFromString("setAllowsDarkAppearanceContent:")),
+              view.responds(to: NSSelectorFromString("setDarkModeBackgroundColor:")) else { return false }
+        view.setValue(MarkAnnotation.shade("paper-raised", isOnDark: true), forKey: paper)
+        view.setValue(isDark, forKey: allows)
+        return true
+    }
+}
+
 /// `PDFView` with the reader's marks on it, telling the reader what is selected and clicked, and where.
 final class MarkedPDFView: PDFView {
     private weak var reader: PDFReader?
-    private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PendingOutline])] = [:]
+    private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PDFAnnotation])] = [:]
     private var selectionsUsed = 0
     private var downAt: CGPoint?
     private var laidOut = CGSize.zero
@@ -72,6 +114,23 @@ final class MarkedPDFView: PDFView {
     private var fitting = false
     private var widest: CGFloat = 0
     private var clickAway: Any?
+    /// Cards beside the pages, which make room for them, rather than dots on them.
+    var notesBeside = false {
+        didSet {
+            guard notesBeside != oldValue else { return }
+            notes.isBeside = notesBeside
+            // Asked for, so even after a zoom by hand.
+            if notesBeside { zoomedByHand = false }
+            refit()
+            arrangeNotes()
+        }
+    }
+    var setNotesBeside: (Bool) -> Void = { _ in }
+    /// The pages as they are in the file, whatever the theme.
+    var originalColors = false {
+        didSet { if originalColors != oldValue { tint() } }
+    }
+    var setOriginalColors: (Bool) -> Void = { _ in }
 
     init(reader: PDFReader) {
         self.reader = reader
@@ -88,8 +147,9 @@ final class MarkedPDFView: PDFView {
         center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
         center.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
         notes.scroll = { [weak self] in self?.scrollClip?.enclosingScrollView?.scrollWheel(with: $0) }
+        notes.pages = { [weak self] in self?.documentView }
         notes.rearrange = { [weak self] in self?.arrangeNotes() }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -109,7 +169,22 @@ final class MarkedPDFView: PDFView {
             NotificationCenter.default.addObserver(self, selector: #selector(moved),
                                                    name: NSView.boundsDidChangeNotification, object: clip)
         }
+        tint()
         refit()
+    }
+
+    /// Dark pages in dark mode, unless the file's own colours are wanted.
+    private func tint() {
+        let isDark = !originalColors && effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let isOnDark = DarkPages.set(isDark, on: self) && isDark
+        guard isOnDark != notes.isOnDark else { return }
+        notes.isOnDark = isOnDark
+        if let reader { update(reader.marks) }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        tint()
     }
 
     private var scrollClip: NSClipView? {
@@ -137,18 +212,18 @@ final class MarkedPDFView: PDFView {
         for mark in marks {
             guard case .at(let spans) = mark.place else { continue }
             wanted.insert(mark.id)
-            let look = MarkAnnotation.Look(color: mark.color, pending: mark.isPending)
+            let look = MarkAnnotation.Look(color: mark.color, pending: mark.isPending, isOnDark: notes.isOnDark)
             if let old = drawn[mark.id] {
                 if old.look == look, old.spans == spans { continue }
                 remove(old.lines + old.extras)
             }
             var fills: [MarkAnnotation] = []
-            var extras: [PendingOutline] = []
+            var extras: [PDFAnnotation] = []
             for (page, line) in lines(of: spans) {
                 fills.append(MarkAnnotation(markID: mark.id, line: line, look: look))
                 page.addAnnotation(fills[fills.count - 1])
-                guard look.pending else { continue }
-                extras.append(PendingOutline(line: line))
+                guard look.pending || look.isOnDark else { continue }
+                extras.append(look.pending ? PendingOutline(line: line, isOnDark: look.isOnDark) : DarkFill(line: line, color: look.color))
                 page.addAnnotation(extras[extras.count - 1])
             }
             drawn[mark.id] = (look, spans, fills, extras)
@@ -186,7 +261,7 @@ final class MarkedPDFView: PDFView {
 
     /// How many notes go on each side.
     private var noteCounts: [NoteGeometry.Side: Int] {
-        guard let reader else { return [:] }
+        guard notesBeside, let reader else { return [:] }
         var counts: [NoteGeometry.Side: Int] = [:]
         for mark in reader.marks where reader.cardNote(of: mark) != nil {
             if let side = place(of: mark.id)?.side { counts[side, default: 0] += 1 }
@@ -265,7 +340,7 @@ final class MarkedPDFView: PDFView {
 
     // MARK: Notes
 
-    /// Puts each note beside its mark, for the pages in view and a screen either way.
+    /// Puts each note by its mark, for the pages in view and a screen either way.
     func arrangeNotes() {
         guard let reader, document != nil else { return }
         let near = bounds.insetBy(dx: 0, dy: -bounds.height)
@@ -291,7 +366,10 @@ final class MarkedPDFView: PDFView {
             }
             spots.append(((index, -first.maxY, first.minX), NoteSpot(mark: mark, note: note ?? "", side: place.side,
                                                                      line: line, page: fromTop(box),
-                                                                     scale: scaleFactor, underlined: underlined)))
+                                                                     scale: scaleFactor, underlined: underlined,
+                                                                     lines: lines.compactMap { annotation in
+                                                                         annotation.page.map { fromTop(convert(annotation.line, from: $0)) }
+                                                                     })))
         }
         notes.arrange(spots.sorted { $0.order < $1.order }.map(\.spot))
     }
@@ -337,8 +415,17 @@ final class MarkedPDFView: PDFView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         let point = convert(event.locationInWindow, from: nil)
-        // Over a card the card says.
-        if notes.hitTest(point) == nil { notes.hovered = markID(at: point) }
+        // Over a note the note says.
+        if let hit = notes.hitTest(point) {
+            if (hit as? NoteView)?.key.kind == .dot { NSCursor.pointingHand.set() }
+        } else {
+            notes.hovered = markID(at: point)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        notes.hovered = nil
     }
 
     // MARK: Places on screen
@@ -463,34 +550,30 @@ final class MarkedPDFView: PDFView {
            let url = page.annotation(at: convert(point, to: page))?.url, !LinkPolicy.opensFromPDF(url) { return nil }
         let menu = super.menu(for: event) ?? NSMenu()
         addHighlightItems(to: menu)
+        let beside = NSMenuItem(title: NotesBeside.title, action: #selector(toggleNotesBeside), keyEquivalent: "")
+        beside.target = self
+        beside.state = notesBeside ? .on : .off
+        menu.addItem(.separator())
+        menu.addItem(beside)
+        let original = NSMenuItem(title: OriginalPageColors.title, action: #selector(toggleOriginalColors), keyEquivalent: "")
+        original.target = self
+        original.state = originalColors ? .on : .off
+        menu.addItem(original)
         return menu
     }
 
+    @objc private func toggleOriginalColors() { setOriginalColors(!originalColors) }
+    @objc private func toggleNotesBeside() { setNotesBeside(!notesBeside) }
+
     func addHighlightItems(to menu: NSMenu) {
         guard !selectedSpans.isEmpty, reader?.hasNoText == false else { return }
-        let colors = NSMenu()
-        for color in HighlightColor.allCases {
-            let item = NSMenuItem(title: color.rawValue.capitalized, action: #selector(highlightFromMenu), keyEquivalent: "")
-            item.target = self
-            item.representedObject = color.rawValue
-            colors.addItem(item)
-        }
-        let highlight = NSMenuItem(title: "Highlight", action: nil, keyEquivalent: "")
-        highlight.submenu = colors
-        let note = NSMenuItem(title: "Add Note", action: #selector(noteFromMenu), keyEquivalent: "")
-        note.target = self
-        for (index, item) in [highlight, note, .separator()].enumerated() { menu.insertItem(item, at: index) }
+        highlightMenu.add(to: menu)
     }
 
-    @objc private func highlightFromMenu(_ item: NSMenuItem) {
-        guard let color = (item.representedObject as? String).flatMap(HighlightColor.init) else { return }
+    private lazy var highlightMenu = HighlightMenu { [weak self] color, note in
+        guard let self else { return }
         reader?.selection = selectedSpans
-        reader?.highlightSelection(color)
-    }
-
-    @objc private func noteFromMenu() {
-        reader?.selection = selectedSpans
-        reader?.highlightSelection(note: true)
+        reader?.highlightSelection(color, note: note)
     }
 }
 

@@ -241,6 +241,8 @@ private extension PDFReader.Mark {
         let page = try #require(document.page(at: 0))
         page.rotation = rotation
         let view = MarkedPDFView(reader: reader)
+        // Whatever theme this Mac has.
+        view.appearance = NSAppearance(named: .aqua)
         view.show(document)
 
         func colours(_ marks: [PDFReader.Mark]) throws -> (yellow: Int, dark: Int) {
@@ -334,7 +336,7 @@ private extension PDFReader.Mark {
             try await Task.sleep(for: .milliseconds(20))
             try #require(reader.openID == id)
         }
-        #expect(view.notes.arranged.map(\.key.kind) == [.editor])
+        #expect(view.notes.overlay.shown?.isOpen == true && view.notes.arranged.isEmpty)
         reader.closeNote(save: false)
     }
 
@@ -577,7 +579,7 @@ private extension PDFReader.Mark {
     @Test func leavingDoesNotCancelASave() async throws {
         let api = PDFAPI(PreviewPDF.data(pages))
         let library = Library(client: api)
-        let shelf = PDFShelf()
+        let shelf = ReaderShelf()
         var reader: PDFReader? = shelf.reader(for: file, library: library)
         reader?.load()
         try await wait("load") { reader?.text != nil }
@@ -594,7 +596,7 @@ private extension PDFReader.Mark {
     @Test func aFailureAfterLeavingIsStillThereOnReturn() async throws {
         let api = PDFAPI(PreviewPDF.data(pages), highlights: [stored("lazy dog")])
         let library = Library(client: api)
-        let shelf = PDFShelf()
+        let shelf = ReaderShelf()
         let reader = shelf.reader(for: file, library: library)
         reader.load()
         try await wait("load") { reader.text != nil && !reader.marks.isEmpty }

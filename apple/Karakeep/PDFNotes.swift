@@ -1,13 +1,13 @@
 import AppKit
 import KarakeepKit
-import PDFKit
 import SwiftUI
 
-// The notes beside the pages: a card or a marker for each, and the dotted line to its highlight.
+// The notes over the pages: a dot for each and the one looked at, or beside them, a card or a marker for each and the dotted line
+// to its highlight.
 
 /// A noted highlight as it lies on screen now, in the layer's coordinates, from the top left.
 struct NoteSpot {
-    let mark: PDFReader.Mark
+    let mark: HighlightKeeper.Mark
     let note: String
     let side: NoteGeometry.Side
     /// The line of the highlight that the dots carry on from.
@@ -17,24 +17,43 @@ struct NoteSpot {
     let scale: CGFloat
     /// Every line of a noted highlight, to dot under.
     let underlined: [CGRect]
+    /// Every line of it, in order. Its dot goes at the end of the last.
+    let lines: [CGRect]
 }
 
 /// Over the pages. It takes the mouse only where a card or marker is, so text is selected and scrolled as before.
 final class NoteLayer: NSView {
-    private weak var reader: PDFReader?
+    private weak var reader: HighlightKeeper?
     private var views: [NoteView.Key: NoteView] = [:]
-    private var lines: [(onPage: [CGPoint], off: [CGPoint], id: PDFReader.Mark.ID, scale: CGFloat, origin: CGFloat)] = []
+    private var lines: [(onPage: [CGPoint], off: [CGPoint], id: HighlightKeeper.Mark.ID, scale: CGFloat, origin: CGFloat)] = []
     var scroll: (NSEvent) -> Void = { _ in }
+    /// Where Tab goes after the last note.
+    var pages: () -> NSView? = { nil }
     var rearrange: () -> Void = {}
+    /// Cards beside the pages, rather than dots on them.
+    var isBeside = false
+    /// The pages are dark, so what crosses them is drawn light.
+    var isOnDark = false {
+        didSet { if isOnDark != oldValue { needsDisplay = true } }
+    }
+    /// The note looked at, when there are dots.
+    let overlay: NoteOverlay
 
-    var hovered: PDFReader.Mark.ID? {
-        didSet { if hovered != oldValue { needsDisplay = true } }
+    var hovered: HighlightKeeper.Mark.ID? {
+        didSet {
+            if hovered != oldValue { needsDisplay = true }
+            if !isBeside { overlay.pointed(at: hovered) }
+        }
     }
 
-    init(reader: PDFReader) {
+    init(reader: HighlightKeeper) {
         self.reader = reader
+        overlay = NoteOverlay(reader: reader)
         super.init(frame: .zero)
         clipsToBounds = true
+        addSubview(overlay)
+        overlay.scroll = { [weak self] in self?.scroll($0) }
+        overlay.changed = { [weak self] in self?.rearrange() }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -59,6 +78,8 @@ final class NoteLayer: NSView {
     /// `spots` in reading order.
     func arrange(_ spots: [NoteSpot]) {
         guard let reader else { return }
+        guard isBeside else { return arrangeDots(spots) }
+        overlay.show(at: [], in: bounds, topInset: 0, page: pages())
         struct Item {
             let spot: NoteSpot
             let view: NoteView
@@ -137,6 +158,28 @@ final class NoteLayer: NSView {
             addSubview(view)
         }
 
+        keep(kept, for: spots)
+    }
+
+    /// A dot at the upper corner where each noted mark ends, above the words rather than on them, and the note looked at.
+    private func arrangeDots(_ spots: [NoteSpot]) {
+        lines = []
+        var kept: [NoteView.Key: NoteView] = [:]
+        var taken: [CGRect] = []
+        for spot in spots where !spot.note.isEmpty {
+            guard let end = spot.lines.last else { continue }
+            let dot = NoteGeometry.dot(after: end, page: spot.page, taken: taken)
+            taken.append(dot)
+            let view = view(for: spot, as: .dot, width: dot.width, into: &kept)
+            view.frame = dot.insetBy(dx: -NoteGeometry.dotSlack, dy: -NoteGeometry.dotSlack)
+        }
+        keep(kept, for: spots)
+        overlay.show(at: spots.first { $0.mark.id == overlay.wantedID }?.lines ?? [], in: bounds, topInset: safeAreaInsets.top,
+                     page: pages())
+    }
+
+    /// Lets go of the views no longer wanted, and puts the rest in order for the Tab key.
+    private func keep(_ kept: [NoteView.Key: NoteView], for spots: [NoteSpot]) {
         for (key, view) in views where kept[key] == nil {
             // A card going while typed in would leave the window with no one to type to.
             if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: view) {
@@ -146,11 +189,10 @@ final class NoteLayer: NSView {
         }
         views = kept
         arranged = spots.compactMap { spot in
-            [.editor, .card, .marker].lazy.compactMap { kept[NoteView.Key(id: spot.mark.id, kind: $0)] }.first
+            [.editor, .card, .marker, .dot].lazy.compactMap { kept[NoteView.Key(id: spot.mark.id, kind: $0)] }.first
         }
         // Tab goes through the notes as they are read, then back to the pages.
-        let pages = (superview as? PDFView)?.documentView
-        let chain = arranged + [pages].compactMap { $0 }
+        let chain = arranged + [pages()].compactMap { $0 }
         for (view, next) in zip(chain, chain.dropFirst()) where view.nextKeyView !== next { view.nextKeyView = next }
         needsDisplay = true
     }
@@ -159,7 +201,7 @@ final class NoteLayer: NSView {
                       into kept: inout [NoteView.Key: NoteView]) -> NoteView {
         let key = NoteView.Key(id: spot.mark.id, kind: kind)
         let view = views[key] ?? NoteView(key: key)
-        if view.superview == nil { addSubview(view) }
+        if view.superview == nil { addSubview(view, positioned: .below, relativeTo: overlay) }
         kept[key] = view
         view.open = { [weak self] in
             self?.reader?.openNote(key.id)
@@ -168,20 +210,21 @@ final class NoteLayer: NSView {
         view.hover = { [weak self] inside in self?.hovered = inside ? key.id : nil }
         let shown = NoteView.Shown(note: spot.note, color: spot.mark.color, side: spot.side, width: width,
                                    failed: spot.mark.failure != nil, pending: spot.mark.isPending,
-                                   floating: floating, quote: spot.mark.text)
+                                   floating: floating, quote: spot.mark.text,
+                                   isStrong: kind == .dot && spot.mark.id == overlay.wantedID)
         guard view.shown != shown, let reader else { return view }
         view.show(shown, reader: reader) { [weak self] in self?.rearrange() }
         return view
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        func isStrong(_ id: PDFReader.Mark.ID) -> Bool { id == hovered || id == reader?.openID }
+        func isStrong(_ id: HighlightKeeper.Mark.ID) -> Bool { id == hovered || id == reader?.openID }
         // The one pointed at or open lies on top.
         for line in lines.filter({ !isStrong($0.id) }) + lines.filter({ isStrong($0.id) }) {
             let strong = isStrong(line.id)
-            // Pages stay white in dark mode, so what crosses one is drawn as the marks are.
+            // As the page is, which may keep its own colours in dark mode.
             let token = strong ? "ink" : "ink-muted"
-            let value = Palette.tokens[token].flatMap { Palette.parse($0.light) }
+            let value = Palette.tokens[token].flatMap { Palette.parse(isOnDark ? $0.dark : $0.light) }
             let onPage = value.map {
                 NSColor(srgbRed: $0.red / 255, green: $0.green / 255, blue: $0.blue / 255, alpha: $0.alpha)
             } ?? .black
@@ -210,11 +253,11 @@ final class NoteLayer: NSView {
     }
 }
 
-/// One card, marker or open note. Closed, it is a button; open, its controls are.
+/// One card, marker, dot or open note. Closed, it is a button; open, its controls are.
 final class NoteView: NSView {
-    enum Kind: Hashable { case card, marker, editor }
+    enum Kind: Hashable { case card, marker, dot, editor }
     struct Key: Hashable {
-        let id: PDFReader.Mark.ID
+        let id: HighlightKeeper.Mark.ID
         let kind: Kind
     }
     /// All that changes how it looks, so it is made again only for that.
@@ -227,6 +270,8 @@ final class NoteView: NSView {
         let pending: Bool
         let floating: Bool
         let quote: String?
+        /// A dot whose note shows.
+        let isStrong: Bool
     }
 
     let key: Key
@@ -257,11 +302,12 @@ final class NoteView: NSView {
         return measured
     }
 
-    func show(_ shown: Shown, reader: PDFReader, resized: @escaping () -> Void) {
+    func show(_ shown: Shown, reader: HighlightKeeper, resized: @escaping () -> Void) {
         self.shown = shown
         let content: AnyView = switch key.kind {
         case .card: AnyView(NoteCard(shown: shown))
         case .marker: AnyView(NoteMarker(shown: shown))
+        case .dot: AnyView(NoteDot(shown: shown))
         case .editor: AnyView(NoteEditor(reader: reader, id: key.id, width: shown.width, floating: shown.floating,
                                          resized: resized))
         }
@@ -365,6 +411,22 @@ private struct NoteCard: View {
     }
 }
 
+/// The same on a light page and a dark one, as the dots on a web page are.
+private struct NoteDot: View {
+    let shown: NoteView.Shown
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Circle()
+            .fill(Color(nsColor: MarkAnnotation.shade("mark-\(shown.color.rawValue)")))
+            .overlay { Circle().fill(Color(nsColor: MarkAnnotation.shade("ink"))).padding(shown.width / 4) }
+            .frame(width: shown.width, height: shown.width)
+            .scaleEffect(shown.isStrong ? 1.35 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: shown.isStrong)
+            .padding(NoteGeometry.dotSlack)
+    }
+}
+
 /// Where there is no room for a card.
 private struct NoteMarker: View {
     let shown: NoteView.Shown
@@ -380,8 +442,8 @@ private struct NoteMarker: View {
 
 /// A highlight's colours, note and Delete, in the card's place.
 struct NoteEditor: View {
-    let reader: PDFReader
-    let id: PDFReader.Mark.ID
+    let reader: HighlightKeeper
+    let id: HighlightKeeper.Mark.ID
     let width: CGFloat
     /// Over the page, where the card has none of the margin to itself.
     let floating: Bool
@@ -417,8 +479,10 @@ struct NoteEditor: View {
                     Spacer()
                     Button("Save") { reader.saveNote() }
                         .keyboardShortcut(.return, modifiers: .command)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(KeyButtonStyle(prominent: true))
                 }
+                // Drawn here, as the toolbar's Note is.
+                .buttonStyle(KeyButtonStyle())
                 .controlSize(.small)
             }
             .padding(Metrics.space2)

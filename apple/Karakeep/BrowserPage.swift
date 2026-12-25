@@ -20,15 +20,21 @@ extension EnvironmentValues {
 /// when another bookmark is.
 @Observable @MainActor
 final class BrowserPage: NSObject {
-    struct Note: Identifiable, Equatable {
-        let id: Highlight.ID
-        let text: String
-        /// The marked line that was clicked, in the web view from its top left.
-        let box: CGRect
+    /// What the page reports, for whoever shows it. Boxes are in the web view, from its top left.
+    struct Events {
+        /// On a mark, or elsewhere.
+        var clicked: (HighlightKeeper.Mark.ID?) -> Void = { _ in }
+        var pointed: (HighlightKeeper.Mark.ID?) -> Void = { _ in }
+        /// Whether there is selected text to act on, and its box if that is in view.
+        var selected: (Bool, CGRect?) -> Void = { _, _ in }
+        /// Where the followed mark is.
+        var laidOut: (PageMarks.Spot?) -> Void = { _ in }
+        /// The bookmark's page is going from the screen, for another or for a fresh copy.
+        var left: () -> Void = {}
     }
 
     let bookmarkURL: URL
-    @ObservationIgnored let webView: WKWebView
+    @ObservationIgnored let webView: MarkedWebView
 
     private(set) var url: URL?
     private(set) var canGoBack = false
@@ -44,10 +50,18 @@ final class BrowserPage: NSObject {
     private(set) var hasPainted = false
     /// Goes up when the reader reloads.
     private(set) var reloads = 0
-    var openNote: Note?
+    @ObservationIgnored var events = Events()
 
-    var highlights: [Highlight] = [] {
-        didSet { if highlights != oldValue { mark() } }
+    /// What to mark on the bookmark's page.
+    @ObservationIgnored var items: [PageMarks.Item] = [] {
+        didSet { if items != oldValue { mark() } }
+    }
+    /// The mark whose note shows. The page keeps saying where it is.
+    @ObservationIgnored var followedID: HighlightKeeper.Mark.ID? {
+        didSet {
+            guard followedID != oldValue, hasPage else { return }
+            run(PageMarks.followBody, ["open": PageMarks.openArgument(followedID)])
+        }
     }
 
     @ObservationIgnored private let source: WebSource
@@ -75,7 +89,7 @@ final class BrowserPage: NSObject {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.mediaTypesRequiringUserActionForPlayback = .audio
         configuration.userContentController.addUserScript(PageMarks.script)
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = MarkedWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         super.init()
 
@@ -87,7 +101,7 @@ final class BrowserPage: NSObject {
 
     private func observe() {
         func watch<Value>(_ path: KeyPath<WKWebView, Value>, _ change: @escaping @MainActor (BrowserPage) -> Void) {
-            observations.append(webView.observe(path) { [weak self] _, _ in
+            observations.append((webView as WKWebView).observe(path) { [weak self] _, _ in
                 MainActor.assumeIsolated { if let self { change(self) } }
             })
         }
@@ -141,7 +155,6 @@ final class BrowserPage: NSObject {
         didSet {
             guard isActive != oldValue else { return }
             if !isActive {
-                openNote = nil
                 webView.pauseAllMediaPlayback {}
             }
             webView.setAllMediaPlaybackSuspended(!isActive) {}
@@ -151,7 +164,7 @@ final class BrowserPage: NSObject {
     /// Stops everything, so that nothing plays or loads while the web view is being let go.
     func close() {
         token += 1
-        openNote = nil
+        events = Events()
         observations = []
         webView.navigationDelegate = nil
         webView.stopLoading()
@@ -163,7 +176,6 @@ final class BrowserPage: NSObject {
     private func fail(_ failure: WebFailure, bookmark: Bool) {
         self.failure = failure
         bookmarkFailed = bookmark
-        openNote = nil
     }
 
     // MARK: Which page is this?
@@ -181,6 +193,7 @@ final class BrowserPage: NSObject {
         if isBookmarkPage, renamed || mayRedirect { bookmarkAddresses.insert(changed) }
         let isBookmark = bookmarkAddresses.contains(changed)
         guard isBookmark != isBookmarkPage else { return }
+        if isBookmarkPage { leave() }
         isBookmarkPage = isBookmark
         mark()
     }
@@ -189,31 +202,60 @@ final class BrowserPage: NSObject {
 
     private func mark() {
         token += 1
-        openNote = nil
         guard hasPage else { return }
-        guard isBookmarkPage, !highlights.isEmpty else {
-            Task { _ = try? await webView.callAsyncJavaScript(PageMarks.clearBody, arguments: [:], contentWorld: PageMarks.world) }
-            return
-        }
-        let arguments = PageMarks.arguments(token: token, highlights: highlights)
+        guard isBookmarkPage, !items.isEmpty else { return run(PageMarks.clearBody, [:]) }
         // Too early for a new page fails, and is made up for when its script says it is ready.
-        Task { _ = try? await webView.callAsyncJavaScript(PageMarks.applyBody, arguments: arguments, contentWorld: PageMarks.world) }
+        run(PageMarks.applyBody, PageMarks.arguments(token: token, items: items, open: followedID))
+    }
+
+    private func run(_ body: String, _ arguments: [String: Any]) {
+        Task { _ = try? await webView.callAsyncJavaScript(body, arguments: arguments, contentWorld: PageMarks.world) }
+    }
+
+    /// What is selected on the bookmark's page, which then drops the selection.
+    func takeSelection() async -> (quote: Quote, at: Int)? {
+        guard hasPage, isBookmarkPage else { return nil }
+        return PageMarks.taken(try? await webView.callAsyncJavaScript(PageMarks.takeBody, arguments: [:],
+                                                                      contentWorld: PageMarks.world))
+    }
+
+    private func leave() {
+        events.selected(false, nil)
+        events.left()
+        events.laidOut(nil)
     }
 
     func receive(_ message: PageMarks.Message) {
+        // The page counts from inside what is kept clear around it.
+        let insets = webView.obscuredContentInsets
         switch message {
         case .ready: mark()
         case .touched: redirectsUntil = .now
-        case .scrolled: openNote = nil
         case .painted: hasPainted = true
-        case .note(let token, let id, let box):
-            guard token == self.token, isActive,
-                  let text = highlights.first(where: { $0.id == id }).flatMap(PageMarks.note) else { return }
-            // The page counts from below the window's toolbar.
-            let visible = box.offsetBy(dx: 0, dy: webView.obscuredContentInsets.top).intersection(webView.bounds)
-            guard !visible.isNull else { return }
-            openNote = Note(id: id, text: text, box: visible)
+        case .click(let token, let id): if token == self.token { events.clicked(id) }
+        case .pointed(let token, let id): if token == self.token { events.pointed(id) }
+        case .layout(let token, let spots):
+            guard token == self.token || spots.isEmpty else { return }
+            events.laidOut(spots.first.map { spot in
+                PageMarks.Spot(id: spot.id, lines: spot.lines.map { $0.offsetBy(dx: insets.left, dy: insets.top) })
+            })
+        case .selection(let box):
+            // A highlight belongs to the bookmark, so other pages offer none.
+            guard isBookmarkPage else { return }
+            let visible = box?.offsetBy(dx: insets.left, dy: insets.top).intersection(webView.bounds)
+            events.selected(true, visible?.isNull == false ? visible : nil)
+        case .noSelection: events.selected(false, nil)
         }
+    }
+}
+
+/// A web view whose right-click menu can be added to.
+final class MarkedWebView: WKWebView {
+    var addToMenu: (NSMenu) -> Void = { _ in }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        addToMenu(menu)
     }
 }
 
@@ -259,6 +301,7 @@ extension BrowserPage: WKNavigationDelegate {
         if landed { redirectsUntil = .now + .seconds(30) }
         if landed || redirecting, let address { bookmarkAddresses.insert(address) }
         redirecting = false
+        leave()
         hasPage = true
         failure = nil
         url = webView.url

@@ -11,7 +11,7 @@ private let port = ProcessInfo.processInfo.environment["WEB_TAB_SITE_PORT"]
     private func open(_ path: String, store: WKWebsiteDataStore = .nonPersistent()) -> BrowserPage {
         let source = WebSource(dataStore: { store }, load: WebSource.live.load)
         let page = BrowserPage(url: URL(string: "http://127.0.0.1:\(port!)\(path)")!, source: source)
-        page.highlights = [Highlight(id: "h", bookmarkId: "b", startOffset: 0, endOffset: 10, text: "Some words")]
+        page.items = [Highlight(id: "h", bookmarkId: "b", startOffset: 0, endOffset: 10, text: "Some words")].map(PageMarks.Item.init)
         page.loadBookmark()
         return page
     }

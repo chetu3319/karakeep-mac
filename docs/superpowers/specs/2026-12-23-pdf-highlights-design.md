@@ -63,3 +63,26 @@ what's nearer. Something to indicate that there is a note associated." This repl
 - Pointing at a card or its highlight strengthens the line, so it is clear which belongs to which.
 - **How much room**: beside cards the page keeps 70% of plain fit-to-width or a scale of 0.85, whichever asks less. If both sides
   don't fit, the side with more notes keeps its cards and the other has markers.
+
+## Change, 2026-12-24: dots, and notes in the margin as a choice
+After trying dots on web pages the owner said they work "beautifully" and asked how PDFs could follow. Awaiting a try-out.
+
+- **By default** a noted highlight has the web page's dot at its upper end corner. Resting on the dot or the words shows the note over
+  the page, a click opens it to edit. No dotted lines, and the page is fitted to the full width whether or not there are notes.
+- **Notes Beside the Page** (View menu, ⌃⌘B, right-click menu; remembered) brings the margin cards above, with room made for them.
+  Kept because they show every note at once, which suits rereading; the page then moves only when asked to.
+- Dots are half as tall as their line, from 7 to 12 points, so they fit between the close-set lines of papers.
+- Only drawn on screen: nothing is added to the file.
+
+## Change, 2026-12-24: dark pages in dark mode
+Asked for: "Can we have dynamic background to PDF based on the color theme?" The first build put a colour filter over the pages. The
+owner found it: "The whole paper look blurry ... In preview, I can use darkmode." Core Animation runs such a filter at half the
+screen's resolution. Awaiting a try-out of this second one.
+
+- **PDFKit's own dark mode**, as in Preview: sharp, hues kept, photos left alone. The page is `paper-raised`, the detail pane's colour.
+  It is not in the public headers, so the app checks for it and otherwise leaves pages as they are; a test says if a system drops it.
+- In light mode pages are as in the file, which is what Preview does. A tint would need the filter.
+- **Marks** on a dark page are the theme's translucent ones, drawn by us: PDFKit multiplies its own onto the page, which there shows
+  nothing.
+- It changes with the system's theme at once. **Original Page Colors** (View menu and right-click menu; remembered, off by default)
+  keeps white pages in dark mode.

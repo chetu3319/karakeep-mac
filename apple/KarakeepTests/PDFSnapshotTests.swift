@@ -37,6 +37,16 @@ struct PDFSnapshotTests {
             stored("lie in a mat", "c", .red, long), stored("Grain runs", "d", .blue, "Also short."),
         ]
 
+        for width in [1100.0, 560] {
+            let tab = try await tab(sides, width: width, appearance: appearance, beside: false)
+            try await snapshot(tab, "\(name)-0-dots-\(Int(width))")
+            tab.view.notes.hovered = "grain"
+            try await snapshot(tab, "\(name)-0-dots-\(Int(width))-pointed")
+            tab.reader.openNote("grain")
+            try await snapshot(tab, "\(name)-0-dots-\(Int(width))-open")
+            tab.window.close()
+        }
+
         var tab = try await tab(sides, width: 1400, appearance: appearance)
         try await snapshot(tab, "\(name)-1-both-sides")
         tab.view.notes.hovered = "grain"
@@ -92,12 +102,13 @@ struct PDFSnapshotTests {
         let view: MarkedPDFView
     }
 
-    private func tab(_ highlights: [Highlight], width: CGFloat, appearance: NSAppearance.Name) async throws -> Tab {
+    private func tab(_ highlights: [Highlight], width: CGFloat, appearance: NSAppearance.Name,
+                     beside: Bool = true) async throws -> Tab {
         let api = PDFAPI(highlights: highlights)
         let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api))
         reader.load()
         try await wait("load") { reader.text != nil && !reader.marks.contains { $0.place == .unknown } }
-        let host = NSHostingView(rootView: PDFReaderView(reader: reader).background(Color.kk.paperRaised))
+        let host = NSHostingView(rootView: PDFReaderView(reader: reader, notesBeside: .constant(beside)).background(Color.kk.paperRaised))
         host.sizingOptions = []
         let window = window(host, size: CGSize(width: width, height: 700), appearance: appearance)
         func find(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(find).first }

@@ -69,8 +69,16 @@ Pictures of real pages, and a silent check that the players play (both contact t
 
 A web link has two tabs, Details and Web. Web loads the live page in a `WKWebView`
 (`BrowserPage.swift`) and marks the bookmark's highlights on it (`PageMarks.js`, run in
-its own content world; the page is never changed). The site is first loaded when Web is
+its own content world; the page's text is never changed). The site is first loaded when Web is
 chosen, and the page is kept behind Details until another bookmark is chosen. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
+
+Selecting text on the bookmark's own page shows the same four colours and Note as in a PDF, with
+the same menus and keys. A highlight with a note has a dot at the end of it, in one element the
+script adds beside the page's body, so nothing in the page moves. Pointing at the dot or the words
+shows the note over the page, a click opens it to edit (`AnnotatedWebView.swift`). The note itself
+is drawn by the app: the script reports where the marks are and never gets a note's text. `HighlightKeeper` does the saving for both tabs.
+
+Pictures of it, as for the PDF tab below: `TEST_RUNNER_WEB_SHOTS=1` and `WebNoteSnapshotTests`.
 
 ## The PDF tab
 
@@ -79,17 +87,26 @@ An uploaded PDF has two tabs, Details and PDF. The file is fetched when PDF is c
 four colours and Note; the right-click menu has the same, and the Edit menu has
 Highlight (⌃⌘H) and Add Note (⌃⌘N).
 
-A note shows beside the page, on the side nearer its highlight, joined to it by dots
+A note is a dot at the end of its highlight, as on a web page, and opens over the page the same
+way (`NoteOverlay.swift`, shared by both). The page is not moved or resized for it.
+
+View ▸ Notes Beside the Page (⌃⌘B, also in the right-click menu) shows every note at once: each
+beside the page, on the side nearer its highlight, joined to it by dots
 (`PDFNotes.swift`; the arithmetic is in `NoteGeometry.swift`). Clicking the card or the
 highlight edits it there. The page is fitted to leave room for the cards, unless you have
 zoomed yourself. Where there is no room, a marker at the page's edge opens the note over
 the page. With notes on both sides, cards need a pane of about 1100 points; with notes on
 one side, about 560.
 
+In dark mode the pages are dark too, by PDFKit's own dark mode, which Preview uses: print is light, hues
+and photos stay as they are, and the page is the pane's colour. It isn't in PDFKit's public headers
+(`DarkPages` in `MarkedPDFView.swift` asks for it first, and without it pages stay white), so it would have
+to go for the App Store. View ▸ Original Page Colors keeps pages as they are in the file.
+
 Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one
 again from its offsets, quote and surrounding text; one that isn't found is listed under
 the pages, never guessed. Marks are annotations on the copy on screen: the file is not
-changed or uploaded. `PDFReader` owns the saving, so leaving the bookmark doesn't cancel
+changed or uploaded. `HighlightKeeper` owns the saving, so leaving the bookmark doesn't cancel
 it, and a failed save keeps what was typed until you try again or discard it (or quit).
 
 Pictures of the tab, for looking at (add `TEST_RUNNER_PDF_WINDOW=1` to have each window
