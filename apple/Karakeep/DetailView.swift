@@ -14,7 +14,7 @@ struct DetailView: View {
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
     /// What is loaded, on screen or behind Details.
     @State private var opened: Reading?
-    @State private var shelf = PDFShelf()
+    @State private var shelf = ReaderShelf()
 
     var body: some View {
         Group {
@@ -25,7 +25,7 @@ struct DetailView: View {
                     if let reading, shows || opened == reading {
                         switch reading {
                         case .web(let link):
-                            WebTab(link: link, library: library, isActive: shows)
+                            WebTab(link: link, library: library, shelf: shelf, isActive: shows)
                                 .id(link)
                         case .pdf(let file):
                             PDFTab(file: file, library: library, shelf: shelf, isActive: shows)

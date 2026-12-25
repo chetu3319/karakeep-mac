@@ -577,7 +577,7 @@ private extension PDFReader.Mark {
     @Test func leavingDoesNotCancelASave() async throws {
         let api = PDFAPI(PreviewPDF.data(pages))
         let library = Library(client: api)
-        let shelf = PDFShelf()
+        let shelf = ReaderShelf()
         var reader: PDFReader? = shelf.reader(for: file, library: library)
         reader?.load()
         try await wait("load") { reader?.text != nil }
@@ -594,7 +594,7 @@ private extension PDFReader.Mark {
     @Test func aFailureAfterLeavingIsStillThereOnReturn() async throws {
         let api = PDFAPI(PreviewPDF.data(pages), highlights: [stored("lazy dog")])
         let library = Library(client: api)
-        let shelf = PDFShelf()
+        let shelf = ReaderShelf()
         let reader = shelf.reader(for: file, library: library)
         reader.load()
         try await wait("load") { reader.text != nil && !reader.marks.isEmpty }

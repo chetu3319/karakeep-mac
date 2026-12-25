@@ -1,0 +1,66 @@
+import AppKit
+import KarakeepKit
+import SwiftUI
+
+/// The page or PDF on screen, and whether there is a selection to act on.
+struct HighlightActions {
+    let reader: HighlightKeeper
+    let canHighlight: Bool
+
+    @MainActor init(_ reader: HighlightKeeper) {
+        self.reader = reader
+        canHighlight = reader.canHighlight
+    }
+}
+
+extension FocusedValues {
+    /// Set while a page or PDF shows.
+    @Entry var highlightActions: HighlightActions?
+}
+
+/// Highlight and Add Note in the Edit menu.
+struct HighlightCommands: Commands {
+    @FocusedValue(\.highlightActions) private var actions
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Highlight") { actions?.reader.highlightSelection() }
+                .keyboardShortcut("h", modifiers: [.control, .command])
+                .disabled(actions?.canHighlight != true)
+            Button("Add Note") { actions?.reader.highlightSelection(note: true) }
+                .keyboardShortcut("n", modifiers: [.control, .command])
+                .disabled(actions?.canHighlight != true)
+        }
+    }
+}
+
+/// The same at the top of a selection's right-click menu.
+@MainActor
+final class HighlightMenu: NSObject {
+    private let highlight: (HighlightColor, _ note: Bool) -> Void
+
+    init(highlight: @escaping (HighlightColor, _ note: Bool) -> Void) { self.highlight = highlight }
+
+    func add(to menu: NSMenu) {
+        let colors = NSMenu()
+        for color in HighlightColor.allCases {
+            let item = NSMenuItem(title: color.rawValue.capitalized, action: #selector(highlightFromMenu), keyEquivalent: "")
+            item.target = self
+            item.representedObject = color.rawValue
+            colors.addItem(item)
+        }
+        let highlight = NSMenuItem(title: "Highlight", action: nil, keyEquivalent: "")
+        highlight.submenu = colors
+        let note = NSMenuItem(title: "Add Note", action: #selector(noteFromMenu), keyEquivalent: "")
+        note.target = self
+        for (index, item) in [highlight, note, .separator()].enumerated() { menu.insertItem(item, at: index) }
+    }
+
+    @objc private func highlightFromMenu(_ item: NSMenuItem) {
+        guard let color = (item.representedObject as? String).flatMap(HighlightColor.init) else { return }
+        highlight(color, false)
+    }
+
+    @objc private func noteFromMenu() { highlight(.yellow, true) }
+}

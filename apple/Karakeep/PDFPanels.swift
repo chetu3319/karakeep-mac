@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The toolbar beside the selected text.
 struct SelectionOverlay: View {
-    let reader: PDFReader
+    let reader: HighlightKeeper
     let topInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -109,7 +109,7 @@ struct Swatch: View {
 
 /// What wasn't saved, and the two ways on.
 struct FailureLine: View {
-    let failure: PDFReader.Failure
+    let failure: HighlightKeeper.Failure
     let retry: () -> Void
     let discard: () -> Void
 
@@ -123,12 +123,13 @@ struct FailureLine: View {
                 Button("Try again", action: retry)
                 Button("Discard", action: discard)
             }
+            .buttonStyle(KeyButtonStyle())
             .controlSize(.small)
         }
     }
 }
 
-extension PDFReader.Failure {
+extension HighlightKeeper.Failure {
     var message: String {
         switch self {
         case .create(let error): "This highlight wasn't saved. \(error.message)"
@@ -139,8 +140,8 @@ extension PDFReader.Failure {
 }
 
 /// Under the pages: what the reader should know about the highlights.
-struct PDFStrip: View {
-    let reader: PDFReader
+struct HighlightStrip: View {
+    let reader: HighlightKeeper
     @State private var listShown = false
 
     var body: some View {
@@ -152,6 +153,7 @@ struct PDFStrip: View {
                 HStack(spacing: Metrics.space3) {
                     line("Couldn't load your highlights. \(error.message)")
                     Button("Try again") { reader.loadHighlights() }
+                        .buttonStyle(KeyButtonStyle())
                         .controlSize(.small)
                 }
             }
@@ -162,6 +164,7 @@ struct PDFStrip: View {
                     Button("Try again") { reader.retry(mark.id) }
                     Button("Discard") { reader.discard(mark.id) }
                 }
+                .buttonStyle(KeyButtonStyle())
                 .controlSize(.small)
             }
             if !unplaced.isEmpty {
@@ -189,7 +192,7 @@ struct PDFStrip: View {
 
 /// The quotes and notes of highlights whose words aren't in this file.
 struct UnplacedList: View {
-    let marks: [PDFReader.Mark]
+    let marks: [HighlightKeeper.Mark]
 
     var body: some View {
         ScrollView {

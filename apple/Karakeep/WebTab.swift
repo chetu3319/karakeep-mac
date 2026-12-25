@@ -1,6 +1,5 @@
 import KarakeepKit
 import SwiftUI
-import WebKit
 
 /// The page of one bookmark.
 struct WebLink: Hashable {
@@ -13,55 +12,123 @@ struct WebLink: Hashable {
 struct WebTab: View {
     let link: WebLink
     let library: Library
+    let shelf: ReaderShelf
     let isActive: Bool
     @Environment(\.webSource) private var source
     @State private var page: BrowserPage?
+    @State private var reader: WebReader?
 
     var body: some View {
-        // Nil until there is a page to mark.
-        let visit = page?.reloads
         ZStack {
             Color.clear
-            if let page { WebSurface(page: page) }
+            if let page, let reader { WebSurface(page: page, reader: reader) }
         }
         .opacity(isActive ? 1 : 0)
         .allowsHitTesting(isActive)
         .accessibilityHidden(!isActive)
         .focusedSceneValue(\.browserPage, isActive ? page : nil)
+        .focusedSceneValue(\.highlightActions, isActive ? reader.map(HighlightActions.init) : nil)
         .onAppear {
             guard page == nil else { return }
             let page = BrowserPage(url: link.url, source: source)
             page.isActive = isActive
+            let reader = shelf.reader(for: link, library: library)
+            reader.page = page
             self.page = page
+            self.reader = reader
             page.loadBookmark()
+            reader.loadHighlights()
         }
-        .onChange(of: isActive) { page?.isActive = $1 }
+        .onChange(of: isActive) {
+            page?.isActive = $1
+            if !$1 { reader?.closeNote(save: true) }
+        }
+        // They may have been out of reach, or changed.
+        .onChange(of: page?.reloads) { if $0 != nil, $1 != nil { reader?.loadHighlights() } }
         .onDisappear {
+            if let reader { shelf.leave(reader) }
             page?.close()
+            reader = nil
             page = nil
-        }
-        // Again when the reader reloads: they may have been out of reach, or changed.
-        .task(id: visit) {
-            // Without them the page is only unmarked.
-            guard visit != nil, let page, let highlights = try? await library.highlights(forBookmark: link.bookmarkID),
-                  !Task.isCancelled else { return }
-            page.highlights = highlights
         }
     }
 }
 
-/// The page, its progress line, an open note, and what went wrong if it did.
+/// The highlights of a page being read.
+@Observable @MainActor
+final class WebReader: HighlightKeeper {
+    let link: WebLink
+    /// Nil once the page has been closed.
+    @ObservationIgnored weak var page: BrowserPage?
+    /// There is selected text on the bookmark's own page, in view or not.
+    var hasSelection = false
+    /// Where in the page's text the marks made here are.
+    @ObservationIgnored private var places: [Mark.ID: Int] = [:]
+
+    init(link: WebLink, library: Library) {
+        self.link = link
+        super.init(bookmarkID: link.bookmarkID, library: library)
+    }
+
+    override var canHighlight: Bool { hasSelection }
+
+    /// What the page is to mark. It finds the places itself.
+    var items: [PageMarks.Item] { marks.map { PageMarks.Item($0, at: places[$0.id]) } }
+
+    override func highlightSelection(_ color: HighlightColor, note: Bool) {
+        guard hasSelection, let page else { return }
+        hasSelection = false
+        dropSelection()
+        Task {
+            guard let (quote, place) = await page.takeSelection() else { return }
+            let id: Mark.ID
+            if let same = marks.first(where: { isSame($0, quote) }) {
+                id = same.id
+                if !note { setColor(color, of: id) }
+            } else {
+                let mark = Mark(quote: quote, color: color)
+                id = mark.id
+                places[id] = place
+                add(mark)
+            }
+            if note { openNote(id) }
+        }
+    }
+
+    private func isSame(_ mark: Mark, _ quote: Quote) -> Bool {
+        mark.text == quote.text && (mark.stored?.startOffset ?? mark.quote?.startOffset) == quote.startOffset
+    }
+
+    /// The page has gone, or been loaded afresh: what was selected went with it, and places made in it no longer count.
+    func pageLeft() {
+        closeNote(save: true)
+        places = [:]
+    }
+
+    func close() {
+        stopReading()
+        hasSelection = false
+        places = [:]
+    }
+}
+
+/// The page with its notes beside it, its progress line, and what went wrong if it did.
 private struct WebSurface: View {
-    @Bindable var page: BrowserPage
+    let page: BrowserPage
+    let reader: WebReader
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        GeometryReader { pane in
-            WebViewHost(page: page, topInset: pane.safeAreaInsets.top, isActive: page.isActive, hasPainted: page.hasPainted)
-                .popover(item: $page.openNote, attachmentAnchor: .rect(.rect(page.openNote?.box ?? .zero)),
-                         arrowEdge: .bottom) { NoteText(text: $0.text) }
-                // Under the window's toolbar, as in Safari: the page has the pane to itself.
-                .ignoresSafeArea()
+        VStack(spacing: 0) {
+            GeometryReader { pane in
+                WebViewHost(page: page, reader: reader, items: reader.items, openID: reader.openID,
+                            notes: reader.marks.map(reader.cardNote), topInset: pane.safeAreaInsets.top,
+                            isActive: page.isActive, hasPainted: page.hasPainted)
+                    .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
+                    // Under the window's toolbar, as in Safari: the page has the pane to itself.
+                    .ignoresSafeArea()
+            }
+            HighlightStrip(reader: reader)
         }
         .overlay { if let failure = page.failure { problem(failure) } }
         .overlay(alignment: .top) { if page.isLoading { ProgressLine(value: page.progress) } }
@@ -111,52 +178,28 @@ private struct ProgressLine: View {
     }
 }
 
-/// A highlight's note as plain text.
-struct NoteText: View {
-    let text: String
-
-    var body: some View {
-        let note = Text(verbatim: text)
-            .font(.kk.reading)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Metrics.space4)
-        Group {
-            if text.count > 600 || text.count(where: \.isNewline) > 12 {
-                ScrollView { note }.frame(height: 320)
-            } else {
-                note.fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(width: 300)
-    }
-}
-
 private struct WebViewHost: NSViewRepresentable {
     let page: BrowserPage
+    let reader: WebReader
+    // Passed in so that a change to any of them updates the view.
+    let items: [PageMarks.Item]
+    let openID: HighlightKeeper.Mark.ID?
+    let notes: [String?]
     /// How much of the top lies under the window's toolbar. The page starts below it and scrolls beneath it.
     let topInset: CGFloat
     let isActive: Bool
     let hasPainted: Bool
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        page.webView.frame = view.bounds
-        page.webView.autoresizingMask = [.width, .height]
-        // The pane shows through until there is something to see, rather than white.
-        page.webView.alphaValue = 0
-        view.addSubview(page.webView)
-        return view
-    }
+    func makeNSView(context: Context) -> AnnotatedWebView { AnnotatedWebView(page: page, reader: reader) }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        let webView = page.webView
-        if webView.obscuredContentInsets.top != topInset {
-            webView.obscuredContentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
-        }
+    func updateNSView(_ view: AnnotatedWebView, context: Context) {
+        view.topInset = topInset
         // A hidden web view is treated like a background tab.
-        webView.isHidden = !isActive
-        webView.alphaValue = hasPainted ? 1 : 0
+        page.webView.isHidden = !isActive
+        view.notes.isHidden = !isActive
+        // The pane shows through until there is something to see, rather than white.
+        page.webView.alphaValue = hasPainted ? 1 : 0
+        view.update(items, openID: openID)
     }
 }
 

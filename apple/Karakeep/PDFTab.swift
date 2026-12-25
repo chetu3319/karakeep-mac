@@ -7,7 +7,7 @@ import SwiftUI
 struct PDFTab: View {
     let file: PDFFile
     let library: Library
-    let shelf: PDFShelf
+    let shelf: ReaderShelf
     let isActive: Bool
     @State private var reader: PDFReader?
 
@@ -19,7 +19,7 @@ struct PDFTab: View {
         .opacity(isActive ? 1 : 0)
         .allowsHitTesting(isActive)
         .accessibilityHidden(!isActive)
-        .focusedSceneValue(\.pdfActions, isActive ? reader.map(PDFActions.init) : nil)
+        .focusedSceneValue(\.highlightActions, isActive ? reader.map(HighlightActions.init) : nil)
         .onAppear {
             let reader = shelf.reader(for: file, library: library)
             self.reader = reader
@@ -68,7 +68,7 @@ struct PDFReaderView: View {
                     // Under the window's toolbar, as the web page is.
                     .ignoresSafeArea()
             }
-            PDFStrip(reader: reader)
+            HighlightStrip(reader: reader)
         }
     }
 }
@@ -124,46 +124,11 @@ private struct PDFSurface: NSViewRepresentable {
     }
 }
 
-// MARK: Menu commands
-
-/// The PDF on screen, and whether there is a selection to act on.
-struct PDFActions {
-    let reader: PDFReader
-    let canHighlight: Bool
-
-    @MainActor init(_ reader: PDFReader) {
-        self.reader = reader
-        canHighlight = !reader.selection.isEmpty && !reader.hasNoText
-    }
-}
-
-extension FocusedValues {
-    /// Set while a PDF shows.
-    @Entry var pdfActions: PDFActions?
-}
-
-/// Highlight and Add Note in the Edit menu.
-struct PDFCommands: Commands {
-    @FocusedValue(\.pdfActions) private var actions
-
-    var body: some Commands {
-        CommandGroup(after: .pasteboard) {
-            Divider()
-            Button("Highlight") { actions?.reader.highlightSelection() }
-                .keyboardShortcut("h", modifiers: [.control, .command])
-                .disabled(actions?.canHighlight != true)
-            Button("Add Note") { actions?.reader.highlightSelection(note: true) }
-                .keyboardShortcut("n", modifiers: [.control, .command])
-                .disabled(actions?.canHighlight != true)
-        }
-    }
-}
-
 #Preview("PDF, light") { PDFPreview() }
 #Preview("PDF, dark") { PDFPreview().preferredColorScheme(.dark) }
 
 private struct PDFPreview: View {
-    @State private var shelf = PDFShelf()
+    @State private var shelf = ReaderShelf()
 
     var body: some View {
         Loaded { library in

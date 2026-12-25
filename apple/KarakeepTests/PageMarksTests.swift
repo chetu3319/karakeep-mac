@@ -29,7 +29,7 @@ import WebKit
     }
 
     func apply(_ highlights: [Highlight], token: Int = 1) async throws {
-        _ = try await web.callAsyncJavaScript(PageMarks.applyBody, arguments: PageMarks.arguments(token: token, highlights: highlights),
+        _ = try await web.callAsyncJavaScript(PageMarks.applyBody, arguments: PageMarks.arguments(token: token, items: highlights.map(PageMarks.Item.init), open: nil),
                                               contentWorld: PageMarks.world)
     }
 
@@ -54,9 +54,13 @@ import WebKit
 }
 
 private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: HighlightColor = .yellow,
-                  note: String? = nil) -> Highlight {
+                  note: String? = nil, prefix: String? = nil, suffix: String? = nil) -> Highlight {
     Highlight(id: id, bookmarkId: "b", startOffset: start, endOffset: start + (text?.count ?? 0), color: color,
-              text: text, note: note)
+              text: text, note: note, prefix: prefix, suffix: suffix)
+}
+
+extension PageMarks.Item {
+    init(_ highlight: Highlight) { self.init(HighlightKeeper.Mark(highlight), at: nil) }
 }
 
 @MainActor @Suite struct PageMarksTests {
@@ -185,14 +189,59 @@ private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: H
         #expect(try await page.marks() == ["yellow-dark: Some words"])
     }
 
+    /// What is around a quote says more than its offset, which is from another copy of the text.
+    @Test func surroundingsChooseBetweenRepeats() async throws {
+        let page = try await MarkedPage("<p id=a>First, same words again.</p><p id=b>Second, same words apart.</p>")
+        try await page.apply([mark("same words", at: 0, prefix: "Second, ", suffix: " apart.")])
+        #expect(try await markedID(page) == ["b"])
+        try await page.apply([mark("same words", at: 500, prefix: "First, ")])
+        #expect(try await markedID(page) == ["a"])
+    }
+
+    @Test func pendingMarksHaveDashesAndNoColour() async throws {
+        let page = try await MarkedPage("<p>Some words</p>")
+        let item = PageMarks.Item(HighlightKeeper.Mark(
+            quote: Quote(startOffset: 0, endOffset: 10, text: "Some words", prefix: nil, suffix: nil), color: .red), at: 0)
+        _ = try await page.web.callAsyncJavaScript(
+            PageMarks.applyBody, arguments: PageMarks.arguments(token: 1, items: [item], open: nil), contentWorld: PageMarks.world)
+        #expect(try await page.marks() == ["pending-light: Some words"])
+    }
+
+    private func take(_ page: MarkedPage, selecting script: String) async throws -> (quote: Quote, at: Int)? {
+        _ = try await page.page(script)
+        return PageMarks.taken(try await page.run(PageMarks.takeBody))
+    }
+
+    @Test func theSelectionIsTakenAsAQuote() async throws {
+        let page = try await MarkedPage("""
+            <nav>Menu </nav><article><p id=a>One <b>two</b> three.</p><p style='display:none'>unseen</p><p id=b>Four five.</p></article>
+            """)
+        let (quote, at) = try #require(try await take(page, selecting:
+            "getSelection().setBaseAndExtent(a.childNodes[1].firstChild, 0, b.firstChild, 5)"))
+        #expect(quote.text == "two three.Four")
+        // Offsets count from the article, as Karakeep's own reader does.
+        #expect(quote.startOffset == 4 && quote.endOffset == 18 && at == 9)
+        #expect(quote.prefix == "Menu One " && quote.suffix == " five.")
+        // And it is dropped.
+        #expect(try await page.page("return getSelection().isCollapsed") as? Bool == true)
+        #expect(try await take(page, selecting: "") == nil)
+    }
+
+    @Test(arguments: ["getSelection().selectAllChildren(blank)", "getSelection().selectAllChildren(edit)", "field.select()"])
+    func nothingToHighlight(script: String) async throws {
+        let page = try await MarkedPage(
+            "<p id=blank> &nbsp; </p><div id=edit contenteditable>Typed</div><input id=field value=Typed><p>Words</p>")
+        #expect(try await take(page, selecting: script) == nil)
+    }
+
     @Test func noteIsFoundUnderThePointer() async throws {
         let page = try await MarkedPage("<p style='margin:0;font:20px/30px Courier'>Noted words and plain ones</p>")
         try await page.apply([mark("Noted words", note: "Why"), mark("plain", id: "p")])
         func noteAt(_ x: Int, _ y: Int) async throws -> String? {
-            try await page.run("return karakeepMarks.noteAt(\(x), \(y))?.id ?? null") as? String
+            try await page.run("return karakeepMarks.markAt(\(x), \(y))") as? String
         }
         #expect(try await noteAt(30, 22) == "h")
-        #expect(try await noteAt(220, 22) == nil)
+        #expect(try await noteAt(170, 22) == nil)
         #expect(try await noteAt(30, 200) == nil)
     }
 
@@ -201,7 +250,7 @@ private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: H
         try await page.apply([mark("Some words", note: "Private note")])
         #expect(try await page.page("return typeof karakeepMarks + typeof window.webkit?.messageHandlers?.karakeep") as? String
                 == "undefinedundefined")
-        let sent = "\(PageMarks.arguments(token: 1, highlights: [mark("Some words", note: "Private note")]))"
+        let sent = "\(PageMarks.arguments(token: 1, items: [PageMarks.Item(mark("Some words", note: "Private note"))], open: nil))"
         #expect(!sent.contains("Private"))
     }
 
@@ -216,14 +265,26 @@ private func mark(_ text: String?, id: String = "h", at start: Int = 0, color: H
 
     @Test func malformedMessagesAreDropped() {
         typealias Message = PageMarks.Message
-        #expect(Message(["type": "note", "token": 1, "id": "h", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0])
-                == .note(token: 1, id: "h", box: CGRect(x: 1, y: 2, width: 3, height: 4)))
+        let spot: [String: Any] = ["id": "h", "lines": [[1.0, 2.0, 3.0, 4.0]], "light": false]
+        #expect(Message(["type": "layout", "token": 1, "width": 500.0, "spots": [spot]])
+                == .layout(token: 1, width: 500, spots: [.init(id: "h", lines: [CGRect(x: 1, y: 2, width: 3, height: 4)], isLight: false)]))
+        #expect(Message(["type": "click", "token": 1, "id": NSNull()]) == .click(token: 1, id: nil))
+        #expect(Message(["type": "selection"]) == .noSelection)
+        #expect(Message(["type": "selection", "x": 1.0, "y": 2.0, "width": 0.0, "height": 0.0]) == .selection(nil))
         #expect(Message(["type": "ready"]) == .ready)
-        for bad: Any in ["ready", ["type": "other"],
-                         ["type": "note", "token": 1, "id": "h", "x": Double.nan, "y": 0.0, "width": 1.0, "height": 1.0],
-                         ["type": "note", "token": 1, "id": "h", "x": 1.0, "y": 0.0, "width": -1.0, "height": 1.0],
-                         ["type": "note", "token": 1, "id": "h"]] as [Any] {
+        for bad: Any in ["ready", ["type": "other"], ["type": "click", "id": "h"],
+                         ["type": "selection", "x": Double.nan, "y": 0.0, "width": 1.0, "height": 1.0],
+                         ["type": "selection", "x": 1.0, "y": 0.0, "width": -1.0, "height": 1.0],
+                         ["type": "selection", "x": 1.0],
+                         ["type": "layout", "token": 1, "width": 500.0, "spots": [["id": "h", "lines": [[1.0]], "light": false]]],
+                         ["type": "layout", "token": 1, "width": 500.0, "spots": [["id": "h", "lines": [], "light": false]]],
+                         ["type": "layout", "token": 1, "spots": []]] as [Any] {
             #expect(Message(bad) == nil, "\(bad)")
+        }
+        let good: [String: Any] = ["text": "ab", "start": 0, "end": 2, "at": 5, "prefix": "", "suffix": ""]
+        #expect(PageMarks.taken(good)?.at == 5)
+        for (key, value): (String, Any) in [("text", " "), ("end", 3), ("at", -1), ("prefix", String(repeating: "x", count: 33))] {
+            #expect(PageMarks.taken(good.merging([key: value]) { $1 }) == nil, "\(key)")
         }
     }
 }

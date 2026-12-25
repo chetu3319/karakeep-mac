@@ -17,21 +17,68 @@ enum PageMarks {
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
     }()
 
-    static let applyBody = "karakeepMarks.apply(token, items, style)"
+    static let applyBody = "karakeepMarks.apply(token, items, style, open)"
     static let clearBody = "karakeepMarks.clear()"
+    static let followBody = "karakeepMarks.follow(open)"
+    static let takeBody = "return karakeepMarks.take()"
 
-    /// Notes stay here: the script only learns whether there is one. A highlight without text can't be placed.
-    static func arguments(token: Int, highlights: [Highlight]) -> [String: Any] {
-        let items: [[String: Any]] = highlights.map {
-            ["id": $0.id, "text": $0.text ?? "", "start": $0.startOffset, "end": $0.endOffset,
-             "color": $0.color.rawValue, "note": note(of: $0) != nil]
+    /// A highlight to be marked, as the script needs it. A highlight without text can't be placed.
+    struct Item: Equatable {
+        let id: String
+        var text = ""
+        var start = 0
+        var end = 0
+        var prefix = ""
+        var suffix = ""
+        /// Where in the page's text it was made, while that page is open; -1 if it wasn't.
+        var at = -1
+        var color = HighlightColor.yellow
+        /// The note itself stays here.
+        var hasNote = false
+        /// Not on the server yet.
+        var isPending = false
+
+        init(_ mark: HighlightKeeper.Mark, at place: Int?) {
+            id = mark.id
+            text = mark.text ?? ""
+            start = mark.stored?.startOffset ?? mark.quote?.startOffset ?? 0
+            end = mark.stored?.endOffset ?? mark.quote?.endOffset ?? 0
+            prefix = mark.stored?.prefix ?? mark.quote?.prefix ?? ""
+            suffix = mark.stored?.suffix ?? mark.quote?.suffix ?? ""
+            at = place ?? -1
+            color = mark.color
+            hasNote = mark.note != nil
+            isPending = mark.isPending
         }
-        return ["token": token, "items": items, "style": style]
+
+        fileprivate var argument: [String: Any] {
+            ["id": id, "text": text, "start": start, "end": end, "prefix": prefix, "suffix": suffix, "at": at,
+             "color": color.rawValue, "note": hasNote, "pending": isPending]
+        }
     }
 
-    static func note(of highlight: Highlight) -> String? {
-        guard let note = highlight.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else { return nil }
-        return note
+    static func arguments(token: Int, items: [Item], open: String?) -> [String: Any] {
+        ["token": token, "items": items.map(\.argument), "style": style, "open": openArgument(open)]
+    }
+
+    static func openArgument(_ id: String?) -> Any { id ?? NSNull() }
+
+    /// What was selected, and where in the page's text. Nil for anything malformed or beyond reason.
+    static func taken(_ body: Any?) -> (quote: Quote, at: Int)? {
+        guard let body = body as? [String: Any], let text = body["text"] as? String, text.nonBlank != nil,
+              text.utf16.count <= 100_000, let start = body["start"] as? Int, let end = body["end"] as? Int,
+              let at = body["at"] as? Int, start >= 0, at >= 0, end - start == text.utf16.count,
+              let prefix = body["prefix"] as? String, let suffix = body["suffix"] as? String,
+              prefix.utf16.count <= 32, suffix.utf16.count <= 32 else { return nil }
+        return (Quote(startOffset: start, endOffset: end, text: text, prefix: prefix, suffix: suffix), at)
+    }
+
+    /// A noted or open mark on screen, in the page's own coordinates.
+    struct Spot: Equatable {
+        let id: String
+        let lines: [CGRect]
+        /// Its text is light, on a dark page.
+        let isLight: Bool
     }
 
     private static let style: [String: Any] = {
@@ -48,9 +95,15 @@ enum PageMarks {
         case ready
         /// Something of the page can be seen.
         case painted
-        /// A noted mark was clicked; `box` is in the web view, from its top left.
-        case note(token: Int, id: Highlight.ID, box: CGRect)
-        case scrolled
+        /// The page was clicked: on a mark, or elsewhere.
+        case click(token: Int, id: String?)
+        /// The pointer is over a mark, or no longer.
+        case pointed(token: Int, id: String?)
+        /// Where the noted marks are now, and how wide the page is without its scroll bar.
+        case layout(token: Int, width: CGFloat, spots: [Spot])
+        /// There is selected text, with its box if that is in view; or there is none.
+        case selection(CGRect?)
+        case noSelection
         /// The reader clicked or typed in the page.
         case touched
 
@@ -58,19 +111,37 @@ enum PageMarks {
         init?(_ body: Any) {
             guard let body = body as? [String: Any], let type = body["type"] as? String else { return nil }
             switch type {
-            case "note":
-                guard let token = body["token"] as? Int, let id = body["id"] as? String else { return nil }
-                let numbers = ["x", "y", "width", "height"].compactMap { body[$0] as? Double }
-                guard numbers.count == 4, numbers.allSatisfy({ $0.isFinite && abs($0) < 1_000_000 }),
-                      numbers[2] >= 0, numbers[3] >= 0 else { return nil }
-                self = .note(token: token, id: id,
-                             box: CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]))
+            case "click", "pointed":
+                guard let token = body["token"] as? Int else { return nil }
+                let id = body["id"] as? String
+                self = type == "click" ? .click(token: token, id: id) : .pointed(token: token, id: id)
+            case "layout":
+                guard let token = body["token"] as? Int, let width = body["width"] as? Double, width.isFinite, width >= 0,
+                      let spots = body["spots"] as? [[String: Any]] else { return nil }
+                var read: [Spot] = []
+                for spot in spots {
+                    guard let id = spot["id"] as? String, let light = spot["light"] as? Bool,
+                          let lines = spot["lines"] as? [[Double]], !lines.isEmpty else { return nil }
+                    let boxes = lines.compactMap(Self.box)
+                    guard boxes.count == lines.count else { return nil }
+                    read.append(Spot(id: id, lines: boxes, isLight: light))
+                }
+                self = .layout(token: token, width: width, spots: read)
+            case "selection":
+                if body["x"] == nil { self = .noSelection; return }
+                guard let box = Self.box(["x", "y", "width", "height"].compactMap { body[$0] as? Double }) else { return nil }
+                self = .selection(box.isEmpty ? nil : box)
             case "ready": self = .ready
             case "painted": self = .painted
-            case "scrolled": self = .scrolled
             case "touched": self = .touched
             default: return nil
             }
+        }
+
+        private static func box(_ numbers: [Double]) -> CGRect? {
+            guard numbers.count == 4, numbers.allSatisfy({ $0.isFinite && abs($0) < 10_000_000 }),
+                  numbers[2] >= 0, numbers[3] >= 0 else { return nil }
+            return CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
         }
     }
 }

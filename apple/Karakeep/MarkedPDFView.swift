@@ -88,6 +88,7 @@ final class MarkedPDFView: PDFView {
         center.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
         center.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
         notes.scroll = { [weak self] in self?.scrollClip?.enclosingScrollView?.scrollWheel(with: $0) }
+        notes.pages = { [weak self] in self?.documentView }
         notes.rearrange = { [weak self] in self?.arrangeNotes() }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
@@ -468,29 +469,13 @@ final class MarkedPDFView: PDFView {
 
     func addHighlightItems(to menu: NSMenu) {
         guard !selectedSpans.isEmpty, reader?.hasNoText == false else { return }
-        let colors = NSMenu()
-        for color in HighlightColor.allCases {
-            let item = NSMenuItem(title: color.rawValue.capitalized, action: #selector(highlightFromMenu), keyEquivalent: "")
-            item.target = self
-            item.representedObject = color.rawValue
-            colors.addItem(item)
-        }
-        let highlight = NSMenuItem(title: "Highlight", action: nil, keyEquivalent: "")
-        highlight.submenu = colors
-        let note = NSMenuItem(title: "Add Note", action: #selector(noteFromMenu), keyEquivalent: "")
-        note.target = self
-        for (index, item) in [highlight, note, .separator()].enumerated() { menu.insertItem(item, at: index) }
+        highlightMenu.add(to: menu)
     }
 
-    @objc private func highlightFromMenu(_ item: NSMenuItem) {
-        guard let color = (item.representedObject as? String).flatMap(HighlightColor.init) else { return }
+    private lazy var highlightMenu = HighlightMenu { [weak self] color, note in
+        guard let self else { return }
         reader?.selection = selectedSpans
-        reader?.highlightSelection(color)
-    }
-
-    @objc private func noteFromMenu() {
-        reader?.selection = selectedSpans
-        reader?.highlightSelection(note: true)
+        reader?.highlightSelection(color, note: note)
     }
 }
 

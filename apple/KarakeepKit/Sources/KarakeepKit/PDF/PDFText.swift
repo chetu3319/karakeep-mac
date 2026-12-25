@@ -18,6 +18,14 @@ public struct Quote: Sendable, Equatable {
     public let text: String
     public let prefix: String?
     public let suffix: String?
+
+    public init(startOffset: Int, endOffset: Int, text: String, prefix: String?, suffix: String?) {
+        self.startOffset = startOffset
+        self.endOffset = endOffset
+        self.text = text
+        self.prefix = prefix
+        self.suffix = suffix
+    }
 }
 
 /// A PDF's text, with all pages laid end to end, and the finding of quotes in it.

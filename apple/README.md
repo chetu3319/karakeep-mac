@@ -56,6 +56,13 @@ A web link has two tabs, Details and Web. Web loads the live page in a `WKWebVie
 its own content world; the page is never changed). The site is first loaded when Web is
 chosen, and the page is kept behind Details until another bookmark is chosen. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
 
+Selecting text on the bookmark's own page shows the same four colours and Note as in a PDF, with
+the same menus and keys. Notes are cards beside the page (`AnnotatedWebView.swift`), which is made
+narrower for them; a pane under about 700 points has markers instead. The script reports where the
+marks are and never gets a note's text. `HighlightKeeper` does the saving for both tabs.
+
+Pictures of it, as for the PDF tab below: `TEST_RUNNER_WEB_SHOTS=1` and `WebNoteSnapshotTests`.
+
 ## The PDF tab
 
 An uploaded PDF has two tabs, Details and PDF. The file is fetched when PDF is chosen
@@ -73,7 +80,7 @@ one side, about 560.
 Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one
 again from its offsets, quote and surrounding text; one that isn't found is listed under
 the pages, never guessed. Marks are annotations on the copy on screen: the file is not
-changed or uploaded. `PDFReader` owns the saving, so leaving the bookmark doesn't cancel
+changed or uploaded. `HighlightKeeper` owns the saving, so leaving the bookmark doesn't cancel
 it, and a failed save keeps what was typed until you try again or discard it (or quit).
 
 Pictures of the tab, for looking at (add `TEST_RUNNER_PDF_WINDOW=1` to have each window

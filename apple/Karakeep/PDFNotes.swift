@@ -1,13 +1,12 @@
 import AppKit
 import KarakeepKit
-import PDFKit
 import SwiftUI
 
 // The notes beside the pages: a card or a marker for each, and the dotted line to its highlight.
 
 /// A noted highlight as it lies on screen now, in the layer's coordinates, from the top left.
 struct NoteSpot {
-    let mark: PDFReader.Mark
+    let mark: HighlightKeeper.Mark
     let note: String
     let side: NoteGeometry.Side
     /// The line of the highlight that the dots carry on from.
@@ -15,23 +14,30 @@ struct NoteSpot {
     let page: CGRect
     /// View points to a page point: the dots are as large on screen as the page makes them.
     let scale: CGFloat
-    /// Every line of a noted highlight, to dot under.
+    /// Every line of a noted highlight, to dot under. None where the page does it.
     let underlined: [CGRect]
+    /// The page's own text is light, so what is drawn on it must be too.
+    var isLightText = false
+    /// The page's colour goes on behind the notes, so its lines do too.
+    var fillsMargins = false
 }
 
 /// Over the pages. It takes the mouse only where a card or marker is, so text is selected and scrolled as before.
 final class NoteLayer: NSView {
-    private weak var reader: PDFReader?
+    private weak var reader: HighlightKeeper?
     private var views: [NoteView.Key: NoteView] = [:]
-    private var lines: [(onPage: [CGPoint], off: [CGPoint], id: PDFReader.Mark.ID, scale: CGFloat, origin: CGFloat)] = []
+    private var lines: [(onPage: [CGPoint], off: [CGPoint], id: HighlightKeeper.Mark.ID, scale: CGFloat, origin: CGFloat,
+                        light: Bool)] = []
     var scroll: (NSEvent) -> Void = { _ in }
+    /// Where Tab goes after the last note.
+    var pages: () -> NSView? = { nil }
     var rearrange: () -> Void = {}
 
-    var hovered: PDFReader.Mark.ID? {
+    var hovered: HighlightKeeper.Mark.ID? {
         didSet { if hovered != oldValue { needsDisplay = true } }
     }
 
-    init(reader: PDFReader) {
+    init(reader: HighlightKeeper) {
         self.reader = reader
         super.init(frame: .zero)
         clipsToBounds = true
@@ -107,7 +113,7 @@ final class NoteLayer: NSView {
                 let path = NoteGeometry.connector(side: side, line: item.spot.line, page: item.spot.page, to: end,
                                                   drop: item.spot.scale)
                 let spot = item.spot
-                var onPage = path.onPage
+                var onPage = path.onPage + (spot.fillsMargins ? path.off.dropFirst() : [])
                 for line in spot.underlined {
                     let y = line.maxY + spot.scale
                     let ends = [CGPoint(x: line.minX, y: y), CGPoint(x: line.maxX, y: y)]
@@ -115,10 +121,10 @@ final class NoteLayer: NSView {
                     if line == spot.line {
                         onPage.insert(side == .right ? ends[0] : ends[1], at: 0)
                     } else {
-                        lines.append((ends, [], spot.mark.id, spot.scale, spot.page.minX))
+                        lines.append((ends, [], spot.mark.id, spot.scale, spot.page.minX, spot.isLightText))
                     }
                 }
-                lines.append((onPage, path.off, spot.mark.id, spot.scale, spot.page.minX))
+                lines.append((onPage, spot.fillsMargins ? [] : path.off, spot.mark.id, spot.scale, spot.page.minX, spot.isLightText))
             }
         }
 
@@ -149,8 +155,7 @@ final class NoteLayer: NSView {
             [.editor, .card, .marker].lazy.compactMap { kept[NoteView.Key(id: spot.mark.id, kind: $0)] }.first
         }
         // Tab goes through the notes as they are read, then back to the pages.
-        let pages = (superview as? PDFView)?.documentView
-        let chain = arranged + [pages].compactMap { $0 }
+        let chain = arranged + [pages()].compactMap { $0 }
         for (view, next) in zip(chain, chain.dropFirst()) where view.nextKeyView !== next { view.nextKeyView = next }
         needsDisplay = true
     }
@@ -175,13 +180,13 @@ final class NoteLayer: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        func isStrong(_ id: PDFReader.Mark.ID) -> Bool { id == hovered || id == reader?.openID }
+        func isStrong(_ id: HighlightKeeper.Mark.ID) -> Bool { id == hovered || id == reader?.openID }
         // The one pointed at or open lies on top.
         for line in lines.filter({ !isStrong($0.id) }) + lines.filter({ isStrong($0.id) }) {
             let strong = isStrong(line.id)
-            // Pages stay white in dark mode, so what crosses one is drawn as the marks are.
+            // A page keeps its own colours whatever the app's theme, so what crosses one is drawn as the marks are.
             let token = strong ? "ink" : "ink-muted"
-            let value = Palette.tokens[token].flatMap { Palette.parse($0.light) }
+            let value = Palette.tokens[token].flatMap { Palette.parse(line.light ? $0.dark : $0.light) }
             let onPage = value.map {
                 NSColor(srgbRed: $0.red / 255, green: $0.green / 255, blue: $0.blue / 255, alpha: $0.alpha)
             } ?? .black
@@ -214,7 +219,7 @@ final class NoteLayer: NSView {
 final class NoteView: NSView {
     enum Kind: Hashable { case card, marker, editor }
     struct Key: Hashable {
-        let id: PDFReader.Mark.ID
+        let id: HighlightKeeper.Mark.ID
         let kind: Kind
     }
     /// All that changes how it looks, so it is made again only for that.
@@ -257,7 +262,7 @@ final class NoteView: NSView {
         return measured
     }
 
-    func show(_ shown: Shown, reader: PDFReader, resized: @escaping () -> Void) {
+    func show(_ shown: Shown, reader: HighlightKeeper, resized: @escaping () -> Void) {
         self.shown = shown
         let content: AnyView = switch key.kind {
         case .card: AnyView(NoteCard(shown: shown))
@@ -380,8 +385,8 @@ private struct NoteMarker: View {
 
 /// A highlight's colours, note and Delete, in the card's place.
 struct NoteEditor: View {
-    let reader: PDFReader
-    let id: PDFReader.Mark.ID
+    let reader: HighlightKeeper
+    let id: HighlightKeeper.Mark.ID
     let width: CGFloat
     /// Over the page, where the card has none of the margin to itself.
     let floating: Bool
@@ -417,8 +422,10 @@ struct NoteEditor: View {
                     Spacer()
                     Button("Save") { reader.saveNote() }
                         .keyboardShortcut(.return, modifiers: .command)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(KeyButtonStyle(prominent: true))
                 }
+                // Drawn here, as the toolbar's Note is.
+                .buttonStyle(KeyButtonStyle())
                 .controlSize(.small)
             }
             .padding(Metrics.space2)
