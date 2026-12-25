@@ -38,11 +38,13 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
     public let tags: [TagRef]
     public let content: BookmarkContent
     public let assets: [AssetRef]
+    /// "pending" until Karakeep has given it its tags.
+    public let taggingStatus: String?
 
     public init(id: String, createdAt: Date, modifiedAt: Date? = nil, title: String? = nil,
                 archived: Bool = false, favourited: Bool = false, note: String? = nil,
                 summary: String? = nil, source: String? = nil, tags: [TagRef] = [],
-                content: BookmarkContent, assets: [AssetRef] = []) {
+                content: BookmarkContent, assets: [AssetRef] = [], taggingStatus: String? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.modifiedAt = modifiedAt
@@ -55,10 +57,11 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
         self.tags = tags
         self.content = content
         self.assets = assets
+        self.taggingStatus = taggingStatus
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, createdAt, modifiedAt, title, archived, favourited, note, summary, source, tags, content, assets
+        case id, createdAt, modifiedAt, title, archived, favourited, note, summary, source, tags, content, assets, taggingStatus
     }
 
     public init(from decoder: Decoder) throws {
@@ -75,5 +78,14 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
         tags = try c.decodeIfPresent([TagRef].self, forKey: .tags) ?? []
         content = try c.decode(BookmarkContent.self, forKey: .content)
         assets = try c.decodeIfPresent([AssetRef].self, forKey: .assets) ?? []
+        taggingStatus = try? c.decodeIfPresent(String.self, forKey: .taggingStatus)
+    }
+}
+
+extension Bookmark {
+    /// The server has yet to fetch the page, and will then set the link's details or turn it into a file.
+    var isBeingRead: Bool {
+        guard case .link(let link) = content else { return false }
+        return link.crawlStatus == "pending"
     }
 }

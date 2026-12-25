@@ -156,11 +156,3 @@ public final class Papers {
         }
     }
 }
-
-extension Bookmark {
-    /// The server has yet to fetch the page, and will then set the link's details or turn it into a file.
-    fileprivate var isBeingRead: Bool {
-        guard case .link(let link) = content else { return false }
-        return link.crawlStatus == "pending"
-    }
-}

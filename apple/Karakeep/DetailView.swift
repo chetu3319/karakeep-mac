@@ -41,12 +41,6 @@ struct DetailView: View {
                         .id(bookmark.id)
                     }
                 }
-                .toolbar {
-                    if reading != nil {
-                        // Always over this pane. The principal place is the middle of the window, which can be over the list.
-                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
-                    }
-                }
                 // Whichever tab shows, as this also saves a paper's details.
                 .task(id: bookmark.id) { await library.papers.look(up: bookmark) }
                 // Once opened, the page or file is kept for as long as its bookmark is chosen.
@@ -60,6 +54,16 @@ struct DetailView: View {
             }
         }
         .background(Color.kk.paperRaised)
+        .toolbar {
+            // Always over this pane. The principal place is the middle of the window, which can be over the list.
+            if let reading = library.selectedBookmark.flatMap(Reading.init) {
+                ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
+            } else {
+                // With nothing here, the list's button would move over this pane.
+                ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        }
     }
 }
 

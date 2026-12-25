@@ -1,6 +1,25 @@
 import Foundation
 import Observation
 
+/// Why adding a link did not finish.
+public enum AddFailure: Error, Sendable, Equatable {
+    /// Nothing was saved.
+    case link(KarakeepError)
+    /// The link was saved, but not put in the list.
+    case list(KarakeepError)
+
+    public var message: String {
+        switch self {
+        case .link(let error): Self.explain(error)
+        case .list(let error): "The link was saved, but couldn't be put in the list. \(Self.explain(error))"
+        }
+    }
+
+    private static func explain(_ error: KarakeepError) -> String {
+        error == .unauthorized ? "This API key isn't allowed to add links." : error.message
+    }
+}
+
 /// What the library window shows: the sidebar's lists and tags, the first page of bookmarks for the
 /// selected item, and the account total.
 @Observable @MainActor
@@ -26,14 +45,33 @@ public final class Library {
     public private(set) var bookmarks: [Bookmark] = []
     public private(set) var total: Int?
     public private(set) var nextCursor: String?
-    public var selectedBookmarkID: Bookmark.ID?
+    public var selectedBookmarkID: Bookmark.ID? {
+        didSet {
+            if selectedBookmarkID != alreadySaved { alreadySaved = nil }
+        }
+    }
+    /// The bookmark added last.
+    public private(set) var added: Bookmark?
+    /// Set for a few seconds when the link just added was in the library already.
+    public private(set) var alreadySaved: Bookmark.ID?
     public private(set) var phase: Phase = .idle
 
     public var hasMore: Bool { nextCursor != nil }
 
     public var selectedBookmark: Bookmark? {
         guard let selectedBookmarkID else { return nil }
-        return bookmarks.first { $0.id == selectedBookmarkID }
+        // One just added may not have arrived with its list yet, or be far down it.
+        return bookmarks.first { $0.id == selectedBookmarkID } ?? (added?.id == selectedBookmarkID ? added : nil)
+    }
+
+    /// The lists a link can be put in, in the sidebar's order. Karakeep fills the smart ones itself.
+    public var manualLists: [(list: BookmarkList, depth: Int)] {
+        func walk(_ nodes: [ListNode], depth: Int) -> [(list: BookmarkList, depth: Int)] {
+            nodes.flatMap { node in
+                (node.list.type == "manual" ? [(node.list, depth)] : []) + walk(node.children, depth: depth + 1)
+            }
+        }
+        return walk(lists, depth: 0)
     }
 
     /// The name of the selected item.
@@ -68,18 +106,109 @@ public final class Library {
     private var generation = 0
     /// The last phase that was not `.loading`, restored when the newest load is cancelled.
     private var settledPhase = Phase.idle
+    /// When to ask again for a link Karakeep has yet to read.
+    private let followUpDelays: [Duration]
+    private let noticeDuration: Duration
+    @ObservationIgnored private var followUps: [Bookmark.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var noticeTimer: Task<Void, Never>?
+    /// Saved here, but not yet put in its list.
+    @ObservationIgnored private var unfiled: Bookmark.ID?
 
     /// - Parameter arxiv: Without one, arXiv is never contacted and nothing is saved about papers.
-    public init(client: any KarakeepAPI, arxiv: (any ArxivProviding)? = nil, record: PaperRecord = PaperRecord()) {
+    public init(client: any KarakeepAPI, arxiv: (any ArxivProviding)? = nil, record: PaperRecord = PaperRecord(),
+                followUpDelays: [Duration] = [1, 2, 3, 5, 8, 13, 20, 30, 40].map { .seconds($0) },
+                noticeDuration: Duration = .seconds(6)) {
         self.client = client
+        self.followUpDelays = followUpDelays
+        self.noticeDuration = noticeDuration
         papers = Papers(client: client, arxiv: arxiv, record: record)
         papers.changed = { [weak self] in self?.replace($0) }
     }
 
     /// Puts a newer copy of a bookmark in the old one's place, if it is still listed.
     private func replace(_ bookmark: Bookmark) {
+        if added?.id == bookmark.id { added = bookmark }
         guard let index = bookmarks.firstIndex(where: { $0.id == bookmark.id }) else { return }
         bookmarks[index] = bookmark
+    }
+
+    // MARK: Adding
+
+    /// Saves a link, puts it in the list if one is given, and chooses it.
+    public func add(_ url: URL, to list: BookmarkList.ID? = nil) async throws(AddFailure) {
+        noticeTimer?.cancel()
+        alreadySaved = nil
+        let result: AddedBookmark
+        do throws(KarakeepError) {
+            result = try await client.addLink(url)
+        } catch {
+            throw .link(error)
+        }
+        let bookmark = result.bookmark
+        // One saved a moment ago, whose list failed, is not news to whoever saved it.
+        let wasThere = result.alreadyExisted && bookmark.id != unfiled
+        if let list {
+            do throws(KarakeepError) {
+                try await client.addBookmark(id: bookmark.id, toList: list)
+            } catch {
+                if !result.alreadyExisted { unfiled = bookmark.id }
+                // The selection does not move under the open sheet.
+                if selection == .all { show(bookmark, in: nil) }
+                throw .list(error)
+            }
+        }
+        unfiled = nil
+        show(bookmark, in: list)
+        if wasThere { notice(bookmark.id) }
+    }
+
+    private func show(_ bookmark: Bookmark, in list: BookmarkList.ID?) {
+        added = bookmark
+        if selection == .all || list.map({ selection == .list($0) }) == true {
+            bookmarks.removeAll { $0.id == bookmark.id }
+            bookmarks.insert(bookmark, at: 0)
+            // A load already running may have asked before this was saved, so it is not to be written.
+            generation += 1
+            Task { await load() }
+        } else {
+            selection = list.map(SidebarItem.list) ?? .all
+        }
+        selectedBookmarkID = bookmark.id
+        follow(bookmark)
+    }
+
+    private func notice(_ id: Bookmark.ID) {
+        alreadySaved = id
+        noticeTimer = Task { [weak self, noticeDuration] in
+            guard (try? await Task.sleep(for: noticeDuration)) != nil else { return }
+            self?.alreadySaved = nil
+        }
+    }
+
+    /// Asks for a new link again until Karakeep has read the page and tagged it.
+    private func follow(_ bookmark: Bookmark) {
+        followUps[bookmark.id]?.cancel()
+        // Held weakly between waits, so signing out ends it.
+        followUps[bookmark.id] = Task { [weak self, client, followUpDelays] in
+            var latest = bookmark
+            for delay in followUpDelays where latest.isBeingRead || latest.taggingStatus == "pending" {
+                guard (try? await Task.sleep(for: delay)) != nil, self != nil else { return }
+                guard let newer = try? await client.bookmark(id: bookmark.id) else { continue }
+                if Task.isCancelled { return }
+                latest = newer
+                self?.replace(newer)
+            }
+            await self?.settle(latest)
+        }
+    }
+
+    private func settle(_ bookmark: Bookmark) async {
+        let isNewTag = bookmark.tags.contains { ref in !tags.contains { $0.id == ref.id } }
+        if hasTags, isNewTag, let newTags = try? await client.tags() {
+            tags = newTags.sorted(by: Self.precedes)
+        }
+        // A paper's details could not be saved while Karakeep was reading the page.
+        if selectedBookmarkID == bookmark.id, let chosen = selectedBookmark { await papers.look(up: chosen) }
     }
 
     /// Selects a tag the sidebar knows; any other id changes nothing.

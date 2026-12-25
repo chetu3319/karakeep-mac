@@ -1,0 +1,73 @@
+# Add a link
+
+Asked for by the owner on 2026-12-24: "an ability to add new link to save". Read as: from inside the Mac app, into the signed-in
+Karakeep library. Not part of this: saving from other apps or browsers (a share extension), notes and files, tags while adding.
+
+## What it is like
+
+- **+** in the toolbar over the bookmark list, and **File ▸ Add Link…** (⌘N), open a small sheet.
+- The sheet has the link and which list to put it in. The list starts as the one being looked at, or None. Smart lists are left
+  out: Karakeep fills those itself.
+- `example.com/page` is taken as `https://example.com/page`. Only http and https; Add is off until the text is a link.
+- Return adds. The sheet stays, with a spinner, until the server confirms; then it closes and the new bookmark is chosen, at the
+  top of the list. If the list on screen would not show it (a tag, another list), the app goes to the list it was put in, or All.
+- The title, picture and tags appear by themselves once Karakeep has read the page.
+- A link that is already saved is not saved twice: the bookmark there is chosen, and "Already in your library." shows for a few
+  seconds over the list.
+- A failure keeps the sheet open with what was typed and says what happened. If the link was saved but could not be put in the list,
+  it says just that, and trying again does only what is left.
+
+The clipboard is not read when the sheet opens: macOS asks the person about that each time. ⌘V in the field does it.
+
+## Approaches
+
+1. **A sheet with link and list** (chosen). System controls, has room for a slow server and an error.
+2. A popover on the + button. Lighter, but it closes on a stray click, losing what was typed, and has nothing to point at when the
+   toolbar is too narrow for the button.
+3. A field always over the list. One click less, but always there for something done now and then.
+
+## The server (upstream source, checked 2026-12-24)
+
+- `POST /api/v1/bookmarks` with `{"type":"link","url":…}` gives the bookmark, 201 if new. If the link is there already it gives that one
+  with 200 and `alreadyExists: true`; newer servers also unarchive it and move it to the top. Its title and note stay.
+- `PUT /api/v1/lists/{list}/bookmarks/{bookmark}` gives 204 with no body or content type.
+- A new link has `crawlStatus` and `taggingStatus` "pending". A link to a PDF turns into a PDF bookmark.
+
+## Parts
+
+KarakeepKit:
+
+- `LinkAddress.url(from: String) -> URL?` (Web/): trims, adds `https://` unless it starts with `scheme://`, and gives nil unless `LinkPolicy.isWeb`,
+  there is no white space inside, and the host has a dot, or is `localhost` or an IP address. Without a scheme, one with a user name
+  (`mailto:a@b.com`, `a@b.com`) is nil too.
+- `KarakeepAPI.addLink(_ url: URL) -> AddedBookmark` (`bookmark`, `alreadyExisted`) and `addBookmark(id:, toList:)`, with 501 defaults in
+  the protocol extension like the others. The 204 must not be refused for having no JSON.
+- `Bookmark.taggingStatus: String?`, leniently decoded. `isBeingRead` moves out of `Papers.swift`, internal.
+- `Library.add(_ url: URL, to list: BookmarkList.ID?) async throws(AddFailure)`, where `AddFailure` is `.link(KarakeepError)` or
+  `.list(KarakeepError)`, with a `message`. `.unauthorized` reads "This API key isn't allowed to add links."
+  - Shows the bookmark: put at the top of `bookmarks` (its old copy removed) when the selection is `.all`, or the list it was put in;
+    otherwise `selection` changes to that list or `.all`. Then `selectedBookmarkID` is set.
+  - `added: Bookmark?` holds the newest one. `selectedBookmark` falls back on it, so the detail shows while the list loads, or if the
+    server left an old bookmark far down. `replace` updates it too.
+  - When the selection did not change, the library reloads without holding up the sheet, so totals are the server's and a load that
+    was already running cannot bring back the list without it. (A changed selection is loaded by the view.)
+  - On `.list` failure the bookmark is saved: it is shown as if no list had been chosen only if the selection is `.all`; the selection does
+    not move under the open sheet. Trying again sends both requests again, which the server's own check makes safe.
+- After adding, the bookmark is asked for again after 1, 2, 3, 5, 8, 13, 20, 30 and 40 s until neither status is pending, each answer put
+  in place by `replace`. The delays are injectable for tests. Failures are passed over. It ends early if the `Library` is gone (hold it
+  weakly between waits). When it ends, tags are fetched again if the bookmark has one the sidebar lacks, and `papers.look(up:)` runs if
+  the bookmark is still chosen, as a paper's details could not be saved while Karakeep was reading the page.
+- `Library.alreadySaved: Bookmark.ID?`, set when the link was there before, cleared by the next add, a change of selected bookmark or
+  selection, or after 6 s.
+- `Library.manualLists`: `(list, depth)` in the sidebar's order, without smart ones (`type != "manual"`).
+
+App:
+
+- `AddLinkSheet.swift`: system controls in the manner of `SignInView` (kickers as labels, `Metrics`), width 440, Cancel (Esc) and Add
+  (Return, prominent, `signal`). Fields are off while adding; Cancel stays on and cancels the request.
+- `LibraryView` owns whether the sheet is open. `+` is a `ToolbarItem` on the list column. `AddLinkCommands` replaces `.newItem`, by a
+  `focusedSceneValue`, off when signed out.
+- `BookmarkListView` shows "Already in your library." under the title in `.kk.caption`, `inkMuted`, announced to VoiceOver.
+- `PreviewAPI` accepts links, and there are previews of the sheet, light, dark and with an error.
+- `apple/README.md`: a short section, and links in the list of what the app writes.
+- `DetailView` always has a toolbar item: with none there, macOS moves the list's + to the far side of the window.

@@ -30,6 +30,14 @@ small site on this Mac, and is skipped unless that is running:
     TEST_RUNNER_WEB_TAB_SITE_PORT=59997 xcodebuild test -project Karakeep.xcodeproj \
       -scheme Karakeep -destination 'platform=macOS' -only-testing:KarakeepTests/LiveSiteTests
 
+## Adding a link
+
+**+** over the bookmark list, or File ▸ Add Link… (⌘N), takes a link and the manual list to put it
+in (`AddLinkSheet.swift`). `example.com/page` is taken as https (`LinkAddress`); only http and
+https are saved. A link that is already there is chosen, not saved twice. Karakeep reads the page
+after saving, so the app asks for the bookmark again for about two minutes, until its title,
+picture and tags have arrived.
+
 ## The Details page
 
 `DetailDesign.swift` decides how a bookmark is laid out: general, paper, video or social post. To
@@ -109,8 +117,8 @@ a field cleared later stays clear. An attached PDF that isn't the paper is left 
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
-or screenshots. The only things the app writes to Karakeep are highlights (make, change,
-delete) and arXiv papers' details and PDFs; everything else is a GET. For a chosen link it also
+or screenshots. The only things the app writes to Karakeep are new links and the list they are put
+in, highlights (make, change, delete) and arXiv papers' details and PDFs; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.

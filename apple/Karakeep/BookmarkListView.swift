@@ -13,17 +13,29 @@ struct BookmarkListView: View {
         .background(Color.kk.paper)
     }
 
+    private static let alreadySaved = "Already in your library."
+
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
-            Text(library.title)
-                .font(.kk.display)
-                .foregroundStyle(Color.kk.ink)
-                .lineLimit(2)
-            if let count = library.count {
-                Text(count.formatted())
-                    .font(.kk.numeral)
+        VStack(alignment: .leading, spacing: Metrics.space1) {
+            HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
+                Text(library.title)
+                    .font(.kk.display)
+                    .foregroundStyle(Color.kk.ink)
+                    .lineLimit(2)
+                if let count = library.count {
+                    Text(count.formatted())
+                        .font(.kk.numeral)
+                        .foregroundStyle(Color.kk.inkMuted)
+                }
+            }
+            if library.alreadySaved != nil {
+                Text(Self.alreadySaved)
+                    .font(.kk.caption)
                     .foregroundStyle(Color.kk.inkMuted)
             }
+        }
+        .onChange(of: library.alreadySaved) {
+            if $1 != nil { AccessibilityNotification.Announcement(Self.alreadySaved).post() }
         }
         .padding(.horizontal, Metrics.space4)
         .padding(.top, Metrics.space4)
@@ -58,6 +70,14 @@ struct BookmarkListView: View {
 
     /// The table insets its rows by 8 pt; with the row's own 8 pt, text lands on the title's 16 pt edge.
     private var list: some View {
+        ScrollViewReader { proxy in
+            rows
+                // One added while scrolled down would arrive out of sight.
+                .onChange(of: library.added?.id) { if let id = $1 { proxy.scrollTo(id) } }
+        }
+    }
+
+    private var rows: some View {
         List(selection: $library.selectedBookmarkID) {
             ForEach(library.bookmarks) { bookmark in
                 VStack(spacing: Metrics.space1) {
