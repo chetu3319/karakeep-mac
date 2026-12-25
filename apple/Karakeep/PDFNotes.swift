@@ -32,6 +32,10 @@ final class NoteLayer: NSView {
     var rearrange: () -> Void = {}
     /// Cards beside the pages, rather than dots on them.
     var isBeside = false
+    /// The pages are dark, so what crosses them is drawn light.
+    var isOnDark = false {
+        didSet { if isOnDark != oldValue { needsDisplay = true } }
+    }
     /// The note looked at, when there are dots.
     let overlay: NoteOverlay
 
@@ -218,9 +222,9 @@ final class NoteLayer: NSView {
         // The one pointed at or open lies on top.
         for line in lines.filter({ !isStrong($0.id) }) + lines.filter({ isStrong($0.id) }) {
             let strong = isStrong(line.id)
-            // Pages stay white in dark mode, so what crosses one is drawn as the marks are.
+            // As the page is, which may keep its own colours in dark mode.
             let token = strong ? "ink" : "ink-muted"
-            let value = Palette.tokens[token].flatMap { Palette.parse($0.light) }
+            let value = Palette.tokens[token].flatMap { Palette.parse(isOnDark ? $0.dark : $0.light) }
             let onPage = value.map {
                 NSColor(srgbRed: $0.red / 255, green: $0.green / 255, blue: $0.blue / 255, alpha: $0.alpha)
             } ?? .black
@@ -407,7 +411,7 @@ private struct NoteCard: View {
     }
 }
 
-/// On the page, which is white whatever the theme, as the dots on a web page are.
+/// The same on a light page and a dark one, as the dots on a web page are.
 private struct NoteDot: View {
     let shown: NoteView.Shown
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

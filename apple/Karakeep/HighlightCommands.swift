@@ -24,10 +24,17 @@ enum NotesBeside {
     static let title = "Notes Beside the Page"
 }
 
-/// Highlight and Add Note in the Edit menu, and a PDF's notes in the View menu.
+/// Whether a PDF's pages keep the file's colours, or take the app's.
+enum OriginalPageColors {
+    static let key = "pdf.originalColors"
+    static let title = "Original Page Colors"
+}
+
+/// Highlight and Add Note in the Edit menu, and how a PDF is shown in the View menu.
 struct HighlightCommands: Commands {
     @FocusedValue(\.highlightActions) private var actions
     @AppStorage(NotesBeside.key) private var notesBeside = false
+    @AppStorage(OriginalPageColors.key) private var originalColors = false
 
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
@@ -42,6 +49,8 @@ struct HighlightCommands: Commands {
         CommandGroup(before: .toolbar) {
             Toggle(NotesBeside.title, isOn: $notesBeside)
                 .keyboardShortcut("b", modifiers: [.control, .command])
+                .disabled(!(actions?.reader is PDFReader))
+            Toggle(OriginalPageColors.title, isOn: $originalColors)
                 .disabled(!(actions?.reader is PDFReader))
             Divider()
         }

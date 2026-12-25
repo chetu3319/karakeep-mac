@@ -73,3 +73,14 @@ After trying dots on web pages the owner said they work "beautifully" and asked 
   Kept because they show every note at once, which suits rereading; the page then moves only when asked to.
 - Dots are half as tall as their line, from 7 to 12 points, so they fit between the close-set lines of papers.
 - Only drawn on screen: nothing is added to the file.
+
+## Change, 2026-12-24: pages in the theme's colours
+Asked for: "Can we have dynamic background to PDF based on the color theme?" Taken to mean the pages, as the pane around them already
+followed the theme. Awaiting a try-out.
+
+- White becomes `paper-raised`, the detail pane's own colour, in both themes. In dark, lightness is turned over and hue kept, so print is
+  light, charts keep their colours and marks look as they do on a dark web page. In light, black stays black.
+- It changes with the system's theme at once, with nothing loaded again.
+- **Original Page Colors** (View menu and right-click menu; remembered, off by default) is for photos, which look like negatives in dark.
+- One filter over the pages' scroll view rather than pages drawn by us: PDFKit's marks and selections are laid on in multiply, which on a
+  page drawn dark would not show.

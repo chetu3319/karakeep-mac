@@ -92,6 +92,11 @@ zoomed yourself. Where there is no room, a marker at the page's edge opens the n
 the page. With notes on both sides, cards need a pane of about 1100 points; with notes on
 one side, about 560.
 
+Pages take the app's colours (`PageTint.swift`): white becomes the pane's paper, and in dark mode light
+and dark change places while hues stay. It is a filter over PDFKit's own drawing, so highlights and
+selections go with it and the file is untouched. Photos look like negatives in dark mode; View ▸
+Original Page Colors shows the pages as they are in the file.
+
 Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one
 again from its offsets, quote and surrounding text; one that isn't found is listed under
 the pages, never guessed. Marks are annotations on the copy on screen: the file is not

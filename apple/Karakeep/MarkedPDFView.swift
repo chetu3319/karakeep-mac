@@ -25,7 +25,7 @@ final class MarkAnnotation: PDFAnnotation {
         color = look.pending ? .clear : Self.shade("mark-\(look.color.rawValue)")
     }
 
-    /// Always the light value: pages stay white in dark mode.
+    /// Always the light value: marks are laid on the page as the file has it, and turned dark with it (`PageTint`).
     static func shade(_ token: String) -> NSColor {
         guard let value = Palette.tokens[token].flatMap({ Palette.parse($0.light) }) else { return .black }
         return NSColor(srgbRed: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
@@ -84,6 +84,12 @@ final class MarkedPDFView: PDFView {
         }
     }
     var setNotesBeside: (Bool) -> Void = { _ in }
+    /// The pages as they are in the file, whatever the theme.
+    var originalColors = false {
+        didSet { if originalColors != oldValue { tint() } }
+    }
+    var setOriginalColors: (Bool) -> Void = { _ in }
+    private var tinted: PageTint?
 
     init(reader: PDFReader) {
         self.reader = reader
@@ -122,7 +128,27 @@ final class MarkedPDFView: PDFView {
             NotificationCenter.default.addObserver(self, selector: #selector(moved),
                                                    name: NSView.boundsDidChangeNotification, object: clip)
         }
+        tinted = nil
+        tint()
         refit()
+    }
+
+    /// Colours the pages, and no more than them: the pane around is behind what is filtered, and the notes are over it.
+    private func tint() {
+        guard let clip = scrollClip else { return }
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let tint = originalColors ? nil : PageTint(isDark: isDark)
+        guard tint != tinted || (tint == nil) != clip.contentFilters.isEmpty else { return }
+        tinted = tint
+        clip.contentFilters = [tint?.filter].compactMap { $0 }
+        // Turned over, a shadow would be a glow.
+        pageShadowsEnabled = tint?.isDark != true
+        notes.isOnDark = tint?.isDark == true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        tint()
     }
 
     private var scrollClip: NSClipView? {
@@ -493,9 +519,14 @@ final class MarkedPDFView: PDFView {
         beside.state = notesBeside ? .on : .off
         menu.addItem(.separator())
         menu.addItem(beside)
+        let original = NSMenuItem(title: OriginalPageColors.title, action: #selector(toggleOriginalColors), keyEquivalent: "")
+        original.target = self
+        original.state = originalColors ? .on : .off
+        menu.addItem(original)
         return menu
     }
 
+    @objc private func toggleOriginalColors() { setOriginalColors(!originalColors) }
     @objc private func toggleNotesBeside() { setNotesBeside(!notesBeside) }
 
     func addHighlightItems(to menu: NSMenu) {

@@ -11,11 +11,13 @@ struct PDFTab: View {
     let isActive: Bool
     @State private var reader: PDFReader?
     @AppStorage(NotesBeside.key) private var notesBeside = false
+    @AppStorage(OriginalPageColors.key) private var originalColors = false
 
     var body: some View {
         ZStack {
             Color.clear
-            if let reader { PDFReaderView(reader: reader, isActive: isActive, notesBeside: $notesBeside) }
+            if let reader { PDFReaderView(reader: reader, isActive: isActive, notesBeside: $notesBeside,
+                              originalColors: $originalColors) }
         }
         .opacity(isActive ? 1 : 0)
         .allowsHitTesting(isActive)
@@ -39,6 +41,7 @@ struct PDFReaderView: View {
     let reader: PDFReader
     var isActive = true
     var notesBeside = Binding.constant(false)
+    var originalColors = Binding.constant(false)
 
     var body: some View {
         switch reader.phase {
@@ -65,7 +68,8 @@ struct PDFReaderView: View {
         VStack(spacing: 0) {
             GeometryReader { pane in
                 PDFSurface(reader: reader, document: document, marks: reader.marks,
-                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive, notesBeside: notesBeside)
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive, notesBeside: notesBeside,
+                           originalColors: originalColors)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
                     // Under the window's toolbar, as the web page is.
                     .ignoresSafeArea()
@@ -115,6 +119,7 @@ private struct PDFSurface: NSViewRepresentable {
     let openID: PDFReader.Mark.ID?
     let isActive: Bool
     @Binding var notesBeside: Bool
+    @Binding var originalColors: Bool
 
     func makeNSView(context: Context) -> MarkedPDFView { MarkedPDFView(reader: reader) }
 
@@ -123,6 +128,8 @@ private struct PDFSurface: NSViewRepresentable {
         view.isHidden = !isActive
         view.setNotesBeside = { notesBeside = $0 }
         view.notesBeside = notesBeside
+        view.setOriginalColors = { originalColors = $0 }
+        view.originalColors = originalColors
         view.show(document)
         view.update(marks)
         view.follow(selectionsUsed: selectionsUsed)

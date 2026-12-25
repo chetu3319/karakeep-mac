@@ -216,7 +216,7 @@ import Testing
             with: .rightMouseDown, location: tab.view.convert(CGPoint(x: 300, y: 300), to: nil), modifierFlags: [], timestamp: 0,
             windowNumber: tab.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         let menu = try #require(tab.view.menu(for: press))
-        #expect(menu.items.last?.title == "Notes Beside the Page" && menu.items.last?.state == .off)
+        #expect(menu.items.first { $0.title == "Notes Beside the Page" }?.state == .off)
     }
 }
 
