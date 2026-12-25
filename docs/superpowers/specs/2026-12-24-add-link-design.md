@@ -86,3 +86,21 @@ at the top once a link is pasted, a nice list dropdown, and two buttons, Save an
 - Title and icon come from `LinkDetailsService` (arXiv's API for a paper), so the Details page has them at once after saving. A pasted link is
   looked up at once, a typed one after 0.9 s, so half-typed addresses are not contacted. They are not sent to Karakeep, which reads the page itself.
   Without an answer the site's name stands in, with "No title found", and saving works all the same.
+
+## The sheet, third version (2026-12-24)
+
+The owner: the app has its own style of button and a pill is not one of them; every choice must be rational and fit the app, "rather than being
+a one off item". So the sheet is a Details page being made, and nothing in it is drawn only for it:
+
+| Part | Is | Because |
+| --- | --- | --- |
+| Ground, margins, left edge | `paper-raised`, 32 pt | The Details page's |
+| Icon, site, facts | `SourceHeading`, which the Details page's source line also uses | The same bookmark a moment later |
+| Title | `readingTitle`, three lines kept free | The same title in the same place; nothing moves when it arrives |
+| Link and list | The torn clipping | It is what a link is drawn as |
+| Link field | The `paper-sunk` well a PDF note is written in, 120 pt high, radius 6, no ring of our own | The app has one kind of large field |
+| List | A fact row whose value is a small key, opening the system menu | The guide: facts you can change open system controls; tags are small keys |
+| Save, Cancel | `KeyButtonStyle`, Save first and in `signal` | The Details page's keys and their order |
+
+Dropped from the second version: pill buttons, centred text, the 10 pt radius on wells, the raised full-width row, the orange ring and the inner shadow.
+Lookup and saving are unchanged.

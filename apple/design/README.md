@@ -14,9 +14,9 @@ For every piece of interface, take the first of these that works:
 | Sidebar | `List` with `.sidebar` style, system material and selection | Coloured tiles, tag dots, counts in `numeral` |
 | Toolbar, title bar | System toolbar and its Liquid Glass | Nothing |
 | Search | `.searchable` | Nothing |
-| Buttons | System button styles, tinted `signal` | `Key` only inside the reading surface and empty states |
+| Buttons | System button styles, tinted `signal` | `Key` only inside the reading surface, empty states and sheets we draw ourselves |
 | Choices | `Picker` (segmented, menu), `Toggle` | Nothing |
-| Menus, popovers, sheets, alerts | System | Nothing |
+| Menus, popovers, sheets, alerts | System | Nothing, except that a sheet about a bookmark (Add a link) is laid out as its Details page, from the same parts |
 | PDFs | PDFKit `PDFView` and highlight annotations | `mark-*` colours |
 | Selection actions | iPad and iPhone: the system edit menu with our actions added. Mac: our selection toolbar (macOS has no system one) | Highlight colours, Note, Explain, Ask… |
 | Text | System text styles with Dynamic Type | New York for reading, SF Mono for kickers |

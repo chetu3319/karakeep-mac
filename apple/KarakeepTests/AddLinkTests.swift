@@ -85,7 +85,7 @@ private struct Signed: View {
         for failure in [nil, AddFailure.link(.unauthorized)] {
             let host = NSHostingView(rootView: AddLinkSheet(library: library, text: "example.com", failure: failure))
             let size = host.fittingSize
-            #expect(size.width == 380 && size.height > size.width && size.height < 620)
+            #expect(size.width == 420 && size.height > size.width && size.height < 620)
         }
     }
 
