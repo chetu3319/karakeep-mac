@@ -86,6 +86,10 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
     }
 
+    func deleteBookmark(id: String) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+    }
+
     func me() async throws(KarakeepError) -> User {
         switch result {
         case .success(let user): return user

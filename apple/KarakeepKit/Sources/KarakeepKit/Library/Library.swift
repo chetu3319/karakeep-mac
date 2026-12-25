@@ -20,6 +20,16 @@ public enum AddFailure: Error, Sendable, Equatable {
     }
 }
 
+/// A bookmark that could not be deleted, and is listed again.
+public struct DeleteFailure: Sendable, Equatable {
+    public let title: String
+    public let error: KarakeepError
+
+    public var message: String {
+        error == .unauthorized ? "This API key isn't allowed to delete bookmarks." : error.message
+    }
+}
+
 /// What the library window shows: the sidebar's lists and tags, the first page of bookmarks for the
 /// selected item, and the account total.
 @Observable @MainActor
@@ -33,7 +43,7 @@ public final class Library {
         didSet {
             guard selection != oldValue else { return }
             generation += 1
-            bookmarks = []
+            listed = []
             nextCursor = nil
             selectedBookmarkID = nil
             hasPage = false
@@ -42,7 +52,13 @@ public final class Library {
     }
     public private(set) var lists: [ListNode] = []
     public private(set) var tags: [Tag] = []
-    public private(set) var bookmarks: [Bookmark] = []
+    public var bookmarks: [Bookmark] { deleted.isEmpty ? listed : listed.filter { !deleted.contains($0.id) } }
+    /// As the server gave them, with any that are being deleted.
+    private var listed: [Bookmark] = []
+    /// Being deleted, or gone. An id is never used again, so these are kept.
+    private var deleted: Set<Bookmark.ID> = []
+    /// Set when a delete fails; whoever shows it sets it back to nil.
+    public var deleteFailure: DeleteFailure?
     public private(set) var total: Int?
     public private(set) var nextCursor: String?
     public var selectedBookmarkID: Bookmark.ID? {
@@ -128,8 +144,8 @@ public final class Library {
     /// Puts a newer copy of a bookmark in the old one's place, if it is still listed.
     private func replace(_ bookmark: Bookmark) {
         if added?.id == bookmark.id { added = bookmark }
-        guard let index = bookmarks.firstIndex(where: { $0.id == bookmark.id }) else { return }
-        bookmarks[index] = bookmark
+        guard let index = listed.firstIndex(where: { $0.id == bookmark.id }) else { return }
+        listed[index] = bookmark
     }
 
     // MARK: Adding
@@ -165,8 +181,8 @@ public final class Library {
     private func show(_ bookmark: Bookmark, in list: BookmarkList.ID?) {
         added = bookmark
         if selection == .all || list.map({ selection == .list($0) }) == true {
-            bookmarks.removeAll { $0.id == bookmark.id }
-            bookmarks.insert(bookmark, at: 0)
+            listed.removeAll { $0.id == bookmark.id }
+            listed.insert(bookmark, at: 0)
             // A load already running may have asked before this was saved, so it is not to be written.
             generation += 1
             Task { await load() }
@@ -209,6 +225,26 @@ public final class Library {
         }
         // A paper's details could not be saved while Karakeep was reading the page.
         if selectedBookmarkID == bookmark.id, let chosen = selectedBookmark { await papers.look(up: chosen) }
+    }
+
+    // MARK: Deleting
+
+    /// Deletes a bookmark from Karakeep for good. Its row goes at once, and comes back if that fails.
+    public func delete(_ bookmark: Bookmark) async {
+        guard deleted.insert(bookmark.id).inserted else { return }
+        if selectedBookmarkID == bookmark.id { selectedBookmarkID = nil }
+        do throws(KarakeepError) {
+            try await client.deleteBookmark(id: bookmark.id)
+        } catch {
+            deleted.remove(bookmark.id)
+            deleteFailure = DeleteFailure(title: bookmark.displayTitle, error: error)
+            return
+        }
+        followUps.removeValue(forKey: bookmark.id)?.cancel()
+        if added?.id == bookmark.id { added = nil }
+        // The total and the tags' counts have changed, and a full page has room for one more.
+        hasTags = false
+        await load()
     }
 
     /// Selects a tag the sidebar knows; any other id changes nothing.
@@ -290,7 +326,7 @@ public final class Library {
                 hasTags = true
             }
             total = max(0, stats.numBookmarks - stats.numArchived)
-            bookmarks = page.items
+            listed = page.items
             nextCursor = page.nextCursor
             hasPage = true
             phase = .loaded

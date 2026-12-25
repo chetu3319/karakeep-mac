@@ -11,6 +11,12 @@ struct BookmarkListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.kk.paper)
+        .alert("“\(library.deleteFailure?.title ?? "")” wasn't deleted.", isPresented: Binding(
+            get: { library.deleteFailure != nil }, set: { if !$0 { library.deleteFailure = nil } }
+        )) {
+        } message: {
+            Text(library.deleteFailure?.message ?? "")
+        }
     }
 
     private static let alreadySaved = "Already in your library."
@@ -93,6 +99,12 @@ struct BookmarkListView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                // Deleting can't be undone, so it takes the click as well: a long swipe only shows the button.
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        Task { await library.delete(bookmark) }
+                    }
+                }
             }
             if library.hasMore {
                 Text("More bookmarks load in a later step.")

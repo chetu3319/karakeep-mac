@@ -102,6 +102,19 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
         return next
     }
 
+    private var deleteError: KarakeepError?
+    private var _deletes: [String] = []
+    func setDeleteError(_ e: KarakeepError?) { lock.withLock { deleteError = e } }
+    var deletes: [String] { lock.withLock { _deletes } }
+    /// Runs while a delete is on its way.
+    var duringDelete: (@Sendable () async -> Void)?
+
+    func deleteBookmark(id: String) async throws(KarakeepError) {
+        lock.withLock { _deletes.append(id) }
+        await duringDelete?()
+        if let error = lock.withLock({ deleteError }) { throw error }
+    }
+
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
     func me() async throws(KarakeepError) -> User { User(id: "u", name: "U") }
     func pdfData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
@@ -715,5 +728,56 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(link("http://192.168.1.2/").domain == "192.168.1.2")
         #expect(link("mailto:a@b.test").domain == nil)
         #expect(bookmark("t", content: .text(TextContent(text: "hi"))).domain == nil)
+    }
+}
+
+@MainActor
+@Suite struct DeleteTests {
+    private func loaded(_ stub: LibraryStub) async -> Library {
+        let library = Library(client: stub)
+        await library.load()
+        return library
+    }
+
+    @Test func theRowGoesAtOnceAndTheCountsFollow() async {
+        let stub = LibraryStub(page: .success(threePage))
+        let library = await loaded(stub)
+        library.selectedBookmarkID = "b"
+        let tagsCalls = stub.tagsCalls
+        stub.duringDelete = { [library] in
+            await MainActor.run {
+                #expect(library.bookmarks.map(\.id) == ["a", "c"])
+                #expect(library.selectedBookmark == nil)
+            }
+            // A load that still has it does not bring it back.
+            await library.load()
+            await MainActor.run { #expect(library.bookmarks.map(\.id) == ["a", "c"]) }
+            stub.setStats(.success(UserStats(numBookmarks: 119, numFavorites: 7, numArchived: 15,
+                                             numTags: 9, numLists: 3, numHighlights: 4)))
+        }
+        await library.delete(bookmark("b"))
+        #expect(stub.deletes == ["b"])
+        #expect(library.bookmarks.map(\.id) == ["a", "c"])
+        #expect(library.total == 104)
+        #expect(stub.tagsCalls == tagsCalls + 1)
+        #expect(library.deleteFailure == nil)
+        await library.delete(bookmark("b"))
+        #expect(stub.deletes == ["b"])
+    }
+
+    @Test func aFailedDeletePutsItBackInItsPlace() async {
+        let stub = LibraryStub(page: .success(threePage))
+        let library = await loaded(stub)
+        library.selectedBookmarkID = "a"
+        stub.setDeleteError(.unauthorized)
+        await library.delete(bookmark("b", title: "B"))
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c"])
+        #expect(library.selectedBookmarkID == "a")
+        #expect(library.deleteFailure == DeleteFailure(title: "B", error: .unauthorized))
+        #expect(library.deleteFailure?.message == "This API key isn't allowed to delete bookmarks.")
+        // It can be tried again.
+        stub.setDeleteError(nil)
+        await library.delete(bookmark("b"))
+        #expect(library.bookmarks.map(\.id) == ["a", "c"])
     }
 }

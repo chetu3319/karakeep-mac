@@ -34,9 +34,11 @@ public protocol KarakeepAPI: Sendable {
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark
     /// Puts a bookmark in a manual list.
     func addBookmark(id: String, toList listID: String) async throws(KarakeepError)
+    /// Deletes a bookmark for good, with its highlights and files.
+    func deleteBookmark(id: String) async throws(KarakeepError)
 }
 
-/// A client that keeps no papers, or saves no links, refuses these.
+/// A client that keeps no papers, or saves or deletes no links, refuses these.
 extension KarakeepAPI {
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
@@ -44,10 +46,11 @@ extension KarakeepAPI {
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func deleteBookmark(id: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
-/// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, and the details and PDF of
-/// arXiv papers.
+/// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, the details and PDF of
+/// arXiv papers, and the deleting of a bookmark.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -132,6 +135,16 @@ public struct KarakeepClient: KarakeepAPI {
     /// One that is already gone counts as deleted.
     public func deleteHighlight(id: String) async throws(KarakeepError) {
         var request = request(path: "/api/v1/highlights/\(Self.segment(id))", query: [])
+        request.httpMethod = "DELETE"
+        do {
+            _ = try await send(request)
+        } catch .server(status: 404) {
+        }
+    }
+
+    /// One that is already gone counts as deleted.
+    public func deleteBookmark(id: String) async throws(KarakeepError) {
+        var request = request(path: "/api/v1/bookmarks/\(Self.segment(id))", query: [])
         request.httpMethod = "DELETE"
         do {
             _ = try await send(request)
