@@ -488,7 +488,7 @@
 
   /** Whether the end of a mark can be seen: not under a fixed header, nor scrolled out of a box of its own. */
   function isInSight(element, x, y) {
-    for (let e = element.parentElement; e && e !== document.body; e = e.parentElement) {
+    for (let e = element; e && e !== document.body; e = e.parentElement) {
       if (getComputedStyle(e).overflow === 'visible') continue
       const box = e.getBoundingClientRect()
       if (x < box.left || x > box.right || y < box.top || y > box.bottom) return false
@@ -517,7 +517,6 @@
     const taken = []
     // Measured first and moved after, so the page is laid out once.
     const moves = [...wanted].map(([id, { item, box, element }]) => {
-      const shade = hasLightText(element) ? 'dark' : 'light'
       const shown = isInSight(element, box.right - 1, box.top + box.height / 2)
       let x = Math.min(box.right + 2, width - REACH / 2)
       const y = Math.max(box.top - 1, DOT / 2 - scrollY)
@@ -528,16 +527,16 @@
         x += DOT
       }
       if (shown) taken.push({ x, y })
-      return { id, item, shade, shown, x: x - origin.left - REACH / 2, y: y - origin.top - REACH / 2 }
+      return { id, item, shown, x: x - origin.left - REACH / 2, y: y - origin.top - REACH / 2 }
     })
-    for (const { id, item, shade, shown, x, y } of moves) {
+    for (const { id, item, shown, x, y } of moves) {
       const dot = dots.get(id) ?? makeDot(id)
       dot.hidden = !shown
       dot.className = id === job.open ? 'open' : ''
       dot.style.left = `${x}px`
       dot.style.top = `${y}px`
-      dot.style.setProperty('--ring', dotColours.marks[item.color][shade])
-      // The ring is pale on any page.
+      // The dark theme's marks are see-through, which is too faint for so small a thing.
+      dot.style.setProperty('--ring', dotColours.marks[item.color].light)
       dot.style.setProperty('--ink', dotColours.ink.light)
     }
   }

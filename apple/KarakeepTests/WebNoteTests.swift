@@ -263,8 +263,8 @@ private extension AnnotatedWebView {
     @Test func aDotIsHiddenWithItsWords() async throws {
         let html = """
             <body style="margin:0;height:3000px"><header style="position:fixed;top:0;left:0;right:0;height:60px;background:#fff">Top</header>
-            <p style="margin:100px 0 0">Under the header</p>
-            <div id=box style="height:80px;overflow:auto"><p>In a box</p><p style="height:600px">More</p></div>
+            <p style="margin:100px 0 40px">Under the header</p>
+            <div id=box style="height:80px;overflow:auto">In a box<p style="height:600px">More</p></div>
             """
         let tab = try await WebWindow(html, highlights: [stored("Under the header", "u", .red, "U"), stored("In a box", "b", .red, "B")])
         defer { tab.window.close() }

@@ -63,13 +63,14 @@ Pictures of real pages, and a silent check that the players play (both contact t
 
 A web link has two tabs, Details and Web. Web loads the live page in a `WKWebView`
 (`BrowserPage.swift`) and marks the bookmark's highlights on it (`PageMarks.js`, run in
-its own content world; the page is never changed). The site is first loaded when Web is
+its own content world; the page's text is never changed). The site is first loaded when Web is
 chosen, and the page is kept behind Details until another bookmark is chosen. `Karakeep-Info.plist` lets web content, and nothing else, use plain http.
 
 Selecting text on the bookmark's own page shows the same four colours and Note as in a PDF, with
-the same menus and keys. Notes are cards beside the page (`AnnotatedWebView.swift`), which is made
-narrower for them; a pane under about 700 points has markers instead. The script reports where the
-marks are and never gets a note's text. `HighlightKeeper` does the saving for both tabs.
+the same menus and keys. A highlight with a note has a dot at the end of it, in one element the
+script adds beside the page's body, so nothing in the page moves. Pointing at the dot or the words
+shows the note over the page, a click opens it to edit (`AnnotatedWebView.swift`). The note itself
+is drawn by the app: the script reports where the marks are and never gets a note's text. `HighlightKeeper` does the saving for both tabs.
 
 Pictures of it, as for the PDF tab below: `TEST_RUNNER_WEB_SHOTS=1` and `WebNoteSnapshotTests`.
 

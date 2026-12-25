@@ -1,20 +1,23 @@
 # Web tab: making highlights and notes
 
 Date: 2026-12-24. Asked for by the owner: "Ability to highlight, assign inline note/comments ... start with webviews ... Keep the
-color convention same as Karakeep." Builds on the Web tab and on the PDF tab's highlights and notes. Not yet tried by the owner.
+color convention same as Karakeep." Builds on the Web tab and on the PDF tab's highlights and notes. 
+Revised the same day after the owner tried it: the page shifting for a note was disliked, and an indicator in the text that opens an
+overlay was asked for, even if it means adding an element to the page.
 
 ## Approaches
-1. **The PDF tab's toolbar, note cards and saving, over the live page (chosen).** One way to highlight everywhere, and the page's
-   DOM stays untouched. The page is drawn in another process, so cards follow a scroll a frame or so late.
-2. Cards put into the page itself. They would scroll exactly, but the site could read private notes, and could break them.
-3. A popover on each noted mark, as the Web tab had. Simple, but notes stay hidden, which the owner turned down for PDFs.
+1. **The PDF tab's toolbar and saving, a dot in the page for each note, and the note over the page (chosen).** The dots scroll exactly
+   with the words. They are in one element of ours beside the page's body: putting them between the words would move the words, and
+   sites that redraw their own text could trip over them.
+2. Note cards beside the page, as for PDFs. Built and tried first: the page had to be made narrower, which moved it about.
+3. Cards put into the page itself. They would scroll exactly, but the site could read private notes, and could break them.
 
 ## What the reader sees
 - **Selecting text** shows the toolbar: Karakeep's four colours, and Note. Also in the right-click menu, and as Highlight (⌃⌘H) and
   Add Note (⌃⌘N) in the Edit menu.
-- **Notes** are cards beside the page on the side nearer their words, joined by dots. Clicking a mark or card edits it in place:
-  colours, note, Delete, Save. The page is made narrower for the cards, in its own background colour, but not under 520 points: then a
-  marker at the edge opens the note over the page. The page holds its place when it makes room, and doesn't move while a note is open.
+- **Notes** are a small dot, ringed in the highlight's colour, at the upper corner where it ends. Resting on the dot or the words shows
+  the note over the page; a click opens it there to edit: colours, note, Delete, Save. It goes under the words, or above them where
+  there is more room, and never on them. The page doesn't move or narrow, and scrolls as usual with a note open.
 - **Saving**: dashes and no colour until the server has it. A failure offers Try again and Discard, and outlives the tab.
 - **Only on the bookmark's own page.** Pages reached by a link offer nothing, as the highlight would belong to another address.
 - Links and buttons in a mark still work as such.
