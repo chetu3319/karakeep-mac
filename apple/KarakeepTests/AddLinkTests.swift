@@ -101,8 +101,10 @@ private struct Signed: View {
         window.orderBack(nil)
         defer { window.close() }
         // Focus is only given by itself in a window in use, which a test must not take from the person at the Mac.
-        try await Task.sleep(for: .milliseconds(200))
-        if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field(in: try #require(window.contentView))) }
+        try await wait {
+            if !(window.firstResponder is NSTextView) { window.makeFirstResponder(window.contentView.flatMap(field(in:))) }
+            return window.firstResponder is NSTextView
+        }
         let editor = try #require(window.firstResponder as? NSTextView)
         func type(_ text: String) { editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
 

@@ -76,17 +76,18 @@ private struct WebSurface: View {
             Text(failure.message)
                 .font(.kk.body)
                 .foregroundStyle(Color.kk.inkMuted)
-            HStack(spacing: Metrics.space2) {
+            HStack(spacing: Metrics.space3) {
                 if page.canDismissFailure {
                     Button("Back to page") { page.dismissFailure() }
+                        .buttonStyle(KeyButtonStyle())
                 }
                 if failure.reason == .notAPage, let url = failure.url {
                     // The only way to get at the file.
                     Button("Open in browser") { openURL(url) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(KeyButtonStyle(prominent: true))
                 } else {
                     Button("Try again") { page.retry() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(KeyButtonStyle(prominent: true))
                 }
             }
         }

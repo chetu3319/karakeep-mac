@@ -100,7 +100,7 @@ a one off item". So the sheet is a Details page being made, and nothing in it is
 | Link and list | The torn clipping | It is what a link is drawn as |
 | Link field | The `paper-sunk` well a PDF note is written in, 120 pt high, radius 6, no ring of our own | The app has one kind of large field |
 | List | A fact row whose value is a small key, opening the system menu | The guide: facts you can change open system controls; tags are small keys |
-| Save, Cancel | `KeyButtonStyle`, Save first and in `signal` | The Details page's keys and their order |
+| Cancel, Save | `KeyButtonStyle`, Save in `signal` | The Details page's keys. Cancel is first at the owner's request, and so is the key that backs out everywhere else |
 
 Dropped from the second version: pill buttons, centred text, the 10 pt radius on wells, the raised full-width row, the orange ring and the inner shadow.
 Lookup and saving are unchanged.

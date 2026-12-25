@@ -50,6 +50,7 @@ struct BookmarkListView: View {
                     .foregroundStyle(Color.kk.inkMuted)
                     .multilineTextAlignment(.center)
                 Button("Retry") { Task { await library.load() } }
+                    .buttonStyle(KeyButtonStyle())
             }
             .padding(Metrics.space4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

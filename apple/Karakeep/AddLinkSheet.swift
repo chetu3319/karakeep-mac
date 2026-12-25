@@ -124,19 +124,19 @@ struct AddLinkSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// As on the Details page: from the left, the one to press first.
+    /// The way out first, as wherever the app offers one.
     private var keys: some View {
         HStack(spacing: Metrics.space3) {
-            Button(isSaving ? "Saving…" : "Save", action: save)
-                .buttonStyle(KeyButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
-                .disabled(url == nil || isSaving)
             Button("Cancel", role: .cancel) {
                 saving?.cancel()
                 dismiss()
             }
             .buttonStyle(KeyButtonStyle())
             .keyboardShortcut(.cancelAction)
+            Button(isSaving ? "Saving…" : "Save", action: save)
+                .buttonStyle(KeyButtonStyle(prominent: true))
+                .keyboardShortcut(.defaultAction)
+                .disabled(url == nil || isSaving)
         }
     }
 

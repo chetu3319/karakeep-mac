@@ -25,6 +25,7 @@ struct AccountCardView: View {
             }
             .frame(width: 520)
             Button("Sign out") { session.signOut() }
+                .buttonStyle(KeyButtonStyle())
         }
         .padding(Metrics.space8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
