@@ -73,6 +73,12 @@ public final class Papers {
         if let paper = known[bookmark.id] { Task { await save(paper, to: bookmark.id) } }
     }
 
+    /// The title of a paper that need not be saved yet.
+    public func title(of id: ArxivID) async -> String? {
+        guard let arxiv else { return nil }
+        return try? await arxiv.paper(id)?.title
+    }
+
     private func identify(_ bookmark: Bookmark) async -> ArxivID? {
         if let id = bookmark.arxivID { return id }
         guard case .asset(let asset) = bookmark.content, bookmark.kind == .pdf else { return nil }
@@ -154,13 +160,5 @@ public final class Papers {
             if error == .server(status: 413) { refused.insert(id) }
             if !record.hasSaved(.file, of: id) { unsaved.insert(id) }
         }
-    }
-}
-
-extension Bookmark {
-    /// The server has yet to fetch the page, and will then set the link's details or turn it into a file.
-    fileprivate var isBeingRead: Bool {
-        guard case .link(let link) = content else { return false }
-        return link.crawlStatus == "pending"
     }
 }

@@ -95,7 +95,7 @@ private struct PDFProblem: View {
                 .foregroundStyle(Color.kk.inkMuted)
             if let retry {
                 Button("Try again", action: retry)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(KeyButtonStyle(prominent: true))
             }
         }
         .multilineTextAlignment(.center)

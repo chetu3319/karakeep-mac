@@ -103,9 +103,11 @@ private struct GapFiller: ViewModifier {
     .frame(width: 640, height: 800)
 }
 
-private struct PreviewDetails: LinkDetailsProviding {
+struct PreviewDetails: LinkDetailsProviding {
+    var title: String?
+
     func details(for bookmark: Bookmark) async -> LinkDetails? {
         let picture = try? await PreviewAPI(result: .success(User(id: "u", name: "T"))).assetData(id: "picture")
-        return LinkDetails(picture: picture, icon: picture)
+        return LinkDetails(title: title, picture: picture, icon: picture)
     }
 }

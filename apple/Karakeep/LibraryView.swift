@@ -4,6 +4,7 @@ import SwiftUI
 /// The signed-in window: sidebar, bookmark list, detail.
 struct LibraryView: View {
     let library: Library
+    @State private var isAddingLink = false
 
     var body: some View {
         NavigationSplitView {
@@ -12,10 +13,18 @@ struct LibraryView: View {
         } content: {
             BookmarkListView(library: library)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
+                .toolbar {
+                    ToolbarItem {
+                        Button("Add Link…", systemImage: "plus") { isAddingLink = true }
+                            .help("Add a link (⌘N)")
+                    }
+                }
         } detail: {
             DetailView(library: library)
         }
         .navigationTitle("Karakeep")
+        .sheet(isPresented: $isAddingLink) { AddLinkSheet(library: library) }
+        .focusedSceneValue(\.isAddingLink, $isAddingLink)
     }
 }
 

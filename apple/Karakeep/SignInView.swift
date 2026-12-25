@@ -25,7 +25,7 @@ struct SignInView: View {
             Grid(alignment: .leading, horizontalSpacing: Metrics.space4, verticalSpacing: Metrics.space3) {
                 GridRow {
                     label("Server")
-                    TextField("Server", text: $address, prompt: Text("https://karakeep.example.com"))
+                    TextField("Server", text: $address, prompt: Text(verbatim: "https://karakeep.example.com"))
                         .labelsHidden()
                         .textContentType(.URL)
                         .autocorrectionDisabled()
@@ -60,17 +60,10 @@ struct SignInView: View {
 
             HStack {
                 Spacer()
-                Button {
+                Button(isSigningIn ? "Signing in…" : "Sign in") {
                     Task { await session.signIn(address: address, apiKey: apiKey) }
-                } label: {
-                    if isSigningIn {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Sign in")
-                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.kk.signal)
+                .buttonStyle(KeyButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
             }

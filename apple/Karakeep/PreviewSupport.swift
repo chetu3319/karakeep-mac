@@ -73,6 +73,19 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
     }
 
+    func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
+        if let libraryError { throw libraryError }
+        if let old = bookmarks.first(where: { $0.webURL == url }) {
+            return AddedBookmark(bookmark: old, alreadyExisted: true)
+        }
+        let new = Bookmark(id: UUID().uuidString, createdAt: .now, content: .link(LinkContent(url: url)))
+        return AddedBookmark(bookmark: new, alreadyExisted: false)
+    }
+
+    func addBookmark(id: String, toList listID: String) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+    }
+
     func me() async throws(KarakeepError) -> User {
         switch result {
         case .success(let user): return user

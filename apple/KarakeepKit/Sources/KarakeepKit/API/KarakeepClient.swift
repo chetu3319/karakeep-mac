@@ -1,5 +1,16 @@
 import Foundation
 
+/// A saved link, and whether it was in the library before.
+public struct AddedBookmark: Sendable, Equatable {
+    public let bookmark: Bookmark
+    public let alreadyExisted: Bool
+
+    public init(bookmark: Bookmark, alreadyExisted: Bool) {
+        self.bookmark = bookmark
+        self.alreadyExisted = alreadyExisted
+    }
+}
+
 public protocol KarakeepAPI: Sendable {
     func me() async throws(KarakeepError) -> User
     func stats() async throws(KarakeepError) -> UserStats
@@ -19,17 +30,24 @@ public protocol KarakeepAPI: Sendable {
     /// Stores a file that belongs to no bookmark yet, and gives its id.
     func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String
     func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError)
+    /// Saves a link. One that is already there is not saved twice.
+    func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark
+    /// Puts a bookmark in a manual list.
+    func addBookmark(id: String, toList listID: String) async throws(KarakeepError)
 }
 
-/// A client that keeps no papers refuses these.
+/// A client that keeps no papers, or saves no links, refuses these.
 extension KarakeepAPI {
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
     public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String { throw .server(status: 501) }
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
+    public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
-/// Karakeep client. It reads, and it writes only highlights, and the details and PDF of arXiv papers.
+/// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, and the details and PDF of
+/// arXiv papers.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -147,6 +165,20 @@ public struct KarakeepClient: KarakeepAPI {
         _ = try await send(try request(method: "POST", path: path, body: ["id": id, "assetType": "pdf"]))
     }
 
+    public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
+        struct Reply: Decodable { let alreadyExists: Bool? }
+        let body = ["type": "link", "url": url.absoluteString]
+        let data = try await send(try request(method: "POST", path: "/api/v1/bookmarks", body: body))
+        return AddedBookmark(bookmark: try decode(Bookmark.self, from: data),
+                             alreadyExisted: try decode(Reply.self, from: data).alreadyExists ?? false)
+    }
+
+    public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) {
+        var request = request(path: "/api/v1/lists/\(Self.segment(listID))/bookmarks/\(Self.segment(id))", query: [])
+        request.httpMethod = "PUT"
+        _ = try await send(request)
+    }
+
     /// An authorised request for an asset's bytes; the caller fetches it.
     public func assetRequest(id: String) -> URLRequest {
         request(path: "/api/assets/\(Self.segment(id))", query: [])
@@ -253,7 +285,8 @@ public struct KarakeepClient: KarakeepAPI {
             throw .unreachable
         }
         let http = try Self.successful(response, isProbe: isProbe)
-        guard Self.contentType(http).contains("json") else { throw .notKarakeep }
+        // "No content" has no type to check.
+        guard http.statusCode == 204 || Self.contentType(http).contains("json") else { throw .notKarakeep }
         return data
     }
 

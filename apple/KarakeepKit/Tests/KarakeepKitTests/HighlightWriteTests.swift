@@ -20,7 +20,7 @@ private let stored = """
     """
 
 /// The body of the one request made, as JSON. A URLProtocol sees it as a stream.
-private func sentBody() throws -> [String: Any] {
+func sentBody() throws -> [String: Any] {
     let request = try #require(StubURLProtocol.requests.first)
     let stream = try #require(request.httpBodyStream)
     stream.open()

@@ -68,6 +68,40 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     /// Takes the held request so that a second one can be held too.
     func takeGate() -> CheckedContinuation<Void, Never>? { lock.withLock { gate.take() } }
 
+    private var linkResult: Result<AddedBookmark, KarakeepError> = .failure(.server(status: 501))
+    private var listError: KarakeepError?
+    private var readings: [Bookmark] = []
+    private var _filed: [String] = []
+    private var _links: [URL] = []
+    private var _reads = 0
+
+    func setLink(_ r: Result<AddedBookmark, KarakeepError>) { lock.withLock { linkResult = r } }
+    func setListError(_ e: KarakeepError?) { lock.withLock { listError = e } }
+    /// What each look at one bookmark gives, in turn; the last is given again.
+    func setReadings(_ b: [Bookmark]) { lock.withLock { readings = b } }
+    func setTags(_ t: [KarakeepKit.Tag]) { lock.withLock { tagsResult = .success(t) } }
+    /// The bookmarks put in lists, as "bookmark>list".
+    var filed: [String] { lock.withLock { _filed } }
+    var links: [URL] { lock.withLock { _links } }
+    var reads: Int { lock.withLock { _reads } }
+
+    func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
+        try lock.withLock { _links.append(url); return linkResult }.get()
+    }
+
+    func addBookmark(id: String, toList list: String) async throws(KarakeepError) {
+        if let error = lock.withLock({ () -> KarakeepError? in _filed.append("\(id)>\(list)"); return listError }) { throw error }
+    }
+
+    func bookmark(id: String) async throws(KarakeepError) -> Bookmark {
+        let next = lock.withLock { () -> Bookmark? in
+            _reads += 1
+            return readings.count > 1 ? readings.removeFirst() : readings.first
+        }
+        guard let next else { throw .server(status: 500) }
+        return next
+    }
+
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
     func me() async throws(KarakeepError) -> User { User(id: "u", name: "U") }
     func pdfData(id: String) async throws(KarakeepError) -> Data { throw .server(status: 404) }
@@ -377,6 +411,225 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         library.selection = .tag("t2")
         #expect(library.title == "beta")
         #expect(library.count == 9)
+    }
+}
+
+private let address = URL(string: "https://example.test/new")!
+
+private func saved(_ id: String = "new", crawl: String? = "pending", tagging: String? = "pending",
+                   title: String? = nil, tags: [TagRef] = []) -> Bookmark {
+    Bookmark(id: id, createdAt: Date(timeIntervalSince1970: 0), title: title, tags: tags,
+             content: .link(LinkContent(url: address, crawlStatus: crawl)), taggingStatus: tagging)
+}
+
+private func waitUntil(_ condition: @MainActor () -> Bool) async {
+    for _ in 0..<200 where await !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+}
+
+@MainActor
+@Suite struct AddLinkLibraryTests {
+    private func setUp(existed: Bool = false, bookmark: Bookmark = saved(), delays: [Duration] = [],
+                       notice: Duration = .seconds(60)) async -> (LibraryStub, Library) {
+        let stub = LibraryStub(page: .success(threePage))
+        stub.setLink(.success(AddedBookmark(bookmark: bookmark, alreadyExisted: existed)))
+        let library = Library(client: stub, followUpDelays: delays, noticeDuration: notice)
+        await library.load()
+        return (stub, library)
+    }
+
+    @Test func aNewLinkGoesToTheTopAndIsChosen() async throws {
+        let (stub, library) = await setUp()
+        try await library.add(address)
+        #expect(stub.links == [address])
+        #expect(stub.filed.isEmpty)
+        #expect(library.selection == .all)
+        #expect(library.bookmarks.map(\.id) == ["new", "a", "b", "c"])
+        #expect(library.selectedBookmarkID == "new")
+        #expect(library.added?.id == "new")
+        #expect(library.alreadySaved == nil)
+        // Reloaded, so that the totals are the server's.
+        await waitUntil { stub.statsCalls == 2 }
+        #expect(stub.statsCalls == 2)
+    }
+
+    @Test func fromATagItGoesToAll() async throws {
+        let (_, library) = await setUp()
+        library.selection = .tag("t1")
+        await library.load()
+        try await library.add(address)
+        #expect(library.selection == .all)
+        #expect(library.selectedBookmarkID == "new")
+        #expect(library.selectedBookmark?.id == "new")
+    }
+
+    @Test func withAListItIsPutThereAndTheListIsChosen() async throws {
+        let (stub, library) = await setUp()
+        library.selection = .tag("t1")
+        try await library.add(address, to: "l1")
+        #expect(stub.filed == ["new>l1"])
+        #expect(library.selection == .list("l1"))
+        #expect(library.selectedBookmarkID == "new")
+    }
+
+    @Test func theListOnScreenKeepsItAtItsTop() async throws {
+        let (_, library) = await setUp()
+        library.selection = .list("l1")
+        await library.load()
+        try await library.add(address, to: "l1")
+        #expect(library.selection == .list("l1"))
+        #expect(library.bookmarks.first?.id == "new")
+    }
+
+    @Test func allShowsWhatWasPutInAList() async throws {
+        let (stub, library) = await setUp()
+        try await library.add(address, to: "l1")
+        #expect(stub.filed == ["new>l1"])
+        #expect(library.selection == .all)
+        #expect(library.bookmarks.first?.id == "new")
+    }
+
+    @Test func oneAlreadyThereIsNotDoubled() async throws {
+        let (_, library) = await setUp(existed: true, bookmark: saved("b", crawl: "success", tagging: "success"))
+        try await library.add(address)
+        #expect(library.bookmarks.map(\.id) == ["b", "a", "c"])
+        #expect(library.selectedBookmarkID == "b")
+        #expect(library.alreadySaved == "b")
+    }
+
+    @Test func theNoticeEndsByItself() async throws {
+        let (_, library) = await setUp(existed: true, notice: .milliseconds(20))
+        try await library.add(address)
+        #expect(library.alreadySaved == "new")
+        await waitUntil { library.alreadySaved == nil }
+        #expect(library.alreadySaved == nil)
+    }
+
+    @Test func choosingSomethingElseEndsTheNotice() async throws {
+        let (_, library) = await setUp(existed: true)
+        try await library.add(address)
+        library.selectedBookmarkID = "new"
+        #expect(library.alreadySaved == "new")
+        library.selectedBookmarkID = "a"
+        #expect(library.alreadySaved == nil)
+        try await library.add(address)
+        library.selection = .tag("t1")
+        #expect(library.alreadySaved == nil)
+    }
+
+    @Test(arguments: [(KarakeepError.unauthorized, "This API key isn't allowed to add links."),
+                      (.server(status: 500), "The server had a problem (error 500).")])
+    func aRefusedLinkChangesNothing(error: KarakeepError, message: String) async {
+        let (stub, library) = await setUp()
+        stub.setLink(.failure(error))
+        library.selectedBookmarkID = "b"
+        await #expect(throws: AddFailure.link(error)) { try await library.add(address, to: "l1") }
+        #expect(AddFailure.link(error).message == message)
+        #expect(stub.filed.isEmpty)
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c"])
+        #expect(library.selectedBookmarkID == "b")
+        #expect(library.added == nil)
+    }
+
+    @Test func aListFailureLeavesTheSelectionAlone() async throws {
+        let (stub, library) = await setUp()
+        stub.setListError(.server(status: 500))
+        library.selection = .tag("t1")
+        await library.load()
+        await #expect(throws: AddFailure.list(.server(status: 500))) { try await library.add(address, to: "l1") }
+        #expect(AddFailure.list(.server(status: 500)).message
+                == "The link was saved, but couldn't be put in the list. The server had a problem (error 500).")
+        #expect(library.selection == .tag("t1"))
+        #expect(library.selectedBookmarkID == nil)
+
+        // Trying again: the server now has it, which is no news to whoever just saved it.
+        stub.setListError(nil)
+        stub.setLink(.success(AddedBookmark(bookmark: saved(), alreadyExisted: true)))
+        try await library.add(address, to: "l1")
+        #expect(stub.filed == ["new>l1", "new>l1"])
+        #expect(library.selection == .list("l1"))
+        #expect(library.alreadySaved == nil)
+    }
+
+    @Test func aListFailureInAllStillShowsTheLink() async {
+        let (stub, library) = await setUp()
+        stub.setListError(.unreachable)
+        await #expect(throws: AddFailure.list(.unreachable)) { try await library.add(address, to: "l1") }
+        #expect(library.selection == .all)
+        #expect(library.bookmarks.first?.id == "new")
+        #expect(library.selectedBookmarkID == "new")
+    }
+
+    @Test func aLoadAlreadyRunningCannotLoseIt() async throws {
+        let (stub, library) = await setUp()
+        stub.holdNextCall()
+        let older = Task { await library.load() }
+        await stub.waitUntilCalled()
+        // The server has it by the time of the reload.
+        stub.setPage(.success(Page(items: [saved(), bookmark("a")], nextCursor: nil)))
+        stub.holdNextCall()
+        try await library.add(address)
+        let olderGate = stub.takeGate()
+        olderGate?.resume()
+        await older.value
+        #expect(library.bookmarks.first?.id == "new")
+        await stub.waitUntilCalled()
+        stub.release()
+        await waitUntil { library.phase == .loaded }
+        #expect(library.bookmarks.map(\.id) == ["new", "a"])
+    }
+
+    @Test func itIsAskedForUntilReadAndTagged() async throws {
+        let (stub, library) = await setUp(delays: Array(repeating: .milliseconds(1), count: 9))
+        let done = saved(crawl: "success", tagging: "success", title: "Read")
+        stub.setReadings([saved(), saved(crawl: "success", title: "Half"), done])
+        stub.setPage(.success(Page(items: [saved()], nextCursor: nil)))
+        try await library.add(address)
+        await waitUntil { library.selectedBookmark?.title == "Read" }
+        #expect(library.selectedBookmark == done)
+        #expect(library.added == done)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(stub.reads == 3)
+    }
+
+    @Test func itGivesUpAtTheEndOfTheDelays() async throws {
+        let (stub, library) = await setUp(delays: Array(repeating: .milliseconds(1), count: 3))
+        stub.setReadings([saved()])
+        try await library.add(address)
+        await waitUntil { stub.reads == 3 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(stub.reads == 3)
+    }
+
+    @Test func unknownTagsAreFetched() async throws {
+        let (stub, library) = await setUp(delays: [.milliseconds(1)])
+        stub.setReadings([saved(crawl: "success", tagging: "success", tags: [TagRef(id: "t9", name: "maps")])])
+        stub.setTags(someTags + [KarakeepKit.Tag(id: "t9", name: "maps", numBookmarks: 1)])
+        #expect(library.tags.count == 4)
+        try await library.add(address)
+        await waitUntil { library.tags.count == 5 }
+        #expect(library.tags.contains { $0.id == "t9" })
+        #expect(stub.tagsCalls == 2)
+    }
+
+    @Test func theAddedOneShowsWhileTheListDoesNot() async throws {
+        let (_, library) = await setUp()
+        library.selection = .tag("t1")
+        try await library.add(address)
+        #expect(library.bookmarks.isEmpty)
+        #expect(library.selectedBookmark?.id == "new")
+        // Still, when the page leaves it far down.
+        await library.load()
+        #expect(library.selectedBookmark?.id == "new")
+    }
+
+    @Test func onlyManualListsCanBeChosen() async {
+        let stub = LibraryStub()
+        stub.setLists(.success([list("l2", "Reading"), list("l3", "Papers", parent: "l2"),
+                                BookmarkList(id: "s", name: "Smart", type: "smart"), list("l1", "Projects")]))
+        let library = Library(client: stub)
+        await library.load()
+        #expect(library.manualLists.map(\.list.id) == ["l1", "l2", "l3"])
+        #expect(library.manualLists.map(\.depth) == [0, 0, 1])
     }
 }
 

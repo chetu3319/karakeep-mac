@@ -12,11 +12,11 @@ struct ReconnectView: View {
                 .font(.kk.callout)
                 .foregroundStyle(Color.kk.ink)
             HStack(spacing: Metrics.space3) {
-                Button("Retry") { Task { await session.retry() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.kk.signal)
-                    .keyboardShortcut(.defaultAction)
                 Button("Sign out") { session.signOut() }
+                    .buttonStyle(KeyButtonStyle())
+                Button("Retry") { Task { await session.retry() } }
+                    .buttonStyle(KeyButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .frame(maxWidth: 480, alignment: .leading)
