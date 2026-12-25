@@ -120,8 +120,8 @@ struct FailureLine: View {
                 .foregroundStyle(Color.kk.ink)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Metrics.space2) {
-                Button("Try again", action: retry)
                 Button("Discard", action: discard)
+                Button("Try again", action: retry)
             }
             .buttonStyle(KeyButtonStyle())
             .controlSize(.small)
@@ -161,8 +161,8 @@ struct HighlightStrip: View {
             if let mark = failed.first, let failure = mark.failure {
                 HStack(spacing: Metrics.space3) {
                     line(failed.count > 1 ? "\(failure.message) (1 of \(failed.count))" : failure.message)
-                    Button("Try again") { reader.retry(mark.id) }
                     Button("Discard") { reader.discard(mark.id) }
+                    Button("Try again") { reader.retry(mark.id) }
                 }
                 .buttonStyle(KeyButtonStyle())
                 .controlSize(.small)
