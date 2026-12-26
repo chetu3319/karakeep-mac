@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KarakeepKit
 import SwiftUI
@@ -225,3 +226,4 @@ private struct Arriving: ViewModifier {
             .onAppear { withAnimation(.snappy(duration: 0.18)) { hasArrived = true } }
     }
 }
+#endif

@@ -16,6 +16,17 @@ struct SignInView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        form
+        #else
+        // Centred until the keyboard leaves too little room, then scrolled.
+        ScrollView { form }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
+        #endif
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: Metrics.space6) {
             SectionHeader(number: 1, kicker: "Sign in", title: "Karakeep")
             Text("Read it, mark it, keep it.")
@@ -29,6 +40,10 @@ struct SignInView: View {
                         .labelsHidden()
                         .textContentType(.URL)
                         .autocorrectionDisabled()
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        #endif
                 }
                 GridRow {
                     label("API key")

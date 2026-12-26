@@ -14,7 +14,9 @@ struct SettingsView: View {
                     .foregroundStyle(Color.kk.inkMuted)
             }
         }
+        #if os(macOS)
         .frame(width: 600, height: 420)
+        #endif
         .background(Color.kk.paper)
     }
 }

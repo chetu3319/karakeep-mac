@@ -12,6 +12,21 @@ struct WebSource: Sendable {
     static let live = WebSource(dataStore: { .default() }, load: { $0.load($1) })
 }
 
+#if DEBUG
+extension WebSource {
+    /// For the sample library: every address gets the same page, with the words its link's highlight quotes.
+    static let sample = WebSource(dataStore: { .nonPersistent() }, load: {
+        $0.loadSimulatedRequest($1, responseHTML: """
+            <!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+            <body style="max-width: 36em; margin: auto; padding: 16px; font: -apple-system-body; color-scheme: light dark">
+            <h1>A page of the sample library</h1>
+            <p>A short collection of habits for screens that stay out of the way until you need them.</p>
+            \(String(repeating: "<p>Nothing here was fetched from any site. This line is only here to be scrolled past.</p>", count: 40))
+            """)
+    })
+}
+#endif
+
 extension EnvironmentValues {
     @Entry var webSource = WebSource.live
 }
@@ -89,6 +104,9 @@ final class BrowserPage: NSObject {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.mediaTypesRequiringUserActionForPlayback = .audio
         configuration.userContentController.addUserScript(PageMarks.script)
+        #if os(iOS)
+        configuration.allowsInlineMediaPlayback = true
+        #endif
         webView = MarkedWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         super.init()
@@ -249,6 +267,7 @@ final class BrowserPage: NSObject {
     }
 }
 
+#if os(macOS)
 /// A web view whose right-click menu can be added to.
 final class MarkedWebView: WKWebView {
     var addToMenu: (NSMenu) -> Void = { _ in }
@@ -258,6 +277,9 @@ final class MarkedWebView: WKWebView {
         addToMenu(menu)
     }
 }
+#else
+typealias MarkedWebView = WKWebView
+#endif
 
 extension BrowserPage: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

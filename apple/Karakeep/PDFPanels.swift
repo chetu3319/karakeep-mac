@@ -139,6 +139,7 @@ extension HighlightKeeper.Failure {
     }
 }
 
+#if os(macOS)
 /// Under the pages: what the reader should know about the highlights.
 struct HighlightStrip: View {
     let reader: HighlightKeeper
@@ -189,6 +190,8 @@ struct HighlightStrip: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+#endif
 
 /// The quotes and notes of highlights whose words aren't in this file.
 struct UnplacedList: View {

@@ -86,21 +86,49 @@ struct BookmarkListView: View {
         }
     }
 
+    /// The Mac's table insets its rows by 8 pt itself.
+    private static var rowInsets: EdgeInsets {
+        #if os(macOS)
+        EdgeInsets()
+        #else
+        EdgeInsets(top: 0, leading: Metrics.space2, bottom: 0, trailing: Metrics.space2)
+        #endif
+    }
+
+    private var swipeAnimation: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
+
     private var rows: some View {
         List(selection: $library.selectedBookmarkID) {
             ForEach(library.bookmarks) { bookmark in
                 VStack(spacing: Metrics.space1) {
                     SwipedRow(id: bookmark.id, swipe: swipe, delete: { delete(bookmark) }) {
                         BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID)
+                            #if os(iOS)
+                            // While a row is open, a tap only puts it back.
+                            .overlay {
+                                if swipe.id != nil {
+                                    Color.clear
+                                        .contentShape(Rectangle())
+                                        .onTapGesture { withAnimation(swipeAnimation) { swipe.close() } }
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            #endif
                     }
+                    #if os(iOS)
+                    .gesture(RowPan(id: bookmark.id, swipe: swipe, animation: swipeAnimation))
+                    #endif
                     // Outside the row's box, and lined up with its text. It stays where it is when the row is swiped.
                     DottedRule(.sub)
                         .padding(.horizontal, Metrics.space2)
                         .opacity(bookmark.id == library.bookmarks.last?.id ? 0 : 1)
                 }
                 .padding(.top, Metrics.space1)
+                #if os(macOS)
                 .background(SystemSelectionHidden())
-                .listRowInsets(EdgeInsets())
+                #endif
+                // On iPad the clear row background is what hides the system's own selection.
+                .listRowInsets(Self.rowInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
@@ -110,15 +138,24 @@ struct BookmarkListView: View {
                     .foregroundStyle(Color.kk.inkMuted)
                     .padding(.vertical, Metrics.space3)
                     .padding(.horizontal, Metrics.space2)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(Self.rowInsets)
                     .listRowSeparator(.hidden)
+                    #if os(iOS)
+                    .listRowBackground(Color.clear)
+                    #endif
                     .selectionDisabled()
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(RowSwipeReader(swipe: swipe, ids: library.bookmarks.map(\.id),
-                                   animation: reduceMotion ? nil : .snappy(duration: 0.25)))
+        #if os(macOS)
+        .background(RowSwipeReader(swipe: swipe, ids: library.bookmarks.map(\.id), animation: swipeAnimation))
+        #else
+        .onScrollPhaseChange { if $1 == .interacting { withAnimation(swipeAnimation) { swipe.close() } } }
+        .onChange(of: library.selectedBookmarkID) { swipe.close() }
+        // In a task of its own: a redraw while it loads must not cancel it.
+        .refreshable { await Task { await library.load() }.value }
+        #endif
         .onChange(of: library.selection) { swipe.close() }
     }
 

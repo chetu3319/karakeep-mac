@@ -23,7 +23,7 @@ struct AccountCardView: View {
                     .foregroundStyle(Color.kk.inkMuted)
                 card
             }
-            .frame(width: 520)
+            .frame(maxWidth: 520)
             Button("Sign out") { session.signOut() }
                 .buttonStyle(KeyButtonStyle())
         }

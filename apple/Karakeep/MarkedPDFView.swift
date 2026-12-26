@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KarakeepKit
 import PDFKit
@@ -586,3 +587,4 @@ private final class PDFLinks: NSObject, @MainActor PDFViewDelegate {
     /// A link to another file goes nowhere.
     func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {}
 }
+#endif

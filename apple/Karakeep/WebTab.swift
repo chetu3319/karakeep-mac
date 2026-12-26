@@ -1,5 +1,6 @@
 import KarakeepKit
 import SwiftUI
+import WebKit
 
 /// The page of one bookmark.
 struct WebLink: Hashable {
@@ -119,6 +120,13 @@ private struct WebSurface: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        pane
+        .overlay { if let failure = page.failure { problem(failure) } }
+        .overlay(alignment: .top) { if page.isLoading { ProgressLine(value: page.progress) } }
+    }
+
+    @ViewBuilder private var pane: some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             GeometryReader { pane in
                 WebViewHost(page: page, reader: reader, items: reader.items, openID: reader.openID,
@@ -130,8 +138,14 @@ private struct WebSurface: View {
             }
             HighlightStrip(reader: reader)
         }
-        .overlay { if let failure = page.failure { problem(failure) } }
-        .overlay(alignment: .top) { if page.isLoading { ProgressLine(value: page.progress) } }
+        #else
+        GeometryReader { pane in
+            WebViewHost(page: page, items: reader.items, topInset: pane.safeAreaInsets.top,
+                        isActive: page.isActive, hasPainted: page.hasPainted)
+                // Under the toolbar, as in Safari, but not under a sidebar at the side.
+                .ignoresSafeArea(.container, edges: .vertical)
+        }
+        #endif
     }
 
     private func problem(_ failure: WebFailure) -> some View {
@@ -179,6 +193,7 @@ private struct ProgressLine: View {
     }
 }
 
+#if os(macOS)
 private struct WebViewHost: NSViewRepresentable {
     let page: BrowserPage
     let reader: WebReader
@@ -203,6 +218,31 @@ private struct WebViewHost: NSViewRepresentable {
         view.update(items)
     }
 }
+#else
+private struct WebViewHost: UIViewRepresentable {
+    let page: BrowserPage
+    // Passed in so that a change to any of them updates the view.
+    let items: [PageMarks.Item]
+    /// How much of the top lies under the toolbar. The page starts below it and scrolls beneath it.
+    let topInset: CGFloat
+    let isActive: Bool
+    let hasPainted: Bool
+
+    func makeUIView(context: Context) -> WKWebView {
+        page.webView.isOpaque = false
+        return page.webView
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        view.obscuredContentInsets = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+        // A hidden web view is treated like a background tab.
+        view.isHidden = !isActive
+        // The pane shows through until there is something to see, rather than white.
+        view.alpha = hasPainted ? 1 : 0
+        page.items = items
+    }
+}
+#endif
 
 // MARK: Menu commands
 

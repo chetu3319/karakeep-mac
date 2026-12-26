@@ -3,36 +3,71 @@ import SwiftUI
 
 @main
 struct KarakeepApp: App {
-    @State private var session = Session(store: KeychainCredentialStore())
+    @State private var session = Self.makeSession()
+
+    /// A debug build started with `-sampleLibrary` shows the invented preview bookmarks and contacts nothing.
+    static let usesSampleLibrary: Bool = {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-sampleLibrary")
+        #else
+        false
+        #endif
+    }()
+
+    /// The sample one is signed in to the preview stub, and leaves the Keychain alone.
+    private static func makeSession() -> Session {
+        #if DEBUG
+        if usesSampleLibrary { return PreviewSession.make(signedIn: true) }
+        #endif
+        return Session(store: KeychainCredentialStore())
+    }
+
+    private static var webSource: WebSource {
+        #if DEBUG
+        if usesSampleLibrary { return .sample }
+        #endif
+        return .live
+    }
 
     /// The hosted tests run inside this app; they must not sign in to the saved server.
     static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     /// Contacts the sites of bookmarked links, so never while testing.
-    static let linkDetails: (any LinkDetailsProviding)? = isHostingTests ? nil : LinkDetailsService()
+    static let linkDetails: (any LinkDetailsProviding)? = isHostingTests || usesSampleLibrary ? nil : LinkDetailsService()
 
     /// Papers' details and files. Saves them in Karakeep too, so never while testing.
-    static let arxiv: (any ArxivProviding)? = isHostingTests ? nil : ArxivService()
+    static let arxiv: (any ArxivProviding)? = isHostingTests || usesSampleLibrary ? nil : ArxivService()
 
     var body: some Scene {
-        Window("Karakeep", id: "main") {
-            RootView()
-                .environment(session)
-                .environment(\.linkDetails, Self.linkDetails)
-                .task {
-                    if !Self.isHostingTests { await session.restore() }
-                }
-        }
-        .defaultSize(width: 960, height: 660)
-        .commands {
-            AddLinkCommands()
-            WebCommands()
-            HighlightCommands()
-        }
+        #if os(macOS)
+        Window("Karakeep", id: "main") { root }
+            .defaultSize(width: 960, height: 660)
+            .commands {
+                AddLinkCommands()
+                WebCommands()
+                HighlightCommands()
+            }
 
         Settings {
             SettingsView()
                 .environment(session)
         }
+        #else
+        WindowGroup { root }
+            .commands {
+                AddLinkCommands()
+                WebCommands()
+            }
+        #endif
+    }
+
+    private var root: some View {
+        RootView()
+            .environment(session)
+            .environment(\.linkDetails, Self.linkDetails)
+            .environment(\.webSource, Self.webSource)
+            .task {
+                if !Self.isHostingTests { await session.restore() }
+            }
     }
 }

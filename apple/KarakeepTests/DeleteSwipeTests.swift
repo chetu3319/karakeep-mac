@@ -53,6 +53,19 @@ private struct Refusing: KarakeepAPI {
         #expect(swipe.id == nil && swipe.offset == 0)
     }
 
+    /// A finger's last step before lifting is often nothing, so its speed is given.
+    @Test func aFlickIsJudgedByTheSpeedGiven() {
+        let swipe = RowSwipe()
+        for (distance, speed, opens) in [(-10, -8, true), (-40, 8, false), (-40, 0, true), (-10, 0, false)] as [(CGFloat, CGFloat, Bool)] {
+            swipe.close()
+            swipe.begin("a")
+            swipe.move(by: distance)
+            swipe.move(by: 0)
+            swipe.end(speed: speed)
+            #expect(swipe.offset == (opens ? -RowSwipe.reveal : 0), "\(distance) \(speed)")
+        }
+    }
+
     @Test func swipingShowsTheKeyAndPressingItDeletes() async throws {
         let library = PreviewSession.makeLibrary()
         let window = try await show(library)

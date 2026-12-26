@@ -47,7 +47,10 @@ enum PageMarks {
             suffix = mark.stored?.suffix ?? mark.quote?.suffix ?? ""
             at = place ?? -1
             color = mark.color
+            // Notes can't be opened on iPad yet, so no dot there invites a tap.
+            #if os(macOS)
             hasNote = mark.note != nil
+            #endif
             isPending = mark.isPending
         }
 

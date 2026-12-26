@@ -13,6 +13,9 @@ struct LibraryView: View {
         } content: {
             BookmarkListView(library: library)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
                 .toolbar {
                     ToolbarItem {
                         Button("Add Link…", systemImage: "plus") { isAddingLink = true }
@@ -21,6 +24,9 @@ struct LibraryView: View {
                 }
         } detail: {
             DetailView(library: library)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
         }
         .navigationTitle("Karakeep")
         .sheet(isPresented: $isAddingLink) { AddLinkSheet(library: library) }

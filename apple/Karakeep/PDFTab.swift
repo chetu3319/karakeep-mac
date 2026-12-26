@@ -65,6 +65,7 @@ struct PDFReaderView: View {
     }
 
     private func pages(_ document: PDFDocument) -> some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             GeometryReader { pane in
                 PDFSurface(reader: reader, document: document, marks: reader.marks,
@@ -76,6 +77,11 @@ struct PDFReaderView: View {
             }
             HighlightStrip(reader: reader)
         }
+        #else
+        PDFSurface(document: document, isActive: isActive)
+            // Under the toolbar, as the web page is.
+            .ignoresSafeArea(.container, edges: .vertical)
+        #endif
     }
 }
 
@@ -110,6 +116,7 @@ private struct PDFProblem: View {
     }
 }
 
+#if os(macOS)
 private struct PDFSurface: NSViewRepresentable {
     let reader: PDFReader
     let document: PDFDocument
@@ -135,6 +142,29 @@ private struct PDFSurface: NSViewRepresentable {
         view.follow(selectionsUsed: selectionsUsed)
     }
 }
+#else
+/// PDFKit's own viewer. Highlights are drawn in it in a later part.
+private struct PDFSurface: UIViewRepresentable {
+    let document: PDFDocument
+    let isActive: Bool
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = UIColor(Color.kk.paperSunk)
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        view.isHidden = !isActive
+        guard view.document !== document else { return }
+        view.document = document
+        // After the document, so that it is fitted to the width.
+        view.autoScales = true
+    }
+}
+#endif
 
 #Preview("PDF, light") { PDFPreview() }
 #Preview("PDF, dark") { PDFPreview().preferredColorScheme(.dark) }

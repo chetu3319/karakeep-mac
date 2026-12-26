@@ -15,6 +15,10 @@ struct AddLinkSheet: View {
     /// The text last changed by more than a keystroke, so the address is whole.
     @State private var isPasted = true
     @FocusState private var isTyping: Bool
+    #if os(iOS)
+    /// How tall the form is, for the sheet to fit it. A first guess until it is laid out.
+    @State private var height: CGFloat = 520
+    #endif
 
     init(library: Library, text: String = "", failure: AddFailure? = nil) {
         self.library = library
@@ -32,14 +36,7 @@ struct AddLinkSheet: View {
     private var isSaving: Bool { saving != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.space6) {
-            heading
-            clipping
-            if let failure { warning(failure.message) }
-            keys
-        }
-        .padding(Metrics.space8)
-        .frame(width: 420)
+        sheet
         .background(Color.kk.paperRaised)
         .onAppear { isTyping = true }
         .onDisappear { saving?.cancel() }
@@ -48,6 +45,30 @@ struct AddLinkSheet: View {
     }
 
     // MARK: Parts
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Metrics.space6) {
+            heading
+            clipping
+            if let failure { warning(failure.message) }
+            keys
+        }
+        .padding(Metrics.space8)
+    }
+
+    @ViewBuilder private var sheet: some View {
+        #if os(macOS)
+        form.frame(width: 420)
+        #else
+        // As large as the Mac's, and scrolled when the keyboard leaves less.
+        ScrollView { form }
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { height = $1 }
+            .frame(idealWidth: 420, maxWidth: 420, idealHeight: height)
+            .presentationSizing(.fitted)
+            .presentationBackground(Color.kk.paperRaised)
+        #endif
+    }
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: Metrics.space3) {
@@ -95,6 +116,16 @@ struct AddLinkSheet: View {
             .autocorrectionDisabled()
             .focused($isTyping)
             .onSubmit(save)
+            #if os(iOS)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            // In a field of several lines Return only breaks the line here, so it is taken to mean Save. A pasted break is not.
+            .onChange(of: text) {
+                guard $1.count == $0.count + 1, $1.filter(\.isNewline).count > $0.filter(\.isNewline).count else { return }
+                text = $0
+                save()
+            }
+            #endif
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("Paste a link")

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KarakeepKit
 import SwiftUI
@@ -536,3 +537,4 @@ struct NoteEditor: View {
             .background(Color.kk.paperSunk, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
     }
 }
+#endif
