@@ -61,6 +61,7 @@ struct DetailView: View {
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
+                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading) } }
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     // The picker has a container of its own, and the toolbar's would show round it.
                     .sharedBackgroundVisibility(.hidden)
@@ -98,6 +99,7 @@ struct ReadingControls: View {
                     .containerBackground(.clear, for: .navigation)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading) } }
                         // For the page or file. Once expanded it stays beside Details as well, as the way back.
                         if tab == .web || isExpanded {
                             ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: $isExpanded) }
@@ -109,6 +111,32 @@ struct ReadingControls: View {
             // Room for the glass's shadow, which would be cut off at the bar's own edges. Only the bar takes touches.
             .frame(width: 360, height: 130)
             .contentShape(.interaction, CornerBar())
+        }
+    }
+}
+
+/// What the Mac has in a page's right-click menu.
+private struct ReadingMenu: View {
+    let reading: Reading
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
+    private var page: BrowserPage? { onScreen?.page }
+    @AppStorage(NotesBeside.key) private var notesBeside = false
+    @AppStorage(OriginalPageColors.key) private var originalColors = false
+
+    var body: some View {
+        Menu("More", systemImage: "ellipsis") {
+            switch reading {
+            case .web:
+                Button("Back", systemImage: "chevron.backward") { page?.goBack() }
+                    .disabled(page?.canGoBackOrDismiss != true)
+                Button("Forward", systemImage: "chevron.forward") { page?.goForward() }
+                    .disabled(page?.canGoForward != true)
+                Button("Reload Page", systemImage: "arrow.clockwise") { page?.reload() }
+                    .disabled(page == nil)
+            case .pdf:
+                Toggle(NotesBeside.title, isOn: $notesBeside)
+                Toggle(OriginalPageColors.title, isOn: $originalColors)
+            }
         }
     }
 }

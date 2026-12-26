@@ -7,7 +7,19 @@ import UIKit
 @Observable @MainActor
 final class NotePlace {
     var lines: [CGRect] = []
+    /// Where its card is beside a PDF's page, to be edited there.
+    var card: Card?
+    /// Of the open note, for the cards after it to make way.
+    @ObservationIgnored var height: CGFloat = 0 {
+        didSet { if height != oldValue { resized() } }
+    }
+    @ObservationIgnored var resized: () -> Void = {}
     @ObservationIgnored var scroll: (CGFloat) -> Void = { _ in }
+
+    struct Card: Equatable {
+        let frame: CGRect
+        let side: NoteGeometry.Side
+    }
 }
 
 /// The open note over a web page or a PDF. It goes where its words go, and stays clear of the keyboard.
@@ -23,6 +35,8 @@ struct TouchNote: View {
     @State private var window = CGSize.zero
 
     private static let width: CGFloat = 304
+    /// The four colours, each a finger's size.
+    private static let narrowest: CGFloat = 180
     private static let gap: CGFloat = 8
 
     /// About how much of the window it takes, turned as the iPad is now.
@@ -40,13 +54,17 @@ struct TouchNote: View {
             // Never under the keyboard, wherever the words are.
             let isTyping = pane.safeAreaInsets.bottom > 100
             if let id = reader.openID, let first = place.lines.first, let last = place.lines.last {
-                let width = min(Self.width, pane.size.width - 2 * Self.gap)
-                let x = max(Self.gap, min(last.maxX - width / 2, pane.size.width - width - Self.gap)).rounded()
-                let wanted = isBelow ? last.maxY - top + Self.gap : first.minY - top - Self.gap - height
+                let card = place.card
+                let width = card.map { max(Self.narrowest, $0.frame.width) } ?? min(Self.width, pane.size.width - 2 * Self.gap)
+                let left = card.map { $0.side == .right ? $0.frame.maxX - width : $0.frame.minX } ?? last.maxX - width / 2
+                let x = max(Self.gap, min(left, pane.size.width - width - Self.gap)).rounded()
+                let wanted = card.map { $0.frame.minY - top }
+                    ?? (isBelow ? last.maxY - top + Self.gap : first.minY - top - Self.gap - height)
                 let y = isTyping ? min(wanted, pane.size.height - Self.gap - height) : wanted
                 NoteEditor(reader: reader, id: id, width: width, floating: true) {}
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-                    .modifier(Arriving(from: UnitPoint(x: min(max((last.maxX - x) / width, 0), 1), y: isBelow ? 0 : 1)))
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { (height, place.height) = ($0, $0) }
+                    .modifier(Arriving(from: card.map { UnitPoint(x: $0.side == .right ? 0 : 1, y: 0) }
+                        ?? UnitPoint(x: min(max((last.maxX - x) / width, 0), 1), y: isBelow ? 0 : 1)))
                     .id(id)
                     .offset(x: x, y: y)
                     .onChange(of: Occasion(id: id, room: pane.size.height, isMeasured: height > 0), initial: true) {
@@ -56,7 +74,7 @@ struct TouchNote: View {
                         settle(first: first.minY - top, last: last.maxY - top, room: pane.size.height - coming)
                     }
                     .onChange(of: last.maxY) {
-                        guard isTyping, isBelow else { return }
+                        guard isTyping, isBelow, card == nil else { return }
                         let needed = height + 2 * Self.gap
                         let fits = last.maxY - top + needed <= pane.size.height + 1
                         if isMakingRoom {
@@ -72,7 +90,7 @@ struct TouchNote: View {
             return CGSize(width: $0.frame(in: .global).maxX, height: $0.size.height + insets.top + insets.bottom)
         } action: { window = $0 }
         .background { OutsideTouches { reader.closeNote(save: true) }.allowsHitTesting(false) }
-        .onChange(of: reader.openID) { if $1 == nil { (height, isMakingRoom) = (0, false) } }
+        .onChange(of: reader.openID) { if $1 == nil { (height, isMakingRoom, place.height) = (0, false, 0) } }
     }
 
     /// Under the last line or over the first, so the words stay in sight. Where neither has room, the page is scrolled to make it,
@@ -81,6 +99,11 @@ struct TouchNote: View {
         // An editor grows as it is typed in.
         let needed = height + 2 * Self.gap
         isMakingRoom = false
+        if place.card != nil {
+            // Beside the page it covers no words. They only have to come clear of the keyboard.
+            if last + Self.gap > room { place.scroll(last + Self.gap - room) }
+            return
+        }
         if room - last >= needed { isBelow = true; return }
         let hidden = max(0, last + Self.gap - room)
         if first - hidden >= needed {

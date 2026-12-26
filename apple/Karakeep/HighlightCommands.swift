@@ -49,11 +49,9 @@ struct HighlightCommands: Commands {
                 .disabled(actions?.canHighlight != true)
         }
         CommandGroup(before: .toolbar) {
-            #if os(macOS)
             Toggle(NotesBeside.title, isOn: $notesBeside)
                 .keyboardShortcut("b", modifiers: [.control, .command])
                 .disabled(!(actions?.reader is PDFReader))
-            #endif
             Toggle(OriginalPageColors.title, isOn: $originalColors)
                 .disabled(!(actions?.reader is PDFReader))
             Divider()

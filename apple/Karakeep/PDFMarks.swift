@@ -142,6 +142,22 @@ extension PDFView {
     }
 }
 
+extension PDFPage {
+    /// Its box as it is shown, turned if the page is.
+    var shownBox: CGRect { bounds(for: .cropBox).applying(transform(for: .cropBox)) }
+}
+
+extension NoteGeometry {
+    /// The page a mark's note belongs to, its lines there, and the side the note goes.
+    static func place(of all: [MarkAnnotation]) -> (page: PDFPage, lines: [CGRect], side: Side)? {
+        guard let page = all.first?.page else { return nil }
+        let lines = all.filter { $0.page === page }.map(\.line)
+        let turn = page.transform(for: .cropBox)
+        let box = lines.reduce(CGRect.null) { $0.union($1.applying(turn)) }
+        return (page, lines, side(of: box, page: page.shownBox))
+    }
+}
+
 /// Which links leave the app. Its own object: as its own delegate, `PDFView` calls itself for ever.
 @MainActor final class PDFLinks: NSObject, @MainActor PDFViewDelegate {
     func pdfViewWillClick(onLink sender: PDFView, with url: URL) {

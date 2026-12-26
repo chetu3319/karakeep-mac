@@ -40,7 +40,14 @@ Select text on a web page or in a PDF, and the system's own menu starts with the
 empty note. The page stays where it is, unless the keyboard would cover the words. PDFs are shown in
 `TouchPDFView.swift`, with dark pages in dark mode as on the Mac.
 
-Not yet: notes beside the page, several windows, iPhone, an app icon.
+The button with three dots, beside Details/Web, has what the Mac keeps in the right-click menu: Back,
+Forward and Reload for a web page, and Notes Beside the Page and Original Page Colors for a PDF. The cards
+beside a page are laid out by the same `NoteGeometry` as the Mac's, in `TouchNoteColumns.swift`; a card
+opens for editing where it is, and where there is no room there are markers.
+
+Different on purpose: the Mac shows a note when the pointer rests on its dot, and iPad when it is tapped.
+
+Not yet: iPhone, an app icon.
 
 ## Run the tests
 

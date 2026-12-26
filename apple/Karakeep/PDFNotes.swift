@@ -261,19 +261,7 @@ final class NoteView: NSView {
         let id: HighlightKeeper.Mark.ID
         let kind: Kind
     }
-    /// All that changes how it looks, so it is made again only for that.
-    struct Shown: Equatable {
-        let note: String
-        let color: HighlightColor
-        let side: NoteGeometry.Side
-        let width: CGFloat
-        let failed: Bool
-        let pending: Bool
-        let floating: Bool
-        let quote: String?
-        /// A dot whose note shows.
-        let isStrong: Bool
-    }
+    typealias Shown = NoteFace
 
     let key: Key
     private(set) var shown: Shown?
@@ -306,7 +294,7 @@ final class NoteView: NSView {
     func show(_ shown: Shown, reader: HighlightKeeper, resized: @escaping () -> Void) {
         self.shown = shown
         let content: AnyView = switch key.kind {
-        case .card: AnyView(NoteCard(shown: shown))
+        case .card: AnyView(MarginNote(shown: shown))
         case .marker: AnyView(NoteMarker(shown: shown))
         case .dot: AnyView(NoteDot(shown: shown))
         case .editor: AnyView(NoteEditor(reader: reader, id: key.id, width: shown.width, floating: shown.floating,
@@ -366,52 +354,6 @@ final class NoteView: NSView {
     override var focusRingMaskBounds: NSRect { bounds }
 }
 
-/// Paper, a hairline, and the highlight's colour on the edge its line arrives at.
-private struct CardFace: ViewModifier {
-    let color: HighlightColor
-    let side: NoteGeometry.Side
-    var pending = false
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Metrics.radiusSm)
-        content
-            .background(Color.kk.paperRaised)
-            .overlay(alignment: side == .right ? .leading : .trailing) { Swatch.shade(color).frame(width: 4) }
-            .clipShape(shape)
-            .overlay {
-                // Dashed until the server has it, as its mark is.
-                if pending {
-                    shape.strokeBorder(Color.kk.inkMuted, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                } else {
-                    shape.strokeBorder(Color.kk.hairline, lineWidth: 1)
-                }
-            }
-    }
-}
-
-private struct NoteCard: View {
-    let shown: NoteView.Shown
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.space1) {
-            Text(verbatim: shown.note)
-                .font(.kk.callout)
-                .foregroundStyle(Color.kk.ink)
-                .lineLimit(4)
-            if shown.failed {
-                Text("Not saved")
-                    .font(.kk.caption)
-                    .foregroundStyle(Color.kk.signal)
-            }
-        }
-        .padding(.horizontal, Metrics.space3)
-        .padding(.vertical, Metrics.space2)
-        .frame(width: shown.width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .modifier(CardFace(color: shown.color, side: shown.side, pending: shown.pending))
-    }
-}
-
 /// The same on a light page and a dark one, as the dots on a web page are.
 private struct NoteDot: View {
     let shown: NoteView.Shown
@@ -425,19 +367,6 @@ private struct NoteDot: View {
             .scaleEffect(shown.isStrong ? 1.35 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: shown.isStrong)
             .padding(NoteGeometry.dotSlack)
-    }
-}
-
-/// Where there is no room for a card.
-private struct NoteMarker: View {
-    let shown: NoteView.Shown
-
-    var body: some View {
-        Image(systemName: shown.failed ? "exclamationmark" : "text.alignleft")
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(shown.failed ? Color.kk.signal : Color.kk.ink)
-            .frame(width: NoteGeometry.marker.width, height: NoteGeometry.marker.height)
-            .modifier(CardFace(color: shown.color, side: shown.side, pending: shown.pending))
     }
 }
 #endif

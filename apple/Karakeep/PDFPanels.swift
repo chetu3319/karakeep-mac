@@ -182,6 +182,7 @@ struct HighlightStrip: View {
             if !unplaced.isEmpty {
                 let count = unplaced.count
                 Button(count == 1 ? "1 highlight couldn't be placed" : "\(count) highlights couldn't be placed") {
+                    reader.closeNote(save: true)
                     listShown = true
                 }
                 #if os(macOS)

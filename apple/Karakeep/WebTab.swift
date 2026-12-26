@@ -18,6 +18,9 @@ struct WebTab: View {
     @Environment(\.webSource) private var source
     @State private var page: BrowserPage?
     @State private var reader: WebReader?
+    #if os(iOS)
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
+    #endif
 
     var body: some View {
         ZStack {
@@ -28,6 +31,9 @@ struct WebTab: View {
         .allowsHitTesting(isActive)
         .accessibilityHidden(!isActive)
         .focusedSceneValue(\.browserPage, isActive ? page : nil)
+        #if os(iOS)
+        .onChange(of: isActive ? page : nil, initial: true) { onScreen?.page = $1 }
+        #endif
         .focusedSceneValue(\.highlightActions, isActive ? reader.map(HighlightActions.init) : nil)
         .onAppear {
             guard page == nil else { return }
@@ -48,6 +54,10 @@ struct WebTab: View {
         .onChange(of: page?.reloads) { if $0 != nil, $1 != nil { reader?.loadHighlights() } }
         .onDisappear {
             if let reader { shelf.leave(reader) }
+            #if os(iOS)
+            // The next one's may be there already.
+            if onScreen?.page === page { onScreen?.page = nil }
+            #endif
             page?.close()
             reader = nil
             page = nil
@@ -310,6 +320,14 @@ extension FocusedValues {
     /// The page on screen, if Web is showing.
     @Entry var browserPage: BrowserPage?
 }
+
+#if os(iOS)
+/// The same, for `ReadingMenu`. Its bar is outside the pane, where a focused value isn't seen.
+@Observable @MainActor
+final class PageOnScreen {
+    var page: BrowserPage?
+}
+#endif
 
 /// Back, forward and reload in the View menu, for the page on screen. Swiping and the page's own menu do the same.
 struct WebCommands: Commands {

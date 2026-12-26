@@ -13,6 +13,21 @@ final class TouchPDFView: PDFView {
     private var selectionsUsed: Int
     private let links = PDFLinks()
     private let dots = UIView()
+    private let beside = TouchNoteColumns()
+    private var widest: CGFloat = 0
+    /// Smaller than the pane's width, with room for notes beside the pages.
+    private var isFittedToNotes = false
+    private var zoomedByHand = false
+    private var fitting = false
+    /// Cards beside the pages, which make room for them, rather than dots on them.
+    var notesBeside = false {
+        didSet {
+            guard notesBeside != oldValue else { return }
+            zoomedByHand = false
+            refit()
+            arrange()
+        }
+    }
     /// Over the pages with the dots: PDFKit goes on showing an annotation that we draw after it has been taken away.
     private let colorLayers = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0, CAShapeLayer()) })
     private let pendingLayer = CAShapeLayer()
@@ -39,11 +54,13 @@ final class TouchPDFView: PDFView {
         dots.isUserInteractionEnabled = false
         pendingLayer.fillColor = nil
         for layer in Array(colorLayers.values) + [pendingLayer] { dots.layer.addSublayer(layer) }
+        dots.addSubview(beside)
+        place.resized = { [weak self] in self?.arrange() }
         tap.delegate = self
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
-        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: .PDFViewScaleChanged, object: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: TouchPDFView, _) in view.tint() }
         place.scroll = { [weak self] by in
             guard let scroller = self?.scroller else { return }
@@ -59,6 +76,8 @@ final class TouchPDFView: PDFView {
         guard self.document !== document else { return }
         drawn = [:]
         self.document = document
+        widest = (0..<document.pageCount).compactMap { document.page(at: $0)?.shownBox.width }.max() ?? 0
+        (isFittedToNotes, zoomedByHand) = (false, false)
         // After the document, so that it is fitted to the width.
         autoScales = true
         addSubview(dots)
@@ -71,6 +90,8 @@ final class TouchPDFView: PDFView {
                     if let old = change.oldValue, let new = change.newValue, old.y < 0, new.y == 0, !scroller.isTracking,
                        !scroller.isDecelerating {
                         scroller.contentOffset.y = old.y
+                    } else if let self, self.settling != nil, !scroller.isTracking, !self.isAtTop(scroller) {
+                        self.putAtTop(scroller)
                     } else {
                         self?.arrange()
                     }
@@ -82,8 +103,13 @@ final class TouchPDFView: PDFView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        dots.frame = bounds
-        arrange()
+        // Not part of the pane's own animation, in which the pages and the notes would go different ways.
+        UIView.performWithoutAnimation {
+            dots.frame = bounds
+            beside.frame = dots.bounds
+            refit()
+            arrange()
+        }
     }
 
     /// Dark pages in dark mode, unless the file's own colours are wanted.
@@ -119,6 +145,7 @@ final class TouchPDFView: PDFView {
             remove(old.lines)
             drawn[id] = nil
         }
+        refit()
         arrange()
     }
 
@@ -126,7 +153,59 @@ final class TouchPDFView: PDFView {
         for annotation in annotations { annotation.page?.removeAnnotation(annotation) }
     }
 
-    @objc private func moved() { arrange() }
+    @objc private func scaled() {
+        if isFittedToNotes, !fitting { zoomedByHand = true }
+        arrange()
+    }
+
+    /// Leaves room beside the pages for the notes there are. Not while one is open, which would move the page under the reader, nor
+    /// once they have zoomed for themselves.
+    private func refit() {
+        guard let reader, document != nil, reader.openID == nil, !zoomedByHand, !fitting, widest > 0, bounds.width > 0 else { return }
+        var counts: [NoteGeometry.Side: Int] = [:]
+        if notesBeside {
+            for mark in reader.marks where reader.cardNote(of: mark) != nil {
+                if let side = drawn[mark.id].flatMap({ NoteGeometry.place(of: $0.lines) })?.side { counts[side, default: 0] += 1 }
+            }
+        }
+        let fit = NoteGeometry.fit(width: bounds.width, page: widest, notes: counts)
+        var margins = pageBreakMargins
+        margins.left = fit.left > 0 ? fit.left / fit.scale : NoteGeometry.margin
+        margins.right = fit.right > 0 ? fit.right / fit.scale : NoteGeometry.margin
+        if counts.isEmpty {
+            guard isFittedToNotes else { return }
+        } else {
+            guard !isFittedToNotes || abs(scaleFactor - fit.scale) > 0.0005 || abs(pageBreakMargins.left - margins.left) > 0.05
+                    || abs(pageBreakMargins.right - margins.right) > 0.05 else { return }
+        }
+        fitting = true
+        defer { fitting = false }
+        keepingPlace {
+            pageBreakMargins = margins
+            if counts.isEmpty {
+                autoScales = true
+            } else {
+                autoScales = false
+                minScaleFactor = fit.scale
+                scaleFactor = fit.scale
+            }
+            layoutDocumentView()
+        }
+        isFittedToNotes = !counts.isEmpty
+    }
+
+    /// What is in the middle stays there, or the top at the top.
+    private func keepingPlace(_ change: () -> Void) {
+        guard let scroller else { return change() }
+        if settling != nil || isAtTop(scroller) {
+            change()
+            return settleAtTop(scroller)
+        }
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        let anchor = page(for: middle, nearest: true).map { ($0, convert(middle, to: $0)) }
+        change()
+        if let anchor { scroller.contentOffset.y += convert(anchor.1, from: anchor.0).y - middle.y }
+    }
 
     /// Puts the dots at the ends of their marks, and says where the open one's words are.
     private func arrange() {
@@ -136,6 +215,7 @@ final class TouchPDFView: PDFView {
         var open: [CGRect] = []
         let fills = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0, CGMutablePath()) })
         let dashes = CGMutablePath()
+        var spots: [(order: (Int, CGFloat, CGFloat), spot: TouchNoteColumns.Spot)] = []
         for mark in reader.marks {
             guard let lines = drawn[mark.id]?.lines, let end = lines.last, let page = end.page else { continue }
             let boxes = lines.compactMap { line in line.page.map { convert(line.line, from: $0) } }
@@ -144,6 +224,17 @@ final class TouchPDFView: PDFView {
                 dashes.addRects(boxes.map { $0.insetBy(dx: -scaleFactor, dy: -scaleFactor) })
             } else if isOnDark {
                 fills[mark.color]?.addRects(boxes)
+            }
+            if notesBeside {
+                if reader.cardNote(of: mark) != nil || mark.id == reader.openID, let place = NoteGeometry.place(of: lines),
+                   let index = document?.index(for: place.page),
+                   let joined = NoteGeometry.joinLine(place.lines.map { convert($0, from: place.page) }, side: place.side) {
+                    let onPage = place.lines.map { $0.applying(place.page.transform(for: .cropBox)) }.reduce(CGRect.null) { $0.union($1) }
+                    spots.append(((index, -onPage.maxY, onPage.minX), TouchNoteColumns.Spot(
+                        mark: mark, note: reader.cardNote(of: mark), side: place.side, line: joined, lines: boxes,
+                        page: convert(place.page.bounds(for: .cropBox), from: place.page), scale: scaleFactor)))
+                }
+                continue
             }
             guard reader.cardNote(of: mark) != nil else { continue }
             let dot = NoteGeometry.dot(after: convert(end.line, from: page), page: convert(page.bounds(for: .cropBox), from: page),
@@ -167,6 +258,9 @@ final class TouchPDFView: PDFView {
         pendingLayer.lineWidth = Dots.pending.dotSize * scaleFactor
         pendingLayer.lineDashPattern = Dots.pending.style.dash.map { NSNumber(value: $0 * scaleFactor) }
         CATransaction.commit()
+        let card = beside.arrange(spots.sorted { $0.order < $1.order }.map(\.spot), openID: reader.openID, openHeight: place.height,
+                                  isOnDark: isOnDark)
+        if place.card != card { place.card = card }
         if place.lines != open { place.lines = open }
     }
 
@@ -216,7 +310,7 @@ final class TouchPDFView: PDFView {
         if let id { reader?.openNote(id) } else { reader?.closeNote(save: true) }
     }
 
-    private func mark(at point: CGPoint) -> PDFReader.Mark.ID? { dot(near: point) ?? markID(at: point) }
+    private func mark(at point: CGPoint) -> PDFReader.Mark.ID? { beside.note(at: point) ?? dot(near: point) ?? markID(at: point) }
 
     /// The nearest within a finger's reach.
     private func dot(near point: CGPoint) -> PDFReader.Mark.ID? {
@@ -241,14 +335,22 @@ final class TouchPDFView: PDFView {
 
     private func resize(to width: CGFloat, _ change: () -> Void) {
         guard width != super.bounds.width, let scroller else { return change() }
-        let wasAtTop = settling != nil || scroller.contentOffset.y <= 1 - scroller.adjustedContentInset.top
-        change()
-        guard wasAtTop else { return }
+        let wasAtTop = settling != nil || isAtTop(scroller)
+        // With notes beside them the pages are fitted by us, and at once.
+        if isFittedToNotes { UIView.performWithoutAnimation(change) } else { change() }
+        if wasAtTop { settleAtTop(scroller) }
+    }
+
+    private func isAtTop(_ scroller: UIScrollView) -> Bool { scroller.contentOffset.y <= 1 - scroller.adjustedContentInset.top }
+    private func putAtTop(_ scroller: UIScrollView) { scroller.contentOffset.y = -scroller.adjustedContentInset.top }
+
+    private func settleAtTop(_ scroller: UIScrollView) {
+        putAtTop(scroller)
         // PDFKit moves the page a little after this, and the width may still be changing.
         settling?.cancel()
         settling = Task { [weak self, weak scroller] in
             do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
-            if let scroller { scroller.contentOffset.y = -scroller.adjustedContentInset.top }
+            if let self, let scroller { putAtTop(scroller) }
             self?.settling = nil
         }
     }

@@ -85,9 +85,13 @@ struct PDFReaderView: View {
             VStack(spacing: 0) {
                 PDFSurface(reader: reader, place: place, document: document, marks: reader.marks,
                            selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive,
-                           originalColors: originalColors.wrappedValue)
+                           notesBeside: notesBeside.wrappedValue, originalColors: originalColors.wrappedValue)
                     // Under the toolbar, as the web page is.
                     .ignoresSafeArea(.container, edges: .vertical)
+                    // The pages take their new width before the pane has slid to it. This is what then shows past their edge.
+                    .background(alignment: .leading) {
+                        Color.kk.paperSunk.frame(width: 2000).ignoresSafeArea().opacity(isActive ? 1 : 0)
+                    }
                 HighlightStrip(reader: reader)
             }
             .ignoresSafeArea(.keyboard)
@@ -164,6 +168,7 @@ private struct PDFSurface: UIViewRepresentable {
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
     let isActive: Bool
+    let notesBeside: Bool
     let originalColors: Bool
 
     func makeUIView(context: Context) -> TouchPDFView { TouchPDFView(reader: reader, place: place) }
@@ -172,6 +177,7 @@ private struct PDFSurface: UIViewRepresentable {
         view.isHidden = !isActive
         view.originalColors = originalColors
         view.show(document)
+        view.notesBeside = notesBeside
         view.update(marks)
         view.follow(selectionsUsed: selectionsUsed)
     }

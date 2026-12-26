@@ -65,7 +65,7 @@ final class MarkedPDFView: PDFView {
         drawn = [:]
         fitted = nil
         zoomedByHand = false
-        widest = (0..<document.pageCount).compactMap { document.page(at: $0).map { Self.shown($0).width } }.max() ?? 0
+        widest = (0..<document.pageCount).compactMap { document.page(at: $0)?.shownBox.width }.max() ?? 0
         self.document = document
         // Above the pages' scroll view.
         addSubview(notes)
@@ -149,11 +149,6 @@ final class MarkedPDFView: PDFView {
 
     // MARK: Fitting
 
-    /// A page's box as it is shown, turned if the page is.
-    private static func shown(_ page: PDFPage) -> CGRect {
-        page.bounds(for: .cropBox).applying(page.transform(for: .cropBox))
-    }
-
     /// How many notes go on each side.
     private var noteCounts: [NoteGeometry.Side: Int] {
         guard notesBeside, let reader else { return [:] }
@@ -164,13 +159,8 @@ final class MarkedPDFView: PDFView {
         return counts
     }
 
-    /// The page a mark's note belongs to, its lines there, and the side the note goes.
     private func place(of id: PDFReader.Mark.ID) -> (page: PDFPage, lines: [CGRect], side: NoteGeometry.Side)? {
-        guard let all = drawn[id]?.lines, let page = all.first?.page else { return nil }
-        let lines = all.filter { $0.page === page }.map(\.line)
-        let turn = page.transform(for: .cropBox)
-        let box = lines.reduce(CGRect.null) { $0.union($1.applying(turn)) }
-        return (page, lines, NoteGeometry.side(of: box, page: Self.shown(page)))
+        drawn[id].flatMap { NoteGeometry.place(of: $0.lines) }
     }
 
     /// Fits the pages to the width, leaving room for the notes there are. Not while one is open, which would move the
