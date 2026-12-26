@@ -8,6 +8,8 @@ struct PreviewAPI: KarakeepAPI {
     var result: Result<User, KarakeepError>
     var bookmarks: [Bookmark] = PreviewBookmarks.all
     var libraryError: KarakeepError?
+    /// Fails every page but the first.
+    var moreError: KarakeepError?
 
     /// Any id starting "picture" is a drawn picture; there are no others.
     func assetData(id: String) async throws(KarakeepError) -> Data {
@@ -105,7 +107,18 @@ struct PreviewAPI: KarakeepAPI {
 
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
         if let libraryError { throw libraryError }
-        return Page(items: bookmarks, nextCursor: nil)
+        return try await page(after: cursor, limit: limit)
+    }
+
+    /// The cursor is the place to go on from. Later pages take a moment, as a server's would.
+    private func page(after cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        let start = cursor.flatMap { Int($0) } ?? 0
+        if start > 0 {
+            try? await Task.sleep(for: .milliseconds(400))
+            if let moreError { throw moreError }
+        }
+        let end = min(start + limit, bookmarks.count)
+        return Page(items: Array(bookmarks[min(start, end)..<end]), nextCursor: end < bookmarks.count ? String(end) : nil)
     }
 
     func lists() async throws(KarakeepError) -> [BookmarkList] {
@@ -120,12 +133,12 @@ struct PreviewAPI: KarakeepAPI {
 
     func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
         if let libraryError { throw libraryError }
-        return Page(items: bookmarks, nextCursor: nil)
+        return try await page(after: cursor, limit: limit)
     }
 
     func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
         if let libraryError { throw libraryError }
-        return Page(items: bookmarks, nextCursor: nil)
+        return try await page(after: cursor, limit: limit)
     }
 }
 
@@ -200,6 +213,13 @@ enum PreviewBookmarks {
         Highlight(id: "h3", bookmarkId: "b3", startOffset: 0, endOffset: 0, color: .blue,
                   text: "A sentence from an earlier edition of this guide.", note: "Where did this go?"),
     ]
+    /// The invented ones and as many plain links after them as it takes.
+    static func many(_ count: Int) -> [Bookmark] {
+        all + (all.count..<max(count, all.count)).map { number in
+            Bookmark(id: "m\(number)", createdAt: saved, title: "Pamphlet \(number + 1), from the back of the drawer",
+                     content: .link(LinkContent(url: url("https://archive.example.edu/pamphlets/\(number + 1)"))))
+        }
+    }
     static let all = [link, note, pdf, article, image, file, everything, long, video, post]
 }
 
@@ -254,7 +274,7 @@ enum PreviewSession {
     static let user = User(id: "od9g41x", name: "Chaitanya Shah", email: "chait@example.com")
     static let address = "https://karakeep.example.ts.net"
 
-    static func make(signedIn: Bool = false, error: KarakeepError? = nil) -> Session {
+    static func make(signedIn: Bool = false, error: KarakeepError? = nil, bookmarks: [Bookmark] = PreviewBookmarks.all) -> Session {
         let defaults = UserDefaults(suiteName: "karakeep.preview")!
         defaults.removePersistentDomain(forName: "karakeep.preview")
         let store = InMemoryCredentialStore()
@@ -263,7 +283,7 @@ enum PreviewSession {
             try? store.save(key: "preview", for: parsed)
             defaults.set(parsed.string, forKey: "serverAddress")
         }
-        return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result) },
+        return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result, bookmarks: bookmarks) },
                        issueKey: { _, _, _ throws(KarakeepError) in IssuedKey(id: "preview", key: "preview") })
     }
 }

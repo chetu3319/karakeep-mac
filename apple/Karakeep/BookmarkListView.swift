@@ -4,6 +4,7 @@ import SwiftUI
 struct BookmarkListView: View {
     @Bindable var library: Library
     @State private var swipe = RowSwipe()
+    @State private var isNearEnd = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -142,9 +143,8 @@ struct BookmarkListView: View {
                 .listRowBackground(Color.clear)
             }
             if library.hasMore {
-                Text("More bookmarks load in a later step.")
-                    .font(.kk.caption)
-                    .foregroundStyle(Color.kk.inkMuted)
+                end
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, Metrics.space3)
                     .padding(.horizontal, Metrics.space2)
                     .listRowInsets(Self.rowInsets)
@@ -154,6 +154,14 @@ struct BookmarkListView: View {
                     #endif
                     .selectionDisabled()
             }
+        }
+        // Asked for a screen and a half ahead, so that the rows are there before the end is reached.
+        .onScrollGeometryChange(for: Bool.self) {
+            $0.visibleRect.maxY > $0.contentSize.height - 1.5 * $0.containerSize.height
+        } action: { isNearEnd = $1 }
+        // Again after each page and each reload, as the end can still be in sight.
+        .onChange(of: NextPage(isWanted: isNearEnd && library.phase == .loaded, after: library.bookmarks.count), initial: true) {
+            if $1.isWanted { Task { await library.loadMore() } }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -166,6 +174,28 @@ struct BookmarkListView: View {
         .refreshable { await Task { await library.load() }.value }
         #endif
         .onChange(of: library.selection) { swipe.close() }
+    }
+
+    private struct NextPage: Equatable {
+        let isWanted: Bool
+        let after: Int
+    }
+
+    /// Below the last row, while there are more to come.
+    @ViewBuilder private var end: some View {
+        if case .failed(let error) = library.more {
+            VStack(spacing: Metrics.space3) {
+                Text(error.message)
+                    .font(.kk.body)
+                    .foregroundStyle(Color.kk.inkMuted)
+                    .multilineTextAlignment(.center)
+                Button("Retry") { Task { await library.loadMore() } }
+                    .buttonStyle(KeyButtonStyle())
+            }
+        } else {
+            ProgressView().controlSize(.small)
+                .accessibilityLabel("Loading more bookmarks")
+        }
     }
 
     /// Deleting can't be undone, so it always takes a press: a long swipe only shows the key.
