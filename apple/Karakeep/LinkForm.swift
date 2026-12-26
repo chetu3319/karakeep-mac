@@ -83,8 +83,8 @@ struct LinkForm: View {
         VStack(alignment: .leading, spacing: Self.gap) {
             heading
             clipping
-            if let failure { warning(failure.message) }
             #if os(macOS)
+            if let failure { warning(failure.message) }
             keys
             #endif
         }
@@ -96,11 +96,14 @@ struct LinkForm: View {
         #if os(macOS)
         form.frame(width: 420)
         #else
-        // With larger text the keyboard can still cover some, so the form scrolls and its keys stay in sight.
+        // With larger text the keyboard can still cover some, so the form scrolls, and its keys and what went wrong stay in sight.
         ScrollView { form.padding(.bottom, -Metrics.space4) }
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                keys
+                VStack(alignment: .leading, spacing: Metrics.space4) {
+                    if let failure { warning(failure.message) }
+                    keys
+                }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metrics.space8)
                     .padding(.top, Metrics.space3)

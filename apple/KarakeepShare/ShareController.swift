@@ -16,12 +16,18 @@ import UniformTypeIdentifiers
     override func viewDidLoad() {
         super.viewDidLoad()
         let host = UIHostingController(rootView: ShareView(context: extensionContext))
+        host.sizingOptions = .preferredContentSize
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(host.view)
         host.didMove(toParent: self)
-        preferredContentSize = CGSize(width: 560, height: 420)
+    }
+
+    /// The sheet is as tall as what is in it, and grows when there is something to say.
+    override func preferredContentSizeDidChange(forChildContentContainer container: any UIContentContainer) {
+        super.preferredContentSizeDidChange(forChildContentContainer: container)
+        preferredContentSize = container.preferredContentSize
     }
 }
 #endif
