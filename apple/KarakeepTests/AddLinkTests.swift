@@ -123,12 +123,13 @@ private struct Signed: View {
 
     @Test func aPageWithoutATitleGivesAPostsWords() async {
         let papers = Library(client: SavingAPI()).papers
+        let title: @MainActor (ArxivID) async -> String? = { await papers.title(of: $0) }
         let url = URL(string: "https://example.com/new")!
-        let titled = await LinkedPage.found(url, by: Pages(LinkDetails(title: "T", post: PostDetails(text: "words"))), papers: papers)
+        let titled = await LinkedPage.found(url, by: Pages(LinkDetails(title: "T", post: PostDetails(text: "words"))), paperTitle: title)
         #expect(titled.title == "T")
-        let post = await LinkedPage.found(url, by: Pages(LinkDetails(post: PostDetails(author: "A", text: "words"))), papers: papers)
+        let post = await LinkedPage.found(url, by: Pages(LinkDetails(post: PostDetails(author: "A", text: "words"))), paperTitle: title)
         #expect(post.title == "words")
-        let nothing = await LinkedPage.found(url, by: nil, papers: papers)
+        let nothing = await LinkedPage.found(url, by: nil, paperTitle: title)
         #expect(nothing.title == nil && nothing.icon == nil)
     }
 

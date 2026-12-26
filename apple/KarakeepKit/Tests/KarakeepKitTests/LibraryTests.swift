@@ -487,6 +487,20 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(stub.statsCalls == 2)
     }
 
+    /// What the Share button saved comes in by itself, and is followed until its page has been read.
+    @Test func savedElsewhereComesInWithoutMovingAnything() async throws {
+        let (stub, library) = await setUp(delays: [.milliseconds(1)])
+        library.selectedBookmarkID = "b"
+        stub.setReadings([saved()])
+        stub.setPage(.success(Page(items: [saved()] + threePage.items, nextCursor: nil)))
+        await library.loadSavedElsewhere()
+        #expect(library.bookmarks.map(\.id) == ["new", "a", "b", "c"])
+        #expect(library.selectedBookmarkID == "b")
+        #expect(library.added == nil)
+        await waitUntil { stub.reads > 0 }
+        #expect(stub.reads > 0)
+    }
+
     @Test func fromATagItGoesToAll() async throws {
         let (_, library) = await setUp()
         library.selection = .tag("t1")
@@ -1148,5 +1162,53 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         stub.setPage(.success(Page(items: [bookmark("a"), bookmark("c")], nextCursor: "c")))
         await library.search("")
         #expect(library.bookmarks.map(\.id) == ["a", "c"])
+    }
+}
+
+@MainActor @Suite struct LinkSaverTests {
+    private let address = URL(string: "https://example.com/shared")!
+
+    private func setUp() -> (LibraryStub, LinkSaver, () -> Int) {
+        let stub = LibraryStub()
+        stub.setLink(.success(AddedBookmark(bookmark: saved(), alreadyExisted: false)))
+        let count = Count()
+        return (stub, LinkSaver(client: stub, saved: { count.value += 1 }), { count.value })
+    }
+    private final class Count { var value = 0 }
+
+    @Test func theListsAreTheSidebars() async {
+        let (stub, saver, _) = setUp()
+        await saver.loadLists()
+        let library = Library(client: stub)
+        await library.load()
+        #expect(saver.lists.map(\.list.id) == library.manualLists.map(\.list.id))
+        #expect(saver.lists.map(\.depth) == library.manualLists.map(\.depth) && saver.lists.count == 3)
+    }
+
+    @Test func aLinkIsSavedAndPutInItsList() async throws {
+        let (stub, saver, told) = setUp()
+        try await saver.add(address, to: nil)
+        #expect(stub.links == [address] && stub.filed.isEmpty && told() == 1)
+        try await saver.add(address, to: "l1")
+        #expect(stub.filed == ["new>l1"] && told() == 2)
+    }
+
+    /// The app is told whenever something was saved, and only then.
+    @Test func failuresSayWhatWasSaved() async {
+        let (stub, saver, told) = setUp()
+        stub.setListError(.unreachable)
+        await #expect(throws: AddFailure.list(.unreachable)) { try await saver.add(address, to: "l1") }
+        #expect(told() == 1)
+        stub.setLink(.failure(.unreachable))
+        await #expect(throws: AddFailure.link(.unreachable)) { try await saver.add(address, to: nil) }
+        #expect(told() == 1)
+    }
+
+    @Test func theAppHearsOfIt() async {
+        let times = SavedElsewhere.times()
+        SavedElsewhere.post()
+        var heard = false
+        for await _ in times { heard = true; break }
+        #expect(heard)
     }
 }

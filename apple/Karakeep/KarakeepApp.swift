@@ -23,8 +23,10 @@ struct KarakeepApp: App {
             return PreviewSession.make(signedIn: true, bookmarks: PreviewBookmarks.many(count))
         }
         #endif
-        return Session(store: KeychainCredentialStore())
+        return Session(store: store)
     }
+
+    private static let store = KeychainCredentialStore.shared(extensions: Bundle.main.builtInPlugInsURL)
 
     private static var webSource: WebSource {
         #if DEBUG
@@ -83,7 +85,9 @@ struct KarakeepApp: App {
             .environment(\.webSource, Self.webSource)
             .environment(\.thumbnailFolder, Self.thumbnailFolder)
             .task {
-                if !Self.isHostingTests { await session.restore() }
+                if Self.isHostingTests { return }
+                if !Self.usesSampleLibrary { Self.store.shareSavedKeys() }
+                await session.restore()
             }
     }
 }

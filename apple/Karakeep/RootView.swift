@@ -43,6 +43,7 @@ struct SignedInLibrary: View {
         if let library {
             LibraryView(library: library)
                 .task(id: library.selection) { await library.load() }
+                .task { for await _ in SavedElsewhere.times() { await library.loadSavedElsewhere() } }
         } else {
             Text("Not signed in.")
                 .font(.kk.body)

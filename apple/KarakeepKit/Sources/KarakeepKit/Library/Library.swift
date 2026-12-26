@@ -140,14 +140,7 @@ public final class Library {
     public var manualLists: [(list: BookmarkList, depth: Int)] { allLists.filter(\.list.takesBookmarks) }
 
     /// Every list in the sidebar's order, and how deep it is there.
-    public var allLists: [(list: BookmarkList, depth: Int)] {
-        func walk(_ nodes: [ListNode], depth: Int) -> [(list: BookmarkList, depth: Int)] {
-            nodes.flatMap { node in
-                [(node.list, depth)] + walk(node.children, depth: depth + 1)
-            }
-        }
-        return walk(lists, depth: 0)
-    }
+    public var allLists: [(list: BookmarkList, depth: Int)] { ListNode.flat(lists) }
 
     /// The name of what is listed.
     public var title: String {
@@ -305,6 +298,15 @@ public final class Library {
         }
         selectedBookmarkID = bookmark.id
         follow(bookmark)
+    }
+
+    /// Brings in what the Share button saved. Neither the choice nor the place in the list moves.
+    public func loadSavedElsewhere() async {
+        let known = Set(listed.map(\.id))
+        await load(keepsRest: true)
+        guard phase == .loaded, selection == .all, listedQuery.isEmpty else { return }
+        // Karakeep is likely still reading the page of one saved just now.
+        for bookmark in listed.prefix(5) where !known.contains(bookmark.id) { follow(bookmark) }
     }
 
     private func notice(_ id: Bookmark.ID) {

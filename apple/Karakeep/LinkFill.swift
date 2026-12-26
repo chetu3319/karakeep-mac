@@ -1,11 +1,6 @@
 import KarakeepKit
 import SwiftUI
 
-extension EnvironmentValues {
-    /// Finds what Karakeep did not save for a link. Nil in tests and previews, so they contact no site.
-    @Entry var linkDetails: (any LinkDetailsProviding)?
-}
-
 /// What was found for one bookmark's gaps, ready to draw. All of it arrives at once, so the column moves at most once.
 final class LinkFill: Sendable {
     let bookmark: Bookmark

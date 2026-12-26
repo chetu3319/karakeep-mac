@@ -22,14 +22,6 @@ struct BookmarkObject<Picture: View>: View {
     }
 }
 
-extension String {
-    /// The trimmed string, or nil when there is nothing in it.
-    var nonBlank: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-}
-
 extension Date {
     /// "17 Nov 2026", in the system's order.
     var objectDate: String { formatted(.dateTime.day().month(.abbreviated).year()) }

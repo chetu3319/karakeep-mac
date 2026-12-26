@@ -7,6 +7,11 @@ public struct ListNode: Identifiable, Equatable, Sendable {
 
     public var id: BookmarkList.ID { list.id }
 
+    /// Every list in order, and how deep it is nested.
+    public static func flat(_ nodes: [ListNode], depth: Int = 0) -> [(list: BookmarkList, depth: Int)] {
+        nodes.flatMap { [($0.list, depth)] + flat($0.children, depth: depth + 1) }
+    }
+
     /// Nests lists under their parents, sorted by name at every level. A list whose parent is missing
     /// is top level; a loop of parents is cut at one of its members, so every list appears once.
     public static func tree(_ lists: [BookmarkList]) -> [ListNode] {

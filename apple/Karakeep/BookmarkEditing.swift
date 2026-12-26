@@ -190,13 +190,6 @@ struct BookmarkLists: View {
     }
 }
 
-extension BookmarkList {
-    /// With its emoji, and indented as the sidebar nests it.
-    func menuName(depth: Int) -> String {
-        String(repeating: "\u{2003}", count: depth) + (emoji.map { "\($0) " } ?? "") + name
-    }
-}
-
 /// Finds a tag by its name, or makes one. It stays open, so that several can be chosen.
 struct TagChooser: View {
     let bookmark: Bookmark
