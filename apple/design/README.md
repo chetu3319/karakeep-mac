@@ -56,6 +56,7 @@ Rams' ten principles, as rules for this app.
 - The bright set (`blue`, `green`, `yellow`, `pink`, `violet`) fills tiles, tag dots and the cover. Glyphs on them use `on-tile`, except yellow, which uses `on-yellow`. As text, use the matching `*-ink` token, which holds 4.5:1 on paper.
 - Each colour has a job, kept the same everywhere: `blue` summaries and info, `yellow` highlights and favourites, `green` lists, `pink` tags, `violet` AI.
 - Highlights use only `mark-yellow`, `mark-red`, `mark-green`, `mark-blue`: Karakeep stores exactly these four.
+- `red` fills only the key that deletes a bookmark for good.
 - Dark theme is warm graphite, not black. `signal` brightens and its text turns dark (`on-signal`).
 - Focus rings are the system's, tinted by the accent (`signal`: 4.2:1 on `paper` light, 6.7:1 dark).
 

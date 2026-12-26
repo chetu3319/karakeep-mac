@@ -60,6 +60,7 @@ public struct KKColors: Sendable {
     public let cardRule: Color = KKColors.dynamic("card-rule")
     public let onTile: Color = KKColors.dynamic("on-tile")
     public let onYellow: Color = KKColors.dynamic("on-yellow")
+    public let red: Color = KKColors.dynamic("red")
     public let markYellow: Color = KKColors.dynamic("mark-yellow")
     public let markRed: Color = KKColors.dynamic("mark-red")
     public let markGreen: Color = KKColors.dynamic("mark-green")
@@ -96,6 +97,7 @@ public struct KKColors: Sendable {
             "card-rule": cardRule,
             "on-tile": onTile,
             "on-yellow": onYellow,
+            "red": red,
             "mark-yellow": markYellow,
             "mark-red": markRed,
             "mark-green": markGreen,

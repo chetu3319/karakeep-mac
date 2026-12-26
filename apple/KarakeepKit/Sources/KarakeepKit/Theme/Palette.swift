@@ -33,6 +33,7 @@ public enum Palette {
         "on-tile": (light: "#ffffff", dark: "#1b1a18"),
         "on-yellow": (light: "#1d1c1a", dark: "#1b1a18"),
         "mark-yellow": (light: "#fce38a", dark: "rgba(245, 203, 69, 0.38)"),
+        "red": (light: "#c4202b", dark: "#f4555a"),
         "mark-red": (light: "#f9b8b0", dark: "rgba(255, 110, 100, 0.38)"),
         "mark-green": (light: "#b8e6c4", dark: "rgba(69, 190, 126, 0.38)"),
         "mark-blue": (light: "#bcd5fb", dark: "rgba(91, 147, 255, 0.42)"),

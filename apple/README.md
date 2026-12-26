@@ -40,6 +40,13 @@ finds its own. A link that is already there is chosen, not saved twice. Karakeep
 after saving, so the app asks for the bookmark again for about two minutes, until its title,
 picture and tags have arrived.
 
+## Deleting a bookmark
+
+Swiping a row to the left with two fingers shows a Delete key (`RowSwipe.swift`: Apple's swipe action is always a pill, and
+moves the dotted lines with the row). It deletes the bookmark from Karakeep for good, with its
+highlights and files (`Library.delete`). It is not only taken out of the list or tag being looked at. A long swipe does
+not delete by itself. The row goes at once and comes back, with an alert, if the server refuses.
+
 ## The Details page
 
 `DetailDesign.swift` decides how a bookmark is laid out: general, paper, video or social post. To
@@ -137,7 +144,7 @@ a field cleared later stays clear. An attached PDF that isn't the paper is left 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
 or screenshots. The only things the app writes to Karakeep are new links and the list they are put
-in, highlights (make, change, delete) and arXiv papers' details and PDFs; everything else is a GET. For a chosen link it also
+in, highlights (make, change, delete), arXiv papers' details and PDFs, and the deleting of a bookmark; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.

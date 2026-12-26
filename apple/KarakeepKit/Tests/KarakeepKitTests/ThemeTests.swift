@@ -108,6 +108,12 @@ private func loadTokens() throws -> TokensFile {
         #expect(lip.value.dark == "0 2px 0 \(KeyButtonStyle.signalLip.dark)")
     }
 
+    @Test func redKeyLipMatchesTokensJSON() throws {
+        let lip = try #require(try loadTokens().shadow.tokens.first { $0.name == "key-lip-red" })
+        #expect(lip.value.light == "0 2px 0 \(KeyButtonStyle.redLip.light)")
+        #expect(lip.value.dark == "0 2px 0 \(KeyButtonStyle.redLip.dark)")
+    }
+
     @Test func tornEdgeStaysInBoundsAndNeverChanges() {
         for width in [1.0, 37, 320, 680] {
             let rect = CGRect(x: 10, y: 20, width: width, height: 200)

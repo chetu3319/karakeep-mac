@@ -6,14 +6,23 @@ public struct KeyButtonStyle: ButtonStyle {
     /// `key-lip-signal` in `apple/design/tokens.json`; `ThemeTests` checks it.
     nonisolated static let signalLip = (light: "#8a2e07", dark: "#a8461a")
 
-    private let prominent: Bool
+    /// `key-lip-red`, likewise.
+    nonisolated static let redLip = (light: "#7d0f18", dark: "#9c2f35")
+
+    private enum Fill { case plain, signal, red }
+    private let fill: Fill
 
     public init(prominent: Bool = false) {
-        self.prominent = prominent
+        fill = prominent ? .signal : .plain
     }
 
+    private init(fill: Fill) { self.fill = fill }
+
+    /// For what deletes for good.
+    public static var red: KeyButtonStyle { KeyButtonStyle(fill: .red) }
+
     public func makeBody(configuration: Configuration) -> some View {
-        KeyFace(configuration: configuration, prominent: prominent)
+        KeyFace(configuration: configuration, fill: fill)
     }
 
     private struct KeyFace: View {
@@ -21,7 +30,7 @@ public struct KeyButtonStyle: ButtonStyle {
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.controlSize) private var controlSize
         let configuration: Configuration
-        let prominent: Bool
+        let fill: Fill
 
         private static let lip: CGFloat = 2
 
@@ -32,7 +41,7 @@ public struct KeyButtonStyle: ButtonStyle {
             let flat = pressed || !isEnabled
             configuration.label
                 .font(small ? .kk.caption : .kk.headline)
-                .foregroundStyle(!isEnabled ? Color.kk.inkMuted : prominent ? .kk.onSignal : .kk.ink)
+                .foregroundStyle(!isEnabled ? Color.kk.inkMuted : inkColor)
                 .padding(.horizontal, small ? Metrics.space2 : Metrics.space3)
                 .padding(.vertical, small ? Metrics.space1 : 6)
                 .background {
@@ -40,8 +49,8 @@ public struct KeyButtonStyle: ButtonStyle {
                         if !flat {
                             shape.fill(lipColor).offset(y: Self.lip)
                         }
-                        shape.fill(prominent && isEnabled ? Color.kk.signal : .kk.paperRaised)
-                        if !prominent || !isEnabled {
+                        shape.fill(isEnabled ? faceColor : .kk.paperRaised)
+                        if fill == .plain || !isEnabled {
                             shape.strokeBorder(Color.kk.hairline, lineWidth: 1)
                         }
                     }
@@ -54,8 +63,27 @@ public struct KeyButtonStyle: ButtonStyle {
         }
 
         private var lipColor: Color {
-            prominent ? KKColors.dynamic(light: KeyButtonStyle.signalLip.light, dark: KeyButtonStyle.signalLip.dark)
-                : .kk.keyEdge
+            switch fill {
+            case .plain: .kk.keyEdge
+            case .signal: KKColors.dynamic(light: KeyButtonStyle.signalLip.light, dark: KeyButtonStyle.signalLip.dark)
+            case .red: KKColors.dynamic(light: KeyButtonStyle.redLip.light, dark: KeyButtonStyle.redLip.dark)
+            }
+        }
+
+        private var faceColor: Color {
+            switch fill {
+            case .plain: .kk.paperRaised
+            case .signal: .kk.signal
+            case .red: .kk.red
+            }
+        }
+
+        private var inkColor: Color {
+            switch fill {
+            case .plain: .kk.ink
+            case .signal: .kk.onSignal
+            case .red: .kk.onTile
+            }
         }
     }
 }
@@ -68,6 +96,7 @@ private struct KeyPreview: View {
         HStack(spacing: Metrics.space3) {
             Button("Open original", systemImage: "safari") {}.buttonStyle(KeyButtonStyle(prominent: true))
             Button("Copy link", systemImage: "doc.on.doc") {}.buttonStyle(KeyButtonStyle())
+            Button("Delete", systemImage: "trash") {}.labelStyle(.iconOnly).buttonStyle(KeyButtonStyle.red)
             Button("design") {}.buttonStyle(KeyButtonStyle()).controlSize(.small)
         }
         .padding(Metrics.space6)

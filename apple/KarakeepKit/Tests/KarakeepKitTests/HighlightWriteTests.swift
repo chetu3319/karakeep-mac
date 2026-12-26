@@ -127,3 +127,21 @@ extension ClientTests {
         await #expect(throws: KarakeepError.unreachable) { try await client.pdfData(id: "a") }
     }
 }
+
+extension ClientTests {
+    @Test(arguments: [204, 404]) func deletingABookmarkSucceedsWhenItIsGone(status: Int) async throws {
+        respond(status: status, contentType: "")
+        try await makeClient().deleteBookmark(id: "bm/1")
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(StubURLProtocol.requests.count == 1)
+        #expect(request.httpMethod == "DELETE")
+        #expect(request.url?.absoluteString == "https://h/api/v1/bookmarks/bm%2F1")
+    }
+
+    @Test(arguments: [(401, KarakeepError.unauthorized), (500, .server(status: 500))])
+    func deletingABookmarkCanFail(status: Int, expected: KarakeepError) async throws {
+        respond(status: status)
+        let client = try makeClient()
+        await #expect(throws: expected) { try await client.deleteBookmark(id: "x") }
+    }
+}
