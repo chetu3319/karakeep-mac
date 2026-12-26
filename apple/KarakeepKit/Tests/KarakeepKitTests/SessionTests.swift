@@ -56,6 +56,10 @@ private final class StubAPI: KarakeepAPI, @unchecked Sendable {
         Page(items: [], nextCursor: nil)
     }
 
+    private var revoked: [String] = []
+    var revokedKeys: [String] { lock.withLock { revoked } }
+    func revokeKey(id: String) async throws(KarakeepError) { lock.withLock { revoked.append(id) } }
+
     func assetData(id: String) async throws(KarakeepError) -> Data { Data() }
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] { [] }
     func me() async throws(KarakeepError) -> User {
@@ -347,5 +351,68 @@ private struct BrokenStore: CredentialStore {
         #expect(try store.key(for: ServerAddress.parse(host)) == secret)
         #expect(defaults.string(forKey: "serverAddress") == host)
         #expect(session.savedAddress == host)
+    }
+}
+
+@MainActor
+@Suite struct PasswordSessionTests {
+    private let store = InMemoryCredentialStore()
+    private let defaults = UserDefaults(suiteName: UUID().uuidString)!
+
+    private func session(_ api: StubAPI, failure: KarakeepError? = nil) -> Session {
+        Session(store: store, defaults: defaults, makeClient: { _, _ in api }, issueKey: { _, email, password throws(KarakeepError) in
+            if let failure { throw failure }
+            guard email == "a@example.com", password == "pass-word" else { throw .wrongPassword }
+            return IssuedKey(id: "key1", key: secret)
+        })
+    }
+
+    private func revoked(_ api: StubAPI) async -> [String] {
+        for _ in 0..<200 where api.revokedKeys.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        return api.revokedKeys
+    }
+
+    @Test func savesTheKeyAndNeverThePassword() async throws {
+        let session = session(StubAPI(.success(alice)))
+        await session.signIn(address: host, email: "a@example.com", password: "pass-word")
+        #expect(session.state == .signedIn(alice))
+        #expect(try store.key(for: ServerAddress.parse(host)) == secret)
+        let saved = defaults.dictionaryRepresentation().values.compactMap { $0 as? String }
+        #expect(!saved.contains(secret) && !saved.contains("pass-word") && !saved.contains("a@example.com"))
+    }
+
+    @Test func wrongPasswordSavesNothing() async throws {
+        let session = session(StubAPI(.success(alice)))
+        await session.signIn(address: host, email: "a@example.com", password: "nope")
+        #expect(session.state == .failed(.wrongPassword))
+        #expect(session.client == nil && session.savedAddress == nil && !session.hasSavedKey)
+    }
+
+    @Test func signOutEndsTheKeyMadeHere() async {
+        let api = StubAPI(.success(alice))
+        let session = session(api)
+        await session.signIn(address: host, email: "a@example.com", password: "pass-word")
+        session.signOut()
+        #expect(session.state == .signedOut && !session.hasSavedKey)
+        #expect(await revoked(api) == ["key1"])
+    }
+
+    @Test func signOutLeavesAKeyThePersonBrought() async {
+        let api = StubAPI(.success(alice))
+        let session = session(api)
+        await session.signIn(address: host, email: "a@example.com", password: "pass-word")
+        await session.signIn(address: host, apiKey: "kk-own")
+        session.signOut()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(api.revokedKeys.isEmpty)
+    }
+
+    @Test func aKeyThatCannotSignInIsEnded() async {
+        let api = StubAPI(.failure(.server(status: 500)))
+        let session = session(api)
+        await session.signIn(address: host, email: "a@example.com", password: "pass-word")
+        #expect(session.state == .failed(.server(status: 500)))
+        #expect(!session.hasSavedKey)
+        #expect(await revoked(api) == ["key1"])
     }
 }

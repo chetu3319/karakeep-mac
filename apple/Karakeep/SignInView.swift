@@ -4,15 +4,29 @@ import SwiftUI
 struct SignInView: View {
     @Environment(Session.self) private var session
     @State private var address = ""
+    @State private var email = ""
+    @State private var password = ""
     @State private var apiKey = ""
+    @State private var usesKey = false
+    /// Set at once, so that Return and the key together sign in only once.
+    @State private var isSubmitting = false
+    /// Off once the other way in is chosen, as what went wrong was about the last one.
+    @State private var showsError = true
+    @FocusState private var focus: Field?
 
-    private var isSigningIn: Bool { session.state == .signingIn }
+    private enum Field { case email, password, apiKey }
+
+    private var isSigningIn: Bool { isSubmitting || session.state == .signingIn }
     private var parsedAddress: ServerAddress? { try? ServerAddress.parse(address) }
     private var canSubmit: Bool {
-        !address.trimmingCharacters(in: .whitespaces).isEmpty && !apiKey.isEmpty && !isSigningIn
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && !isSigningIn
+            && (usesKey ? !apiKey.isEmpty : !trimmedEmail.isEmpty && !password.isEmpty)
     }
-    private var error: KarakeepError? {
-        if case .failed(let error) = session.state { error } else { nil }
+    private var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var message: String? {
+        guard showsError, case .failed(let error) = session.state else { return nil }
+        // Here it is the saved sign-in that was refused, and the person may never have seen its key.
+        return error == .unauthorized && !usesKey ? "Your sign-in has ended. Sign in again." : error.message
     }
 
     var body: some View {
@@ -45,12 +59,35 @@ struct SignInView: View {
                         .textInputAutocapitalization(.never)
                         #endif
                 }
-                GridRow {
-                    label("API key")
-                    SecureField("API key", text: $apiKey)
-                        .labelsHidden()
+                if usesKey {
+                    GridRow {
+                        label("API key")
+                        SecureField("API key", text: $apiKey)
+                            .labelsHidden()
+                            .focused($focus, equals: .apiKey)
+                    }
+                } else {
+                    GridRow {
+                        label("Email")
+                        TextField("Email", text: $email)
+                            .labelsHidden()
+                            .textContentType(.username)
+                            .autocorrectionDisabled()
+                            .focused($focus, equals: .email)
+                            #if os(iOS)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                    }
+                    GridRow {
+                        label("Password")
+                        SecureField("Password", text: $password)
+                            .labelsHidden()
+                            .textContentType(.password)
+                            .focused($focus, equals: .password)
+                    }
                 }
-                if let parsedAddress {
+                if usesKey, let parsedAddress {
                     GridRow {
                         Color.clear.frame(width: 0, height: 0)
                         Link("Where do I find this?", destination: parsedAddress.url.appending(path: "settings/api-keys"))
@@ -61,12 +98,13 @@ struct SignInView: View {
             }
             .textFieldStyle(.roundedBorder)
             .disabled(isSigningIn)
+            .onSubmit(next)
 
-            if let error {
+            if let message {
                 HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
-                    Text(error.message)
+                    Text(message)
                         .foregroundStyle(Color.kk.ink)
                 }
                 .font(.kk.callout)
@@ -74,10 +112,15 @@ struct SignInView: View {
             }
 
             HStack {
-                Spacer()
-                Button(isSigningIn ? "Signing in…" : "Sign in") {
-                    Task { await session.signIn(address: address, apiKey: apiKey) }
+                Button(usesKey ? "Use email and password" : "Use an API key") {
+                    usesKey.toggle()
+                    showsError = false
+                    focus = usesKey ? .apiKey : .email
                 }
+                .buttonStyle(KeyButtonStyle())
+                .disabled(isSigningIn)
+                Spacer()
+                Button(isSigningIn ? "Signing in…" : "Sign in", action: submit)
                 .buttonStyle(KeyButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
@@ -88,6 +131,31 @@ struct SignInView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if address.isEmpty, let saved = session.savedAddress { address = saved }
+        }
+    }
+
+    /// Return goes to the first empty field, or signs in.
+    private func next() {
+        if canSubmit {
+            submit()
+        } else if usesKey {
+            focus = .apiKey
+        } else {
+            focus = trimmedEmail.isEmpty ? .email : .password
+        }
+    }
+
+    private func submit() {
+        guard canSubmit else { return }
+        isSubmitting = true
+        showsError = true
+        Task {
+            if usesKey {
+                await session.signIn(address: address, apiKey: apiKey)
+            } else {
+                await session.signIn(address: address, email: trimmedEmail, password: password)
+            }
+            isSubmitting = false
         }
     }
 
@@ -109,6 +177,6 @@ struct SignInView: View {
         .preferredColorScheme(.dark)
 }
 #Preview("Sign in, error") {
-    SignInView().environment(PreviewSession.make(error: .unauthorized)).frame(width: 640, height: 460)
+    SignInView().environment(PreviewSession.make(error: .wrongPassword)).frame(width: 640, height: 460)
         .background(Color.kk.paper)
 }

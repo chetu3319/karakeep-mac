@@ -164,6 +164,51 @@ enum ClientFailure: CaseIterable, CustomTestStringConvertible {
         }
     }
 
+    private func issueKey() async throws -> IssuedKey {
+        try await PasswordSignIn.issueKey(at: ServerAddress.parse("https://h"), email: "a@example.com", password: "pass-word",
+                                          keyName: "Karakeep for Mac (abc)", session: .stubbed())
+    }
+
+    @Test func passwordIsTradedForAKey() async throws {
+        respond(body: Data(#"{"result":{"data":{"json":{"id":"k1","name":"n","key":"\#(testKey)","createdAt":"2026-01-01T00:00:00.000Z","scopes":["full"]},"meta":{"values":{"createdAt":["Date"]}}}}}"#.utf8))
+        let issued = try await issueKey()
+        #expect(issued.id == "k1" && issued.key == testKey)
+        #expect(!"\(issued) \(String(reflecting: issued))".contains(testKey))
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://h/api/trpc/apiKeys.exchange")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        let stream = try #require(request.httpBodyStream)
+        stream.open()
+        defer { stream.close() }
+        let body = try #require(try JSONSerialization.jsonObject(with: stream) as? [String: [String: String]])
+        #expect(body == ["json": ["email": "a@example.com", "password": "pass-word", "keyName": "Karakeep for Mac (abc)"]])
+    }
+
+    @Test(arguments: [(401, KarakeepError.wrongPassword), (403, .passwordRefused), (429, .tooManyTries), (404, .notKarakeep),
+                      (308, .notKarakeep), (500, .server(status: 500))])
+    func passwordFailures(status: Int, expected: KarakeepError) async {
+        respond(status: status, body: Data("{}".utf8))
+        await #expect(throws: expected) { try await issueKey() }
+    }
+
+    @Test func passwordRedirectIsNotFollowed() async throws {
+        let start = URL(string: "https://h/api")!
+        let reply = try #require(HTTPURLResponse(url: start, statusCode: 307, httpVersion: nil, headerFields: nil))
+        let session = URLSession.stubbed()
+        let next = await NoRedirects().urlSession(session, task: session.dataTask(with: start), willPerformHTTPRedirection: reply,
+                                                  newRequest: URLRequest(url: URL(string: "https://elsewhere")!))
+        #expect(next == nil)
+    }
+
+    @Test func revokeSendsTheIDWithTheKey() async throws {
+        respond(body: Data(#"{"result":{"data":{"json":null}}}"#.utf8))
+        try await makeClient().revokeKey(id: "k1")
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(request.url?.absoluteString == "https://h/api/trpc/apiKeys.revoke")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(testKey)")
+    }
+
     @Test func notFoundElsewhereIsServerError() async throws {
         respond(status: 404)
         await #expect(throws: KarakeepError.server(status: 404)) { try await makeClient().bookmark(id: "x") }

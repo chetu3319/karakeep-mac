@@ -36,6 +36,8 @@ public protocol KarakeepAPI: Sendable {
     func addBookmark(id: String, toList listID: String) async throws(KarakeepError)
     /// Deletes a bookmark for good, with its highlights and files.
     func deleteBookmark(id: String) async throws(KarakeepError)
+    /// Ends the key this client uses. The server lets a key end only itself.
+    func revokeKey(id: String) async throws(KarakeepError)
 }
 
 /// A client that keeps no papers, or saves or deletes no links, refuses these.
@@ -47,10 +49,11 @@ extension KarakeepAPI {
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func deleteBookmark(id: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func revokeKey(id: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
 /// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, the details and PDF of
-/// arXiv papers, and the deleting of a bookmark.
+/// arXiv papers, the deleting of a bookmark, and the ending of its own key.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -150,6 +153,10 @@ public struct KarakeepClient: KarakeepAPI {
             _ = try await send(request)
         } catch .server(status: 404) {
         }
+    }
+
+    public func revokeKey(id: String) async throws(KarakeepError) {
+        _ = try await send(try request(method: "POST", path: "/api/trpc/apiKeys.revoke", body: ["json": ["id": id]]))
     }
 
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {

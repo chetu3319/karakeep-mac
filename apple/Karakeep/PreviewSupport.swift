@@ -263,7 +263,8 @@ enum PreviewSession {
             try? store.save(key: "preview", for: parsed)
             defaults.set(parsed.string, forKey: "serverAddress")
         }
-        return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result) })
+        return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result) },
+                       issueKey: { _, _, _ throws(KarakeepError) in IssuedKey(id: "preview", key: "preview") })
     }
 }
 

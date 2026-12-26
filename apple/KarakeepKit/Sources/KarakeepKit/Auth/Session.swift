@@ -20,19 +20,29 @@ public final class Session {
     }
 
     private static let addressDefaultsKey = "serverAddress"
+    /// The id, not the key, of one the server made for this app.
+    private static let keyIDDefaultsKey = "issuedKeyID"
 
     private let store: any CredentialStore
     private let defaults: UserDefaults
     private let makeClient: @Sendable (ServerAddress, String) -> any KarakeepAPI
+    private let issueKey: IssueKey
+
+    /// Trades an email and a password for a key.
+    public typealias IssueKey = @Sendable (ServerAddress, String, String) async throws(KarakeepError) -> IssuedKey
 
     public init(
         store: any CredentialStore,
         defaults: UserDefaults = .standard,
-        makeClient: @escaping @Sendable (ServerAddress, String) -> any KarakeepAPI = { KarakeepClient(address: $0, apiKey: $1) }
+        makeClient: @escaping @Sendable (ServerAddress, String) -> any KarakeepAPI = { KarakeepClient(address: $0, apiKey: $1) },
+        issueKey: @escaping IssueKey = { address, email, password throws(KarakeepError) in
+            try await PasswordSignIn.issueKey(at: address, email: email, password: password)
+        }
     ) {
         self.store = store
         self.defaults = defaults
         self.makeClient = makeClient
+        self.issueKey = issueKey
         let saved = defaults.string(forKey: Self.addressDefaultsKey)
         self.savedAddress = saved
         // Start in .signingIn when a restore will run, so the sign-in form doesn't flash at launch.
@@ -74,12 +84,26 @@ public final class Session {
         } catch {
             if Task.isCancelled { state = previous; return }
             client = nil
-            if error == .unauthorized { try? store.deleteKey(for: address) }
+            if error == .unauthorized {
+                try? store.deleteKey(for: address)
+                defaults.removeObject(forKey: Self.keyIDDefaultsKey)
+            }
             state = .failed(error)
         }
     }
 
     public func signIn(address input: String, apiKey: String) async {
+        await signIn(address: input) { _ throws(KarakeepError) in IssuedKey(id: "", key: apiKey) }
+    }
+
+    /// Has the server make a key for this app, and signs in with that. The password is not kept.
+    public func signIn(address input: String, email: String, password: String) async {
+        let issueKey = issueKey
+        await signIn(address: input) { address throws(KarakeepError) in try await issueKey(address, email, password) }
+    }
+
+    /// `key` gives the key to sign in with; its id is empty when the person brought their own.
+    private func signIn(address input: String, key: (ServerAddress) async throws(KarakeepError) -> IssuedKey) async {
         let address: ServerAddress
         do {
             address = try ServerAddress.parse(input)
@@ -90,25 +114,33 @@ public final class Session {
         }
         let previous = state
         state = .signingIn
-        let newClient = makeClient(address, apiKey)
-        do {
+        var made: (id: String, client: any KarakeepAPI)?
+        do throws(KarakeepError) {
+            let issued = try await key(address)
+            let newClient = makeClient(address, issued.key)
+            if !issued.id.isEmpty { made = (issued.id, newClient) }
             let user = try await newClient.me()
-            if Task.isCancelled { state = previous; return }
-            do {
-                try store.save(key: apiKey, for: address)
-            } catch {
-                client = nil
-                state = .failed(.storage)
+            if Task.isCancelled {
+                revoke(made)
+                state = previous
                 return
+            }
+            do {
+                try store.save(key: issued.key, for: address)
+            } catch {
+                throw KarakeepError.storage
             }
             if let old = savedAddress, let oldAddress = try? ServerAddress.parse(old), oldAddress != address {
                 try? store.deleteKey(for: oldAddress)
             }
             defaults.set(address.string, forKey: Self.addressDefaultsKey)
+            defaults.set(made?.id, forKey: Self.keyIDDefaultsKey)
             savedAddress = address.string
             client = newClient
             state = .signedIn(user)
         } catch {
+            // One that never signed in would only be left lying in Karakeep's settings.
+            revoke(made)
             if Task.isCancelled { state = previous; return }
             client = nil
             state = .failed(error)
@@ -119,11 +151,21 @@ public final class Session {
         await restore()
     }
 
+    /// A key the server made for this app is ended there too, if it can be reached. One the person brought is theirs to keep.
     public func signOut() {
         if let savedAddress, let address = try? ServerAddress.parse(savedAddress) {
+            if let id = defaults.string(forKey: Self.keyIDDefaultsKey), let key = (try? store.key(for: address)) ?? nil {
+                revoke((id, makeClient(address, key)))
+            }
             try? store.deleteKey(for: address)
         }
+        defaults.removeObject(forKey: Self.keyIDDefaultsKey)
         client = nil
         state = .signedOut
+    }
+
+    private func revoke(_ made: (id: String, client: any KarakeepAPI)?) {
+        guard let made else { return }
+        Task { try? await made.client.revokeKey(id: made.id) }
     }
 }

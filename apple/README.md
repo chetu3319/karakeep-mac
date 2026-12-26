@@ -1,7 +1,7 @@
 # Karakeep for Mac and iPad (native)
 
-A native SwiftUI client for a self-hosted Karakeep server: sign in with a server address and API
-key, then browse, add, read, highlight and delete bookmarks. One app target builds for both; the
+A native SwiftUI client for a self-hosted Karakeep server: sign in with a server address and your
+email and password (or an API key), then browse, add, read, highlight and delete bookmarks. One app target builds for both; the
 iPad app is at part 1 (see On iPad below).
 
 - `KarakeepKit/` is a Swift package shared by every platform: models, an
@@ -166,10 +166,15 @@ a field cleared later stays clear. An attached PDF that isn't the paper is left 
 
 ## API key handling
 
+Signing in with an email and password sends them once, to the server's `apiKeys.exchange` (as Karakeep's
+own mobile app does), which makes an API key called "Karakeep for Mac" or "Karakeep for iPad" with a few
+random letters. The password is not kept, and redirects are not followed with it. Signing out ends that key
+on the server too, if it can be reached; a key the person typed in is left alone.
+
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
 or screenshots. The only things the app writes to Karakeep are new links and the list they are put
-in, highlights (make, change, delete), arXiv papers' details and PDFs, and the deleting of a bookmark; everything else is a GET. For a chosen link it also
+in, highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.
