@@ -45,34 +45,42 @@ struct VideoStage<Poster: View>: View {
 }
 
 /// The site's own player, alone in a page of ours.
-struct VideoPlayer: NSViewRepresentable {
+@MainActor struct VideoPlayer {
     let video: VideoLink
     let onCrash: () -> Void
     @Environment(\.openURL) private var openURL
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> WKWebView {
+    private func makeWebView(_ coordinator: Coordinator) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         // Leaves nothing behind, and brings no sign-in.
         configuration.websiteDataStore = .nonPersistent()
         // Pressing play in the app is the reader's say-so; the page can't know of it.
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.preferences.isElementFullscreenEnabled = true
+        #if os(macOS)
         let view = PassingWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator
-        view.uiDelegate = context.coordinator
+        #else
+        configuration.allowsInlineMediaPlayback = true
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        // Scrolls the column it is in.
+        view.scrollView.isScrollEnabled = false
+        view.isOpaque = false
+        #endif
+        view.navigationDelegate = coordinator
+        view.uiDelegate = coordinator
         view.underPageBackgroundColor = .black
         view.loadHTMLString(Self.page(for: video), baseURL: Self.address)
         return view
     }
 
-    func updateNSView(_ view: WKWebView, context: Context) {
+    private func update(_ context: Context) {
         context.coordinator.open = { openURL($0) }
         context.coordinator.onCrash = onCrash
     }
 
-    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+    private static func stop(_ view: WKWebView) {
         view.navigationDelegate = nil
         view.uiDelegate = nil
         view.closeAllMediaPresentations {}
@@ -123,7 +131,21 @@ struct VideoPlayer: NSViewRepresentable {
     }
 }
 
+#if os(macOS)
+extension VideoPlayer: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
+    func updateNSView(_ view: WKWebView, context: Context) { update(context) }
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { stop(view) }
+}
+
 /// Scrolls the column it is in. The player itself has nothing to scroll.
 private final class PassingWebView: WKWebView {
     override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
 }
+#else
+extension VideoPlayer: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
+    func updateUIView(_ view: WKWebView, context: Context) { update(context) }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) { stop(view) }
+}
+#endif

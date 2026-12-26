@@ -6,6 +6,10 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
     case insecureAddress
     case unreachable
     case unauthorized
+    case wrongPassword
+    /// The server has passwords switched off, or wants the email verified first.
+    case passwordRefused
+    case tooManyTries
     case notKarakeep
     case server(status: Int)
     case decoding
@@ -22,6 +26,12 @@ public enum KarakeepError: Error, Sendable, Equatable, CustomStringConvertible {
             "Can't reach that server. Check the address and that Tailscale is on."
         case .unauthorized:
             "That API key wasn't accepted."
+        case .wrongPassword:
+            "That email and password weren't accepted."
+        case .passwordRefused:
+            "That server won't sign you in with a password. Verify your email there, or use an API key."
+        case .tooManyTries:
+            "Too many tries. Wait 15 minutes, then try again."
         case .notKarakeep:
             "That address doesn't look like a Karakeep server."
         case .server(let status):

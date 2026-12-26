@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KarakeepKit
 import SwiftUI
@@ -260,19 +261,7 @@ final class NoteView: NSView {
         let id: HighlightKeeper.Mark.ID
         let kind: Kind
     }
-    /// All that changes how it looks, so it is made again only for that.
-    struct Shown: Equatable {
-        let note: String
-        let color: HighlightColor
-        let side: NoteGeometry.Side
-        let width: CGFloat
-        let failed: Bool
-        let pending: Bool
-        let floating: Bool
-        let quote: String?
-        /// A dot whose note shows.
-        let isStrong: Bool
-    }
+    typealias Shown = NoteFace
 
     let key: Key
     private(set) var shown: Shown?
@@ -305,7 +294,7 @@ final class NoteView: NSView {
     func show(_ shown: Shown, reader: HighlightKeeper, resized: @escaping () -> Void) {
         self.shown = shown
         let content: AnyView = switch key.kind {
-        case .card: AnyView(NoteCard(shown: shown))
+        case .card: AnyView(MarginNote(shown: shown))
         case .marker: AnyView(NoteMarker(shown: shown))
         case .dot: AnyView(NoteDot(shown: shown))
         case .editor: AnyView(NoteEditor(reader: reader, id: key.id, width: shown.width, floating: shown.floating,
@@ -365,52 +354,6 @@ final class NoteView: NSView {
     override var focusRingMaskBounds: NSRect { bounds }
 }
 
-/// Paper, a hairline, and the highlight's colour on the edge its line arrives at.
-private struct CardFace: ViewModifier {
-    let color: HighlightColor
-    let side: NoteGeometry.Side
-    var pending = false
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Metrics.radiusSm)
-        content
-            .background(Color.kk.paperRaised)
-            .overlay(alignment: side == .right ? .leading : .trailing) { Swatch.shade(color).frame(width: 4) }
-            .clipShape(shape)
-            .overlay {
-                // Dashed until the server has it, as its mark is.
-                if pending {
-                    shape.strokeBorder(Color.kk.inkMuted, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                } else {
-                    shape.strokeBorder(Color.kk.hairline, lineWidth: 1)
-                }
-            }
-    }
-}
-
-private struct NoteCard: View {
-    let shown: NoteView.Shown
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.space1) {
-            Text(verbatim: shown.note)
-                .font(.kk.callout)
-                .foregroundStyle(Color.kk.ink)
-                .lineLimit(4)
-            if shown.failed {
-                Text("Not saved")
-                    .font(.kk.caption)
-                    .foregroundStyle(Color.kk.signal)
-            }
-        }
-        .padding(.horizontal, Metrics.space3)
-        .padding(.vertical, Metrics.space2)
-        .frame(width: shown.width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .modifier(CardFace(color: shown.color, side: shown.side, pending: shown.pending))
-    }
-}
-
 /// The same on a light page and a dark one, as the dots on a web page are.
 private struct NoteDot: View {
     let shown: NoteView.Shown
@@ -426,113 +369,4 @@ private struct NoteDot: View {
             .padding(NoteGeometry.dotSlack)
     }
 }
-
-/// Where there is no room for a card.
-private struct NoteMarker: View {
-    let shown: NoteView.Shown
-
-    var body: some View {
-        Image(systemName: shown.failed ? "exclamationmark" : "text.alignleft")
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(shown.failed ? Color.kk.signal : Color.kk.ink)
-            .frame(width: NoteGeometry.marker.width, height: NoteGeometry.marker.height)
-            .modifier(CardFace(color: shown.color, side: shown.side, pending: shown.pending))
-    }
-}
-
-/// A highlight's colours, note and Delete, in the card's place.
-struct NoteEditor: View {
-    let reader: HighlightKeeper
-    let id: HighlightKeeper.Mark.ID
-    let width: CGFloat
-    /// Over the page, where the card has none of the margin to itself.
-    let floating: Bool
-    let resized: () -> Void
-    @FocusState private var typing: Bool
-
-    var body: some View {
-        if let mark = reader.marks.first(where: { $0.id == id }) {
-            // Only its own note: a card on its way out must not write into the next one's.
-            let text = Binding(get: { reader.openID == id ? reader.draft : mark.note ?? "" },
-                               set: { if reader.openID == id { reader.draft = $0 } })
-            let shape = RoundedRectangle(cornerRadius: Metrics.radiusSm)
-            VStack(alignment: .leading, spacing: Metrics.space2) {
-                HStack(spacing: Metrics.space1) {
-                    ForEach(HighlightColor.allCases, id: \.self) { color in
-                        Swatch(color: color, label: color.rawValue.capitalized, chosen: mark.color == color) {
-                            reader.setColor(color, of: id)
-                        }
-                    }
-                }
-                field(text)
-                if let failure = mark.failure {
-                    FailureLine(failure: failure, retry: {
-                        // With the text as it now is.
-                        reader.saveNote()
-                        reader.retry(id)
-                    }, discard: { reader.discard(id) })
-                }
-                HStack {
-                    Button("Delete", systemImage: "trash", role: .destructive) { reader.delete(id) }
-                        .labelStyle(.iconOnly)
-                        .help("Delete")
-                    Spacer()
-                    Button("Save") { reader.saveNote() }
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .buttonStyle(KeyButtonStyle(prominent: true))
-                }
-                // Drawn here, as the toolbar's Note is.
-                .buttonStyle(KeyButtonStyle())
-                .controlSize(.small)
-            }
-            .padding(Metrics.space2)
-            .frame(width: width)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(Color.kk.paperRaised, in: shape)
-            .overlay { shape.strokeBorder(Color.kk.inkMuted, lineWidth: 1) }
-            // Only over the page does it float.
-            .shadow(color: .black.opacity(floating ? 0.16 : 0), radius: floating ? 14 : 0, y: floating ? 10 : 0)
-            // Escape reaches this before the text field, and leaves the note as it was.
-            .background {
-                Button("Discard changes") { reader.closeNote(save: false) }
-                    .keyboardShortcut(.cancelAction)
-                    .opacity(0)
-                    .accessibilityHidden(true)
-            }
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in Task { resized() } }
-            .onAppear { typing = true }
-        }
-    }
-
-    /// As tall as what is in it, within reason; past that it scrolls.
-    private func field(_ text: Binding<String>) -> some View {
-        Text(verbatim: text.wrappedValue + " ")
-            .font(.kk.callout)
-            .padding(.horizontal, Metrics.space2)
-            .padding(.vertical, Metrics.space1)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
-            .hidden()
-            .frame(maxHeight: 180, alignment: .top)
-            .overlay {
-                TextEditor(text: text)
-                    .font(.kk.callout)
-                    .focused($typing)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, Metrics.space1)
-                    .accessibilityLabel("Note")
-            }
-            .overlay(alignment: .topLeading) {
-                if text.wrappedValue.isEmpty {
-                    Text("Add a note")
-                        .font(.kk.callout)
-                        .foregroundStyle(Color.kk.inkMuted)
-                        .padding(.horizontal, Metrics.space2)
-                        .padding(.vertical, Metrics.space1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .background(Color.kk.paperSunk, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
-    }
-}
+#endif

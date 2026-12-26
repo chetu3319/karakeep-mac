@@ -5,6 +5,8 @@ import SwiftUI
 struct AccountCardView: View {
     @Environment(Session.self) private var session
     let user: User
+    /// Closes the sheet it is in, on iPad. The Mac's Settings window has its own way out.
+    var done: (() -> Void)?
 
     private static let lineHeight: CGFloat = 24
     private var today: String { Date.now.formatted(.dateTime.day().month(.abbreviated).year(.twoDigits)) }
@@ -23,9 +25,15 @@ struct AccountCardView: View {
                     .foregroundStyle(Color.kk.inkMuted)
                 card
             }
-            .frame(width: 520)
-            Button("Sign out") { session.signOut() }
-                .buttonStyle(KeyButtonStyle())
+            .frame(maxWidth: 520)
+            HStack(spacing: Metrics.space3) {
+                if let done {
+                    Button("Done", action: done)
+                        .keyboardShortcut(.cancelAction)
+                }
+                Button("Sign out") { session.signOut() }
+            }
+            .buttonStyle(KeyButtonStyle())
         }
         .padding(Metrics.space8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

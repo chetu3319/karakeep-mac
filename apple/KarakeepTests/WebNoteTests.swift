@@ -167,6 +167,28 @@ private extension AnnotatedWebView {
         try await wait("blue") { tab.api.highlights.map(\.color) == [.blue] }
     }
 
+    /// On iPad: a finger is wider than a dot, and marked words are for it too.
+    @Test func aTapFindsTheDotNearestItOrTheWords() async throws {
+        let tab = try await WebWindow(essay, highlights: [stored("fold along the grain", "noted", .yellow, "A note"),
+                                                          stored("sun and away", "plain", .blue)])
+        defer { tab.window.close() }
+        try await wait("dot") { try await tab.dots().contains { $0.id == "noted" && !$0.hidden } }
+        func tapped(_ script: String) async throws -> String? {
+            try await tab.web.callAsyncJavaScript("""
+                const box = karakeepMarks.dots().find((d) => d.id === 'noted').box
+                const x = box.x + box.width / 2, y = box.y + box.height / 2
+                return \(script)
+                """, arguments: [:], contentWorld: PageMarks.world) as? String
+        }
+        #expect(try await tapped("karakeepMarks.tapAt(x, y)") == "noted")
+        #expect(try await tapped("karakeepMarks.tapAt(x + 12, y - 16)") == "noted")
+        #expect(try await tapped("karakeepMarks.tapAt(x + 30, y - 30)") == nil)
+        let words = try await tab.point(of: "sun and away"), insets = tab.web.obscuredContentInsets
+        #expect(try await tapped("karakeepMarks.tapAt(\(words.x - insets.left), \(words.y - insets.top))") == "plain")
+        let link = try await tab.point(of: "linked phrase")
+        #expect(try await tapped("karakeepMarks.tapAt(\(link.x - insets.left), \(link.y - insets.top))") == nil)
+    }
+
     /// The whole of it, from the selection to the dot, without the page moving by a point.
     @Test func aNoteNeverMovesThePage() async throws {
         let tab = try await WebWindow(essay)

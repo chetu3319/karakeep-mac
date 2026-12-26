@@ -9,6 +9,10 @@ import UIKit
 /// The chosen bookmark in one scrolling column, or a prompt to choose one.
 struct DetailView: View {
     let library: Library
+    #if os(iOS)
+    /// Whether `ReadingControls` are over the bar, in place of a picker in it.
+    var hasControlsOver = false
+    #endif
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
@@ -55,6 +59,18 @@ struct DetailView: View {
         }
         .background(Color.kk.paperRaised)
         .toolbar {
+            #if os(iOS)
+            if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
+                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading) } }
+                ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
+                    // The picker has a container of its own, and the toolbar's would show round it.
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                // Keeps the bar.
+                ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+            #else
             // Always over this pane. The principal place is the middle of the window, which can be over the list.
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
@@ -63,9 +79,85 @@ struct DetailView: View {
                 ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
                     .sharedBackgroundVisibility(.hidden)
             }
+            #endif
         }
     }
 }
+
+#if os(iOS)
+/// Details/Web and the expand button, in a bar of their own that is fixed to the window's corner. In the pane's bar they would be
+/// carried along, off the edge and back, whenever the pane slides or widens.
+struct ReadingControls: View {
+    let library: Library
+    @Binding var isExpanded: Bool
+    @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
+
+    var body: some View {
+        if let reading = library.selectedBookmark.flatMap(Reading.init) {
+            NavigationStack {
+                Color.clear
+                    .containerBackground(.clear, for: .navigation)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading) } }
+                        // For the page or file. Once expanded it stays beside Details as well, as the way back.
+                        if tab == .web || isExpanded {
+                            ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: $isExpanded) }
+                        }
+                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
+            }
+            // Room for the glass's shadow, which would be cut off at the bar's own edges. Only the bar takes touches.
+            .frame(width: 360, height: 130)
+            .contentShape(.interaction, CornerBar())
+        }
+    }
+}
+
+/// What the Mac has in a page's right-click menu.
+private struct ReadingMenu: View {
+    let reading: Reading
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
+    private var page: BrowserPage? { onScreen?.page }
+    @AppStorage(NotesBeside.key) private var notesBeside = false
+    @AppStorage(OriginalPageColors.key) private var originalColors = false
+
+    var body: some View {
+        Menu("More", systemImage: "ellipsis") {
+            switch reading {
+            case .web:
+                Button("Back", systemImage: "chevron.backward") { page?.goBack() }
+                    .disabled(page?.canGoBackOrDismiss != true)
+                Button("Forward", systemImage: "chevron.forward") { page?.goForward() }
+                    .disabled(page?.canGoForward != true)
+                Button("Reload Page", systemImage: "arrow.clockwise") { page?.reload() }
+                    .disabled(page == nil)
+            case .pdf:
+                Toggle(NotesBeside.title, isOn: $notesBeside)
+                Toggle(OriginalPageColors.title, isOn: $originalColors)
+            }
+        }
+    }
+}
+
+private struct CornerBar: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 60))
+    }
+}
+
+private struct ExpandButton: View {
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button(isExpanded ? "Show bookmarks" : "Expand",
+               systemImage: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+            isExpanded.toggle()
+        }
+    }
+}
+#endif
 
 /// What a bookmark has to read in the pane, beside its details.
 enum Reading: Hashable {
@@ -131,7 +223,7 @@ struct DetailColumn: View {
             PaperSheet(paper: paper!, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
         case .general, .paper:
             if bookmark.kind == .image { picture(maxHeight: 640) }
-            BookmarkObject(bookmark: bookmark) { picture() }
+            BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
         case .video(let video):
             VideoStage(video: video) { poster }
             BookmarkObject(bookmark: bookmark) {}
@@ -143,6 +235,8 @@ struct DetailColumn: View {
     }
 
     // MARK: Pictures
+
+    private var hasPicture: Bool { pictureID != nil ? !pictureFailed : fill?.picture != nil }
 
     /// The saved picture, or the one the page gave.
     @ViewBuilder private func picture(maxHeight: CGFloat = 360) -> some View {

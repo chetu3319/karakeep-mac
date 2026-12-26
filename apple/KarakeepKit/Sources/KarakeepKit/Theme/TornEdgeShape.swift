@@ -18,7 +18,8 @@ public struct TornEdgeShape: InsettableShape {
 
     public func path(in rect: CGRect) -> Path {
         let r = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        let teeth = max(1, Int(r.width / Self.toothWidth))
+        // Counted before the inset, or an outline can have one tooth fewer than the shape it goes round.
+        let teeth = max(1, Int(rect.width / Self.toothWidth))
         let step = r.width / CGFloat(teeth)
         func bite(_ i: Int) -> CGFloat { min(Self.bites[i % Self.bites.count], r.height / 2) }
         var p = Path()

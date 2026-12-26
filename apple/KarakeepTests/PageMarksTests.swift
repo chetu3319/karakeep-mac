@@ -271,6 +271,8 @@ extension PageMarks.Item {
         let spot: [String: Any] = ["id": "h", "lines": [[1.0, 2.0, 3.0, 4.0]]]
         #expect(Message(["type": "layout", "token": 1, "spots": [spot]])
                 == .layout(token: 1, spots: [.init(id: "h", lines: [CGRect(x: 1, y: 2, width: 3, height: 4)])]))
+        #expect(Message(["type": "layout", "token": 1, "spots": [spot], "scroll": [5.0, 60.0]])
+                == .layout(token: 1, spots: [.init(id: "h", lines: [CGRect(x: 1, y: 2, width: 3, height: 4)], scroll: CGPoint(x: 5, y: 60))]))
         #expect(Message(["type": "click", "token": 1, "id": NSNull()]) == .click(token: 1, id: nil))
         #expect(Message(["type": "selection"]) == .noSelection)
         #expect(Message(["type": "selection", "x": 1.0, "y": 2.0, "width": 0.0, "height": 0.0]) == .selection(nil))

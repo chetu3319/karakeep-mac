@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import KarakeepKit
 import SwiftUI
 
@@ -57,6 +59,7 @@ struct HighlightCommands: Commands {
     }
 }
 
+#if os(macOS)
 /// The same at the top of a selection's right-click menu.
 @MainActor
 final class HighlightMenu: NSObject {
@@ -86,3 +89,4 @@ final class HighlightMenu: NSObject {
 
     @objc private func noteFromMenu() { highlight(.yellow, true) }
 }
+#endif

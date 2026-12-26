@@ -42,6 +42,9 @@ struct PDFReaderView: View {
     var isActive = true
     var notesBeside = Binding.constant(false)
     var originalColors = Binding.constant(false)
+    #if os(iOS)
+    @State private var place = NotePlace()
+    #endif
 
     var body: some View {
         switch reader.phase {
@@ -65,6 +68,7 @@ struct PDFReaderView: View {
     }
 
     private func pages(_ document: PDFDocument) -> some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             GeometryReader { pane in
                 PDFSurface(reader: reader, document: document, marks: reader.marks,
@@ -76,6 +80,24 @@ struct PDFReaderView: View {
             }
             HighlightStrip(reader: reader)
         }
+        #else
+        ZStack {
+            VStack(spacing: 0) {
+                PDFSurface(reader: reader, place: place, document: document, marks: reader.marks,
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive,
+                           notesBeside: notesBeside.wrappedValue, originalColors: originalColors.wrappedValue)
+                    // Under the toolbar, as the web page is.
+                    .ignoresSafeArea(.container, edges: .vertical)
+                    // The pages take their new width before the pane has slid to it. This is what then shows past their edge.
+                    .background(alignment: .leading) {
+                        Color.kk.paperSunk.frame(width: 2000).ignoresSafeArea().opacity(isActive ? 1 : 0)
+                    }
+                HighlightStrip(reader: reader)
+            }
+            .ignoresSafeArea(.keyboard)
+            TouchNote(reader: reader, place: place)
+        }
+        #endif
     }
 }
 
@@ -110,6 +132,7 @@ private struct PDFProblem: View {
     }
 }
 
+#if os(macOS)
 private struct PDFSurface: NSViewRepresentable {
     let reader: PDFReader
     let document: PDFDocument
@@ -135,6 +158,31 @@ private struct PDFSurface: NSViewRepresentable {
         view.follow(selectionsUsed: selectionsUsed)
     }
 }
+#else
+private struct PDFSurface: UIViewRepresentable {
+    let reader: PDFReader
+    let place: NotePlace
+    let document: PDFDocument
+    // Passed in so that a change to any of them updates the view.
+    let marks: [PDFReader.Mark]
+    let selectionsUsed: Int
+    let openID: PDFReader.Mark.ID?
+    let isActive: Bool
+    let notesBeside: Bool
+    let originalColors: Bool
+
+    func makeUIView(context: Context) -> TouchPDFView { TouchPDFView(reader: reader, place: place) }
+
+    func updateUIView(_ view: TouchPDFView, context: Context) {
+        view.isHidden = !isActive
+        view.originalColors = originalColors
+        view.show(document)
+        view.notesBeside = notesBeside
+        view.update(marks)
+        view.follow(selectionsUsed: selectionsUsed)
+    }
+}
+#endif
 
 #Preview("PDF, light") { PDFPreview() }
 #Preview("PDF, dark") { PDFPreview().preferredColorScheme(.dark) }

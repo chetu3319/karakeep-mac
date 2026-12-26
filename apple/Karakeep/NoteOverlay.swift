@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KarakeepKit
 import SwiftUI
@@ -211,17 +212,4 @@ private struct NotePeek: View {
         .shadow(color: .black.opacity(0.16), radius: 14, y: 10)
     }
 }
-
-/// Grows out of the dot.
-private struct Arriving: ViewModifier {
-    let from: UnitPoint
-    @State private var hasArrived = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(hasArrived || reduceMotion ? 1 : 0.85, anchor: from)
-            .opacity(hasArrived ? 1 : 0)
-            .onAppear { withAnimation(.snappy(duration: 0.18)) { hasArrived = true } }
-    }
-}
+#endif

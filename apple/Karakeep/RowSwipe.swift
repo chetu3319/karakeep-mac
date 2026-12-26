@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import KarakeepKit
 import SwiftUI
 
@@ -7,7 +9,11 @@ import SwiftUI
 @Observable @MainActor
 final class RowSwipe {
     /// A key's side, with the space before it and the row's edge after it.
+    #if os(macOS)
     static let keySide: CGFloat = 40
+    #else
+    static let keySide: CGFloat = 44
+    #endif
     static let reveal = keySide + 2 * Metrics.space2
 
     private(set) var id: Bookmark.ID?
@@ -37,9 +43,11 @@ final class RowSwipe {
         offset = past > 0 ? -Self.reveal - 16 * past / (past + 48) : wanted
     }
 
-    /// Stays open if it was more than half way, or was still going that way with some speed.
-    func end() {
-        let opens = abs(lastStep) > 4 ? lastStep < 0 : offset < -Self.reveal / 2
+    /// Stays open if it was more than half way, or was still going that way with some speed. `speed` is how far it goes in a
+    /// sixtieth of a second, for a finger, whose last step before lifting is often nothing.
+    func end(speed: CGFloat? = nil) {
+        let speed = speed ?? lastStep
+        let opens = abs(speed) > 4 ? speed < 0 : offset < -Self.reveal / 2
         if opens { offset = -Self.reveal } else { close() }
     }
 
@@ -61,12 +69,17 @@ struct SwipedRow<Content: View>: View {
         let offset = swipe.offset(of: id)
         content
             .offset(x: offset)
+            #if os(iOS)
+            // The sidebar floats over the list here, and the row would show through it. Open below for the lifted box's lip.
+            .mask { Rectangle().padding(.vertical, -Metrics.space1) }
+            #endif
             .overlay(alignment: .trailing) {
                 Button(action: delete) {
-                    // The key adds its own 12 and 6 pt.
+                    // The key adds its own padding on each side.
+                    let padding = KeyButtonStyle.padding(small: false)
                     Label("Delete", systemImage: "trash")
                         .labelStyle(.iconOnly)
-                        .frame(width: RowSwipe.keySide - 24, height: RowSwipe.keySide - 12)
+                        .frame(width: RowSwipe.keySide - 2 * padding.across, height: RowSwipe.keySide - 2 * padding.down)
                 }
                 .buttonStyle(KeyButtonStyle.red)
                 .help("Delete")
@@ -80,6 +93,7 @@ struct SwipedRow<Content: View>: View {
     }
 }
 
+#if os(macOS)
 /// Put behind the list: hears two-finger scrolling over it, keeps what goes sideways and leaves the rest to the list.
 struct RowSwipeReader: NSViewRepresentable {
     let swipe: RowSwipe
@@ -187,3 +201,56 @@ struct RowSwipeReader: NSViewRepresentable {
         }
     }
 }
+#else
+/// A row's sideways pan, by a finger or two on a trackpad. Anything more up and down than across is left to the list, and
+/// so is a pull to the right on a row that isn't open, for the sidebar.
+struct RowPan: UIGestureRecognizerRepresentable {
+    let id: Bookmark.ID
+    let swipe: RowSwipe
+    let animation: Animation?
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.allowedScrollTypesMask = .continuous
+        pan.delegate = context.coordinator
+        context.coordinator.begins = { [id, swipe] in $0.x < 0 || swipe.id == id }
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.begins = { [id, swipe] in $0.x < 0 || swipe.id == id }
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed:
+            if pan.state == .began { swipe.begin(id) }
+            swipe.move(by: pan.translation(in: nil).x)
+            pan.setTranslation(.zero, in: nil)
+        case .ended, .cancelled:
+            withAnimation(animation) { swipe.end(speed: pan.velocity(in: nil).x / 60) }
+        default:
+            break
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Given which way it is going.
+        var begins: (CGPoint) -> Bool = { _ in false }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: nil)
+            return abs(velocity.x) > abs(velocity.y) && begins(velocity)
+        }
+
+        /// The list waits to hear that this isn't a swipe, so the two never move at once.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+    }
+}
+#endif

@@ -1,0 +1,174 @@
+import KarakeepKit
+import PDFKit
+import SwiftUI
+
+#if os(macOS)
+typealias PlatformColor = NSColor
+#else
+typealias PlatformColor = UIColor
+#endif
+
+/// The colour on one line of a highlight. It is only ever on the copy on screen; the file is not changed.
+///
+/// PDFKit paints a highlight itself, over the page as a marker would, and on screen ignores a drawing of one's own.
+final class MarkAnnotation: PDFAnnotation {
+    struct Look: Equatable {
+        var color: HighlightColor
+        /// Not yet on the server: a dashed outline and no fill.
+        var pending: Bool
+        /// On a dark page.
+        var isOnDark = false
+    }
+
+    private(set) var markID = ""
+    private(set) var line = CGRect.zero
+    private(set) var look = Look(color: .yellow, pending: false)
+
+    convenience init(markID: String, line: CGRect, look: Look) {
+        self.init(bounds: line, forType: .highlight, withProperties: nil)
+        self.markID = markID
+        self.line = line
+        self.look = look
+        // A dark page has a `DarkFill` to show it, as PDFKit's own would multiply it away. This one is still what is clicked.
+        color = look.pending || look.isOnDark ? .clear : Self.shade("mark-\(look.color.rawValue)")
+    }
+
+    /// For the page there is, which may be light in dark mode.
+    static func shade(_ token: String, isOnDark: Bool = false) -> PlatformColor {
+        guard let value = Palette.tokens[token].flatMap({ Palette.parse(isOnDark ? $0.dark : $0.light) }) else { return .black }
+        return PlatformColor(red: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
+    }
+}
+
+/// Dashes around a highlight still saving, which its colour can't say. Dots under a noted one are drawn with the
+/// line to its note (`NoteLayer`): PDFKit keeps an annotation's drawing at the page's own size, which blurs dots.
+final class PendingOutline: PDFAnnotation {
+    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
+    private(set) var line = CGRect.zero
+    private var stroke = PlatformColor.clear.cgColor
+
+    convenience init(line: CGRect, isOnDark: Bool) {
+        // A stamp is one that PDFKit leaves to us, with room for the outline.
+        self.init(bounds: line.insetBy(dx: -3, dy: -4), forType: .stamp, withProperties: nil)
+        self.line = line
+        stroke = MarkAnnotation.shade("ink-muted", isOnDark: isOnDark).cgColor
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        guard let page else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        page.transform(context, for: box)
+        context.setStrokeColor(stroke)
+        context.setLineWidth(Dots.pending.dotSize)
+        context.setLineDash(phase: 0, lengths: Dots.pending.style.dash)
+        context.stroke(line.insetBy(dx: -1, dy: -1))
+    }
+}
+
+/// A mark's colour on a dark page: the theme's translucent one, over the words.
+final class DarkFill: PDFAnnotation {
+    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
+    private var fill = PlatformColor.clear.cgColor
+
+    convenience init(line: CGRect, color: HighlightColor) {
+        self.init(bounds: line, forType: .stamp, withProperties: nil)
+        fill = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        guard let page else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        page.transform(context, for: box)
+        context.setFillColor(fill)
+        context.fill(bounds)
+    }
+}
+
+/// PDFKit's dark mode, which Preview has too: print turned light on a dark page, sharp, with hues kept and pictures left alone.
+/// It isn't in PDFKit's public headers (as of macOS 27), so it is asked for first; without it pages stay as they are in the file.
+/// A filter over the pages does the same with public means, but blurs them.
+enum DarkPages {
+    private static let allows = "allowsDarkAppearanceContent"
+    private static let paper = "darkModeBackgroundColor"
+
+    /// False if this system can't.
+    @MainActor static func set(_ isDark: Bool, on view: PDFView) -> Bool {
+        guard view.responds(to: NSSelectorFromString("setAllowsDarkAppearanceContent:")),
+              view.responds(to: NSSelectorFromString("setDarkModeBackgroundColor:")) else { return false }
+        view.setValue(MarkAnnotation.shade("paper-raised", isOnDark: true), forKey: paper)
+        view.setValue(isDark, forKey: allows)
+        return true
+    }
+}
+
+/// Between places on the pages and the reader's.
+extension PDFView {
+    func lines(of spans: [PageSpan]) -> [(PDFPage, CGRect)] {
+        spans.flatMap { span -> [(PDFPage, CGRect)] in
+            guard let page = document?.page(at: span.page),
+                  let selection = page.selection(for: NSRange(span.range)) else { return [] }
+            return selection.selectionsByLine().compactMap { line in
+                let bounds = line.bounds(for: page)
+                return bounds.width > 0.5 ? (page, bounds) : nil
+            }
+        }
+    }
+
+    var selectedSpans: [PageSpan] {
+        guard let document, let selection = currentSelection else { return [] }
+        return selection.pages.compactMap { page -> PageSpan? in
+            let ranges = (0..<selection.numberOfTextRanges(on: page)).map { selection.range(at: $0, on: page) }
+                .filter { $0.location != NSNotFound && $0.length > 0 }
+            guard let start = ranges.map(\.location).min(), let end = ranges.map(\.upperBound).max() else { return nil }
+            return PageSpan(page: document.index(for: page), range: start..<end)
+        }
+        .sorted { $0.page < $1.page }
+    }
+
+    /// The topmost mark under a point of the view, unless a link is there.
+    func markID(at point: CGPoint) -> PDFReader.Mark.ID? {
+        guard let page = page(for: point, nearest: false) else { return nil }
+        let onPage = convert(point, to: page)
+        let here = page.annotations.filter { annotation in
+            // A mark takes a press a little around its words.
+            let slack = (annotation as? MarkAnnotation).map { $0.line.insetBy(dx: -1, dy: -2) }
+            return (slack ?? annotation.bounds).contains(onPage)
+        }
+        if here.contains(where: { $0.url != nil || $0.destination != nil }) { return nil }
+        let marks = here.compactMap { $0 as? MarkAnnotation }
+        return marks.last?.markID
+    }
+}
+
+extension PDFPage {
+    /// Its box as it is shown, turned if the page is.
+    var shownBox: CGRect { bounds(for: .cropBox).applying(transform(for: .cropBox)) }
+}
+
+extension NoteGeometry {
+    /// The page a mark's note belongs to, its lines there, and the side the note goes.
+    static func place(of all: [MarkAnnotation]) -> (page: PDFPage, lines: [CGRect], side: Side)? {
+        guard let page = all.first?.page else { return nil }
+        let lines = all.filter { $0.page === page }.map(\.line)
+        let turn = page.transform(for: .cropBox)
+        let box = lines.reduce(CGRect.null) { $0.union($1.applying(turn)) }
+        return (page, lines, side(of: box, page: page.shownBox))
+    }
+}
+
+/// Which links leave the app. Its own object: as its own delegate, `PDFView` calls itself for ever.
+@MainActor final class PDFLinks: NSObject, @MainActor PDFViewDelegate {
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        guard LinkPolicy.opensFromPDF(url) else { return }
+        #if os(macOS)
+        NSWorkspace.shared.open(url)
+        #else
+        UIApplication.shared.open(url)
+        #endif
+    }
+
+    /// A link to another file goes nowhere.
+    func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {}
+}

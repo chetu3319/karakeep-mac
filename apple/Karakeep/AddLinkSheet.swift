@@ -28,18 +28,22 @@ struct AddLinkSheet: View {
         _list = State(initialValue: looking)
     }
 
+    #if os(macOS)
+    private static let titleLines = 3
+    private static let wellHeight: CGFloat = 120
+    private static let gap = Metrics.space6
+    #else
+    /// Lower and wider, so that all of it is in sight above the keyboard in landscape.
+    private static let titleLines = 1
+    private static let wellHeight: CGFloat = 48
+    private static let gap = Metrics.space4
+    #endif
+
     private var url: URL? { LinkAddress.url(from: text) }
     private var isSaving: Bool { saving != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.space6) {
-            heading
-            clipping
-            if let failure { warning(failure.message) }
-            keys
-        }
-        .padding(Metrics.space8)
-        .frame(width: 420)
+        sheet
         .background(Color.kk.paperRaised)
         .onAppear { isTyping = true }
         .onDisappear { saving?.cancel() }
@@ -49,6 +53,40 @@ struct AddLinkSheet: View {
 
     // MARK: Parts
 
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Self.gap) {
+            heading
+            clipping
+            if let failure { warning(failure.message) }
+            #if os(macOS)
+            keys
+            #endif
+        }
+        .padding(.horizontal, Metrics.space8)
+        .padding(.vertical, Self.gap + Metrics.space2)
+    }
+
+    @ViewBuilder private var sheet: some View {
+        #if os(macOS)
+        form.frame(width: 420)
+        #else
+        // With larger text the keyboard can still cover some, so the form scrolls and its keys stay in sight.
+        ScrollView { form.padding(.bottom, -Metrics.space4) }
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                keys
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Metrics.space8)
+                    .padding(.top, Metrics.space3)
+                    .padding(.bottom, Metrics.space4)
+                    .background(Color.kk.paperRaised)
+            }
+            .frame(idealWidth: 560, maxWidth: 560)
+            .presentationSizing(.fitted)
+            .presentationBackground(Color.kk.paperRaised)
+        #endif
+    }
+
     private var heading: some View {
         VStack(alignment: .leading, spacing: Metrics.space3) {
             SourceHeading(icon: page.icon, symbol: "link", name: url.map(Self.site) ?? "New bookmark", facts: facts)
@@ -56,7 +94,7 @@ struct AddLinkSheet: View {
             Text(page.title ?? "Add a link")
                 .font(.kk.readingTitle)
                 .foregroundStyle(Color.kk.ink)
-                .lineLimit(3, reservesSpace: true)
+                .lineLimit(Self.titleLines, reservesSpace: true)
                 .help(page.title ?? "")
                 .accessibilityAddTraits(.isHeader)
         }
@@ -79,7 +117,7 @@ struct AddLinkSheet: View {
         }
         .disabled(isSaving)
         .padding(.horizontal, Metrics.space4)
-        .padding(.vertical, Metrics.space6)
+        .padding(.vertical, Self.gap)
         .background { ObjectSurface(TornEdgeShape()) }
     }
 
@@ -95,6 +133,16 @@ struct AddLinkSheet: View {
             .autocorrectionDisabled()
             .focused($isTyping)
             .onSubmit(save)
+            #if os(iOS)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            // In a field of several lines Return only breaks the line here, so it is taken to mean Save. A pasted break is not.
+            .onChange(of: text) {
+                guard $1.count == $0.count + 1, $1.filter(\.isNewline).count > $0.filter(\.isNewline).count else { return }
+                text = $0
+                save()
+            }
+            #endif
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("Paste a link")
@@ -105,7 +153,7 @@ struct AddLinkSheet: View {
                 }
             }
             .padding(Metrics.space3)
-            .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: Self.wellHeight, alignment: .topLeading)
             .background(Color.kk.paperSunk, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
             .contentShape(Rectangle())
             .onTapGesture { isTyping = true }

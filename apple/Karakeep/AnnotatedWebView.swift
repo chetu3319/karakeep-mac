@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KarakeepKit
 import WebKit
@@ -111,3 +112,4 @@ final class AnnotatedWebView: NSView {
         card.peek(at: nil)
     }
 }
+#endif

@@ -21,6 +21,15 @@ public struct KeyButtonStyle: ButtonStyle {
     /// For what deletes for good.
     public static var red: KeyButtonStyle { KeyButtonStyle(fill: .red) }
 
+    /// What a key adds around its label. On iPad it is a finger's size: about 44 pt high, and a small one 32.
+    public static func padding(small: Bool) -> (across: CGFloat, down: CGFloat) {
+        #if os(macOS)
+        small ? (Metrics.space2, Metrics.space1) : (Metrics.space3, 6)
+        #else
+        small ? (Metrics.space3, Metrics.space2) : (Metrics.space4, 9)
+        #endif
+    }
+
     public func makeBody(configuration: Configuration) -> some View {
         KeyFace(configuration: configuration, fill: fill)
     }
@@ -42,8 +51,12 @@ public struct KeyButtonStyle: ButtonStyle {
             configuration.label
                 .font(small ? .kk.caption : .kk.headline)
                 .foregroundStyle(!isEnabled ? Color.kk.inkMuted : inkColor)
-                .padding(.horizontal, small ? Metrics.space2 : Metrics.space3)
-                .padding(.vertical, small ? Metrics.space1 : 6)
+                #if os(iOS)
+                // Symbols differ in height, which would show between keys side by side.
+                .frame(minHeight: small ? nil : 26)
+                #endif
+                .padding(.horizontal, KeyButtonStyle.padding(small: small).across)
+                .padding(.vertical, KeyButtonStyle.padding(small: small).down)
                 .background {
                     ZStack {
                         if !flat {

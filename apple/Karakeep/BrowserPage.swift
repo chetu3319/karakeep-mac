@@ -12,6 +12,21 @@ struct WebSource: Sendable {
     static let live = WebSource(dataStore: { .default() }, load: { $0.load($1) })
 }
 
+#if DEBUG
+extension WebSource {
+    /// For the sample library: every address gets the same page, with the words its link's highlight quotes.
+    static let sample = WebSource(dataStore: { .nonPersistent() }, load: {
+        $0.loadSimulatedRequest($1, responseHTML: """
+            <!DOCTYPE html><html style="color-scheme: light dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+            <body style="max-width: 36em; margin: auto; padding: 16px; font: -apple-system-body">
+            <h1>A page of the sample library</h1>
+            <p>A short collection of habits for screens that stay out of the way until you need them.</p>
+            \(String(repeating: "<p>Nothing here was fetched from any site. This line is only here to be scrolled past.</p>", count: 40))
+            """)
+    })
+}
+#endif
+
 extension EnvironmentValues {
     @Entry var webSource = WebSource.live
 }
@@ -89,6 +104,9 @@ final class BrowserPage: NSObject {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.mediaTypesRequiringUserActionForPlayback = .audio
         configuration.userContentController.addUserScript(PageMarks.script)
+        #if os(iOS)
+        configuration.allowsInlineMediaPlayback = true
+        #endif
         webView = MarkedWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         super.init()
@@ -236,9 +254,13 @@ final class BrowserPage: NSObject {
         case .pointed(let token, let id): if token == self.token { events.pointed(id) }
         case .layout(let token, let spots):
             guard token == self.token || spots.isEmpty else { return }
+            #if os(macOS)
             events.laidOut(spots.first.map { spot in
                 PageMarks.Spot(id: spot.id, lines: spot.lines.map { $0.offsetBy(dx: insets.left, dy: insets.top) })
             })
+            #else
+            events.laidOut(spots.first)
+            #endif
         case .selection(let box):
             // A highlight belongs to the bookmark, so other pages offer none.
             guard isBookmarkPage else { return }
@@ -249,6 +271,7 @@ final class BrowserPage: NSObject {
     }
 }
 
+#if os(macOS)
 /// A web view whose right-click menu can be added to.
 final class MarkedWebView: WKWebView {
     var addToMenu: (NSMenu) -> Void = { _ in }
@@ -258,6 +281,20 @@ final class MarkedWebView: WKWebView {
         addToMenu(menu)
     }
 }
+#else
+/// A web view whose menu over selected text has the highlight colours in it.
+final class MarkedWebView: WKWebView {
+    /// Nil where nothing can be highlighted.
+    var highlight: ((HighlightColor, _ note: Bool) -> Void)?
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        // Not for what is being typed in a field of the page.
+        guard let highlight, !canPerformAction(#selector(UIResponderStandardEditActions.paste), withSender: nil) else { return }
+        HighlightEditMenu.insert(into: builder, highlight: highlight)
+    }
+}
+#endif
 
 extension BrowserPage: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

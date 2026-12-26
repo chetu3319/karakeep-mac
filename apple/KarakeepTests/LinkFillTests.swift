@@ -46,7 +46,9 @@ private final class StubDetails: LinkDetailsProviding, @unchecked Sendable {
         let before = host.fittingSize.height
         // The 2:1 picture, as wide as the card has room for, and the 16 pt under it.
         let height = (600 - 2 * Metrics.space8 - 2 * Metrics.space4) / 2
-        func arrived() -> Bool { abs(host.fittingSize.height - before - height - Metrics.space4) < 1 }
+        // And the line that then divides the picture from the facts: a bare link's card doesn't start with one.
+        let rule = Dots.sub.dotSize + Metrics.space2
+        func arrived() -> Bool { abs(host.fittingSize.height - before - height - Metrics.space4 - rule) < 1 }
         for _ in 0..<50 where !arrived() { try await Task.sleep(for: .milliseconds(100)) }
         #expect(arrived(), "\(before) to \(host.fittingSize.height)")
         #expect(stub.asked == ["bare"])

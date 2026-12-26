@@ -1,13 +1,14 @@
-# Karakeep for Mac (native)
+# Karakeep for Mac and iPad (native)
 
-A native SwiftUI client for a self-hosted Karakeep server. Phase 0 is the
-foundation: sign in with a server address and API key, and see who you are.
+A native SwiftUI client for a self-hosted Karakeep server: sign in with a server address and your
+email and password (or an API key), then browse, add, read, highlight and delete bookmarks. One app target builds for both
+(see On iPad below).
 
 - `KarakeepKit/` is a Swift package shared by every platform: models, an
   API client, Keychain storage, session state, placing of quotes in a PDF's
   text, design tokens and small shared views.
-- `Karakeep.xcodeproj` is a thin macOS app (`Karakeep/`) that holds the
-  sign-in, account and offline screens.
+- `Karakeep.xcodeproj` is the app (`Karakeep/`), for macOS 27 and, on iPad only,
+  iPadOS 26. What differs between them is behind `#if os(macOS)`. The tests are hosted by the Mac app.
 - `design/` is the design guide: `README.md`, `tokens.json` and
   `components/*/README.md`.
 
@@ -15,6 +16,38 @@ foundation: sign in with a server address and API key, and see who you are.
 
 Open `Karakeep.xcodeproj` in Xcode 27 and press Run (scheme `Karakeep`,
 target macOS 27). No setup or third-party packages.
+
+To run it on iPad, choose an iPad simulator, or your own iPad, as the destination in Xcode and press
+Run. To check that it compiles without a simulator:
+
+    xcodebuild build -project Karakeep.xcodeproj -scheme Karakeep -destination 'generic/platform=iOS Simulator'
+
+A debug build started with `-sampleLibrary` (Edit Scheme ▸ Run ▸ Arguments) shows the invented
+preview bookmarks, signed in to a stand-in: no server, Keychain or saved address is used, no link
+details or arXiv are asked for, and the Web tab shows a page of the app's own. Pressing Play on a
+video still contacts its site, as does opening a link in the browser.
+
+## On iPad
+
+The same library, Details, add a link, swipe to delete and keyboard shortcuts as on the Mac. Keys are
+larger. Pull the list down to refresh it, and the person button in the sidebar opens the account.
+The arrows beside Details/Web put the sidebar and the list away, so that the page or PDF has the whole
+window, and bring back what was open.
+
+Select text on a web page or in a PDF, and the system's own menu starts with the four colours and Note
+(`HighlightEditMenu`). A tap on a dot, or on highlighted words, opens the note over the page
+(`TouchNotes.swift`); a tap elsewhere saves and closes it. The keyboard comes up by itself only for an
+empty note. The page stays where it is, unless the keyboard would cover the words. PDFs are shown in
+`TouchPDFView.swift`, with dark pages in dark mode as on the Mac.
+
+The button with three dots, beside Details/Web, has what the Mac keeps in the right-click menu: Back,
+Forward and Reload for a web page, and Notes Beside the Page and Original Page Colors for a PDF. The cards
+beside a page are laid out by the same `NoteGeometry` as the Mac's, in `TouchNoteColumns.swift`; a card
+opens for editing where it is, and where there is no room there are markers.
+
+Different on purpose: the Mac shows a note when the pointer rests on its dot, and iPad when it is tapped.
+
+Not yet: an app icon. The app is for Mac and iPad only, and new work is for both.
 
 ## Run the tests
 
@@ -101,7 +134,7 @@ one side, about 560.
 
 In dark mode the pages are dark too, by PDFKit's own dark mode, which Preview uses: print is light, hues
 and photos stay as they are, and the page is the pane's colour. It isn't in PDFKit's public headers
-(`DarkPages` in `MarkedPDFView.swift` asks for it first, and without it pages stay white), so it would have
+(`DarkPages` in `PDFMarks.swift` asks for it first, and without it pages stay white), so it would have
 to go for the App Store. View ▸ Original Page Colors keeps pages as they are in the file.
 
 Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one
@@ -141,10 +174,15 @@ a field cleared later stays clear. An attached PDF that isn't the paper is left 
 
 ## API key handling
 
+Signing in with an email and password sends them once, to the server's `apiKeys.exchange` (as Karakeep's
+own mobile app does), which makes an API key called "Karakeep for Mac" or "Karakeep for iPad" with a few
+random letters. The password is not kept, and redirects are not followed with it. Signing out ends that key
+on the server too, if it can be reached; a key the person typed in is left alone.
+
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
 or screenshots. The only things the app writes to Karakeep are new links and the list they are put
-in, highlights (make, change, delete), arXiv papers' details and PDFs, and the deleting of a bookmark; everything else is a GET. For a chosen link it also
+in, highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.
