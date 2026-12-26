@@ -6,11 +6,13 @@ struct LibraryView: View {
     let library: Library
     @State private var isAddingLink = false
     @State private var columns = NavigationSplitViewVisibility.automatic
-    #if os(iOS)
-    /// Measured, as `columns` is only `automatic` until the first change.
-    @State private var showsSidebar = false
+    #if os(macOS)
+    @State private var isPageExpanded = false
+    #else
     /// Whether the sidebar was open when the page was expanded, to go back to.
     @State private var hadSidebar = true
+    /// Measured, as `columns` is only `automatic` until the first change.
+    @State private var showsSidebar = false
     @State private var isWide = true
     @State private var onScreen = PageOnScreen()
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -46,7 +48,8 @@ struct LibraryView: View {
             DetailView(library: library, hasControlsOver: !isNarrow)
                 .navigationBarTitleDisplayMode(.inline)
             #else
-            DetailView(library: library)
+            DetailView(library: library, isExpanded: isExpanded)
+                .background(PaneFolder(isExpanded: isExpanded))
             #endif
         }
         #if os(iOS)
@@ -63,17 +66,20 @@ struct LibraryView: View {
         }
         .environment(onScreen)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
+        #endif
         // The system reopens the app as it was left, but with no bookmark chosen: an empty window.
-        .onChange(of: columns == .detailOnly && library.selectedBookmark == nil, initial: true) {
+        .onChange(of: isExpanded.wrappedValue && library.selectedBookmark == nil, initial: true) {
             if $1 { isExpanded.wrappedValue = false }
         }
-        #endif
         .navigationTitle("Karakeep")
         .sheet(isPresented: $isAddingLink) { AddLinkSheet(library: library) }
         .focusedSceneValue(\.isAddingLink, $isAddingLink)
+        .focusedSceneValue(\.isExpanded, library.selectedBookmark.flatMap(Reading.init) == nil ? nil : isExpanded)
     }
 
-    #if os(iOS)
+    #if os(macOS)
+    private var isExpanded: Binding<Bool> { $isPageExpanded }
+    #else
     /// Read from the columns, so that the system's own sidebar button ends it too.
     private var isExpanded: Binding<Bool> {
         Binding {

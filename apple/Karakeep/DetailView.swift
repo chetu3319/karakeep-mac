@@ -12,6 +12,9 @@ struct DetailView: View {
     #if os(iOS)
     /// Whether `ReadingControls` are over the bar, in place of a picker in it.
     var hasControlsOver = false
+    #else
+    /// The page or file has the whole window.
+    var isExpanded = Binding.constant(false)
     #endif
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
@@ -73,6 +76,11 @@ struct DetailView: View {
             #else
             // Always over this pane. The principal place is the middle of the window, which can be over the list.
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
+                // In the window's corner, where they stay while the panes open and close beside them.
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+                if tab == .web || isExpanded.wrappedValue {
+                    ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: isExpanded) }
+                }
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
             } else {
                 // With nothing here, the list's button would move over this pane.
@@ -147,6 +155,8 @@ private struct CornerBar: Shape {
     }
 }
 
+#endif
+
 private struct ExpandButton: View {
     @Binding var isExpanded: Bool
 
@@ -155,9 +165,28 @@ private struct ExpandButton: View {
                systemImage: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
             isExpanded.toggle()
         }
+        .help(isExpanded ? "Show the bookmarks again (⌃⌘E)" : "Give the page the whole window (⌃⌘E)")
     }
 }
-#endif
+
+extension FocusedValues {
+    /// Set while a bookmark with something to read is chosen.
+    @Entry var isExpanded: Binding<Bool>?
+}
+
+/// The expand button in the View menu.
+struct ExpandCommands: Commands {
+    @FocusedValue(\.isExpanded) private var isExpanded
+
+    var body: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button(isExpanded?.wrappedValue == true ? "Show Bookmarks" : "Expand Page") { isExpanded?.wrappedValue.toggle() }
+                .keyboardShortcut("e", modifiers: [.control, .command])
+                .disabled(isExpanded == nil)
+            Divider()
+        }
+    }
+}
 
 /// What a bookmark has to read in the pane, beside its details.
 enum Reading: Hashable {
