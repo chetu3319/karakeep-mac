@@ -3,6 +3,8 @@ import SwiftUI
 
 struct BookmarkListView: View {
     @Bindable var library: Library
+    /// Brings the list back when a page has the whole window.
+    var showList: () -> Void = {}
     @State private var swipe = RowSwipe()
     @State private var isNearEnd = false
     @State private var searchText = ""
@@ -18,6 +20,8 @@ struct BookmarkListView: View {
         .background(Color.kk.paper)
         .searchable(text: $searchText, prompt: "Search")
         .searchFocused($isSearching)
+        // What it finds is in this list, which an expanded page has put away.
+        .onChange(of: isSearching) { if $1 { showList() } }
         .focusedSceneValue(\.isSearching, Binding { isSearching } set: { isSearching = $0 })
         .task(id: searchText) {
             // Not for every letter. Emptied, it goes back at once.
