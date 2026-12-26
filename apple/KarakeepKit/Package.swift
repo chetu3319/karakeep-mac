@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "KarakeepKit",
-    platforms: [.macOS(.v27), .iOS(.v27)],
+    platforms: [.macOS(.v27), .iOS(.v26)],
     products: [
         .library(name: "KarakeepKit", targets: ["KarakeepKit"]),
     ],
