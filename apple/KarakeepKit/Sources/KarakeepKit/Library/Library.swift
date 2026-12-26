@@ -47,15 +47,14 @@ public final class Library {
     public var selection: SidebarItem = .all {
         didSet {
             guard selection != oldValue else { return }
-            generation += 1
-            listed = []
-            nextCursor = nil
-            more = .idle
             selectedBookmarkID = nil
-            hasPage = false
-            phase = .idle
+            empty()
         }
     }
+    /// What is searched for in the whole library, in place of the selection. Empty when nothing is.
+    public private(set) var query = ""
+    /// The search whose results are listed. It follows `query` once they have arrived.
+    public private(set) var listedQuery = ""
     public private(set) var lists: [ListNode] = []
     public private(set) var tags: [Tag] = []
     public var bookmarks: [Bookmark] { deleted.isEmpty ? listed : listed.filter { !deleted.contains($0.id) } }
@@ -101,18 +100,21 @@ public final class Library {
         return walk(lists, depth: 0)
     }
 
-    /// The name of the selected item.
+    /// The name of what is listed.
     public var title: String {
-        switch selection {
+        guard listedQuery.isEmpty else { return "Results" }
+        return switch selection {
         case .all: "All bookmarks"
         case .list(let id): listNames[id] ?? ""
         case .tag(let id): tags.first { $0.id == id }?.name ?? ""
         }
     }
 
-    /// How many bookmarks the selected item holds, when that is known.
+    /// How many bookmarks that is, when it is known.
     public var count: Int? {
-        switch selection {
+        // The server doesn't say how many it found, so it is known only once they have all arrived.
+        guard listedQuery.isEmpty else { return hasMore ? nil : bookmarks.count }
+        return switch selection {
         case .all: total
         case .tag(let id): tags.first { $0.id == id }?.numBookmarks
         // The server gives lists no count, so it is known only once every bookmark has arrived.
@@ -127,8 +129,10 @@ public final class Library {
     private var listNames: [BookmarkList.ID: String] = [:]
     private var hasLists = false
     private var hasTags = false
-    /// True once a page for the current selection has arrived.
+    /// True once a page for the current selection or search has arrived.
     private var hasPage = false
+    /// The selection's own rows, to go back to when the search ends.
+    private var beforeSearch: (listed: [Bookmark], nextCursor: String?)?
     /// Bumped by every load and selection change; a load writes only while its own is current.
     private var generation = 0
     /// The last phase that was not `.loading`, restored when the newest load is cancelled.
@@ -158,6 +162,45 @@ public final class Library {
         if reading?.id == bookmark.id { reading = bookmark }
         guard let index = listed.firstIndex(where: { $0.id == bookmark.id }) else { return }
         listed[index] = bookmark
+    }
+
+    /// Drops the rows and any search at once; the caller then loads.
+    private func empty() {
+        generation += 1
+        query = ""
+        listedQuery = ""
+        beforeSearch = nil
+        listed = []
+        nextCursor = nil
+        more = .idle
+        hasPage = false
+        phase = .idle
+    }
+
+    /// Puts other rows in place of the ones there are. The chosen bookmark stays open, listed or not.
+    private func list(_ rows: [Bookmark], nextCursor cursor: String?) {
+        let chosen = selectedBookmark
+        listed = rows
+        nextCursor = cursor
+        if let chosen, !rows.contains(where: { $0.id == chosen.id }) { reading = chosen }
+    }
+
+    // MARK: Searching
+
+    /// Lists what the whole library has for `text`; an empty one goes back to the selection. The rows there
+    /// are stay until the new ones arrive.
+    public func search(_ text: String) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != query || text != listedQuery else { return }
+        query = text
+        if text.isEmpty, let before = beforeSearch {
+            beforeSearch = nil
+            listedQuery = ""
+            list(before.listed, nextCursor: before.nextCursor)
+            await load(keepsRest: true)
+        } else {
+            await load(keepsRest: false)
+        }
     }
 
     // MARK: Adding
@@ -192,6 +235,8 @@ public final class Library {
 
     private func show(_ bookmark: Bookmark, in list: BookmarkList.ID?) {
         added = bookmark
+        // It may not match what is searched for, so the search ends.
+        if !query.isEmpty || !listedQuery.isEmpty { empty() }
         if selection == .all || list.map({ selection == .list($0) }) == true {
             listed.removeAll { $0.id == bookmark.id }
             listed.insert(bookmark, at: 0)
@@ -306,6 +351,7 @@ public final class Library {
         more = .idle
         let client = client
         let selection = selection
+        let query = query
         let needsLists = !hasLists
         let needsTags = !hasTags
 
@@ -317,7 +363,7 @@ public final class Library {
             needsTags ? try await client.tags() : nil
         }
         async let pageResult = Result { () async throws(KarakeepError) -> Page<Bookmark> in
-            try await Self.page(of: selection, from: client)
+            try await Self.page(of: selection, query: query, from: client)
         }
         let results = await (statsResult, listsResult, tagsResult, pageResult)
 
@@ -345,14 +391,20 @@ public final class Library {
                 let first = Set(page.items.map(\.id))
                 listed = page.items + listed[(index + 1)...].filter { !first.contains($0.id) }
             } else {
-                let chosen = selectedBookmark
-                listed = page.items
-                nextCursor = page.nextCursor
-                if let chosen, !listed.contains(where: { $0.id == chosen.id }) { reading = chosen }
+                if !query.isEmpty, listedQuery.isEmpty, hasPage { beforeSearch = (listed, nextCursor) }
+                list(page.items, nextCursor: page.nextCursor)
             }
+            listedQuery = query
             hasPage = true
             phase = .loaded
         } catch {
+            // Rows of another search would pass for this one's.
+            if query != listedQuery {
+                if listedQuery.isEmpty, hasPage { beforeSearch = (listed, nextCursor) }
+                list([], nextCursor: nil)
+                listedQuery = query
+                hasPage = false
+            }
             phase = .failed(error)
         }
     }
@@ -366,7 +418,7 @@ public final class Library {
             more = .loading
             let page: Page<Bookmark>
             do throws(KarakeepError) {
-                page = try await Self.page(of: selection, after: cursor, from: client)
+                page = try await Self.page(of: selection, query: listedQuery, after: cursor, from: client)
             } catch {
                 if current == generation { more = .failed(error) }
                 return
@@ -381,9 +433,10 @@ public final class Library {
         more = .idle
     }
 
-    private static func page(of item: SidebarItem, after cursor: String? = nil,
+    private static func page(of item: SidebarItem, query: String, after cursor: String? = nil,
                              from client: any KarakeepAPI) async throws(KarakeepError) -> Page<Bookmark> {
-        switch item {
+        guard query.isEmpty else { return try await client.search(query: query, cursor: cursor, limit: 50) }
+        return switch item {
         case .all: try await client.bookmarks(cursor: cursor, limit: 50, archived: false, favourited: nil)
         case .list(let id): try await client.bookmarks(inList: id, cursor: cursor, limit: 50)
         case .tag(let id): try await client.bookmarks(withTag: id, cursor: cursor, limit: 50)

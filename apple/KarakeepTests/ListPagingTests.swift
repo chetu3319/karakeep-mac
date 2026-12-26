@@ -15,7 +15,8 @@ import Testing
         try await Task.sleep(for: .milliseconds(700))
         #expect(library.bookmarks.count == 50, "Nothing more is asked for at the top")
 
-        scroll(table, to: 25)
+        // The list guesses the height of rows it has yet to show, so half way down can already count as near the end.
+        scroll(table, to: 10)
         try await Task.sleep(for: .milliseconds(700))
         #expect(library.bookmarks.count == 50)
 

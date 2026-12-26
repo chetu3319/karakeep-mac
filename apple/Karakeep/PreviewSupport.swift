@@ -110,6 +110,14 @@ struct PreviewAPI: KarakeepAPI {
         return try await page(after: cursor, limit: limit)
     }
 
+    /// Looks in titles only.
+    func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        if let libraryError { throw libraryError }
+        var found = self
+        found.bookmarks = bookmarks.filter { $0.displayTitle.localizedStandardContains(query) }
+        return try await found.page(after: cursor, limit: limit)
+    }
+
     /// The cursor is the place to go on from. Later pages take a moment, as a server's would.
     private func page(after cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
         let start = cursor.flatMap { Int($0) } ?? 0

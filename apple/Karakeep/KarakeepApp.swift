@@ -48,6 +48,7 @@ struct KarakeepApp: App {
             .defaultSize(width: 960, height: 660)
             .commands {
                 AddLinkCommands()
+                SearchCommands()
                 WebCommands()
                 HighlightCommands()
             }
@@ -60,6 +61,7 @@ struct KarakeepApp: App {
         WindowGroup { root }
             .commands {
                 AddLinkCommands()
+                SearchCommands()
                 WebCommands()
                 HighlightCommands()
             }
