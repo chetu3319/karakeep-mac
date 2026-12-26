@@ -30,26 +30,31 @@ public struct DeleteFailure: Sendable, Equatable {
     }
 }
 
-/// What the library window shows: the sidebar's lists and tags, the first page of bookmarks for the
-/// selected item, and the account total.
+/// What the library window shows: the sidebar's lists and tags, the selected item's bookmarks as far as
+/// they have been asked for, and the account total.
 @Observable @MainActor
 public final class Library {
     public enum Phase: Equatable {
         case idle, loading, loaded, failed(KarakeepError)
     }
 
+    /// How the next page is getting on.
+    public enum More: Equatable {
+        case idle, loading, failed(KarakeepError)
+    }
+
     /// Choosing a different item drops the old rows at once; the caller then calls `load()`.
     public var selection: SidebarItem = .all {
         didSet {
             guard selection != oldValue else { return }
-            generation += 1
-            listed = []
-            nextCursor = nil
             selectedBookmarkID = nil
-            hasPage = false
-            phase = .idle
+            empty()
         }
     }
+    /// What is searched for in the whole library, in place of the selection. Empty when nothing is.
+    public private(set) var query = ""
+    /// The search whose results are listed. It follows `query` once they have arrived.
+    public private(set) var listedQuery = ""
     public private(set) var lists: [ListNode] = []
     public private(set) var tags: [Tag] = []
     public var bookmarks: [Bookmark] { deleted.isEmpty ? listed : listed.filter { !deleted.contains($0.id) } }
@@ -64,20 +69,25 @@ public final class Library {
     public var selectedBookmarkID: Bookmark.ID? {
         didSet {
             if selectedBookmarkID != alreadySaved { alreadySaved = nil }
+            if selectedBookmarkID != reading?.id { reading = nil }
         }
     }
+    /// The chosen bookmark, when it was further down than the page a reload brought.
+    private var reading: Bookmark?
     /// The bookmark added last.
     public private(set) var added: Bookmark?
     /// Set for a few seconds when the link just added was in the library already.
     public private(set) var alreadySaved: Bookmark.ID?
     public private(set) var phase: Phase = .idle
+    public private(set) var more: More = .idle
 
     public var hasMore: Bool { nextCursor != nil }
 
     public var selectedBookmark: Bookmark? {
         guard let selectedBookmarkID else { return nil }
         // One just added may not have arrived with its list yet, or be far down it.
-        return bookmarks.first { $0.id == selectedBookmarkID } ?? (added?.id == selectedBookmarkID ? added : nil)
+        return bookmarks.first { $0.id == selectedBookmarkID }
+            ?? [added, reading].compactMap(\.self).first { $0.id == selectedBookmarkID }
     }
 
     /// The lists a link can be put in, in the sidebar's order. Karakeep fills the smart ones itself.
@@ -90,18 +100,21 @@ public final class Library {
         return walk(lists, depth: 0)
     }
 
-    /// The name of the selected item.
+    /// The name of what is listed.
     public var title: String {
-        switch selection {
+        guard listedQuery.isEmpty else { return "Results" }
+        return switch selection {
         case .all: "All bookmarks"
         case .list(let id): listNames[id] ?? ""
         case .tag(let id): tags.first { $0.id == id }?.name ?? ""
         }
     }
 
-    /// How many bookmarks the selected item holds, when that is known.
+    /// How many bookmarks that is, when it is known.
     public var count: Int? {
-        switch selection {
+        // The server doesn't say how many it found, so it is known only once they have all arrived.
+        guard listedQuery.isEmpty else { return hasMore ? nil : bookmarks.count }
+        return switch selection {
         case .all: total
         case .tag(let id): tags.first { $0.id == id }?.numBookmarks
         // The server gives lists no count, so it is known only once every bookmark has arrived.
@@ -116,8 +129,10 @@ public final class Library {
     private var listNames: [BookmarkList.ID: String] = [:]
     private var hasLists = false
     private var hasTags = false
-    /// True once a page for the current selection has arrived.
+    /// True once a page for the current selection or search has arrived.
     private var hasPage = false
+    /// The selection's own rows, to go back to when the search ends.
+    private var beforeSearch: (listed: [Bookmark], nextCursor: String?)?
     /// Bumped by every load and selection change; a load writes only while its own is current.
     private var generation = 0
     /// The last phase that was not `.loading`, restored when the newest load is cancelled.
@@ -144,8 +159,48 @@ public final class Library {
     /// Puts a newer copy of a bookmark in the old one's place, if it is still listed.
     private func replace(_ bookmark: Bookmark) {
         if added?.id == bookmark.id { added = bookmark }
+        if reading?.id == bookmark.id { reading = bookmark }
         guard let index = listed.firstIndex(where: { $0.id == bookmark.id }) else { return }
         listed[index] = bookmark
+    }
+
+    /// Drops the rows and any search at once; the caller then loads.
+    private func empty() {
+        generation += 1
+        query = ""
+        listedQuery = ""
+        beforeSearch = nil
+        listed = []
+        nextCursor = nil
+        more = .idle
+        hasPage = false
+        phase = .idle
+    }
+
+    /// Puts other rows in place of the ones there are. The chosen bookmark stays open, listed or not.
+    private func list(_ rows: [Bookmark], nextCursor cursor: String?) {
+        let chosen = selectedBookmark
+        listed = rows
+        nextCursor = cursor
+        if let chosen, !rows.contains(where: { $0.id == chosen.id }) { reading = chosen }
+    }
+
+    // MARK: Searching
+
+    /// Lists what the whole library has for `text`; an empty one goes back to the selection. The rows there
+    /// are stay until the new ones arrive.
+    public func search(_ text: String) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != query || text != listedQuery else { return }
+        query = text
+        if text.isEmpty, let before = beforeSearch {
+            beforeSearch = nil
+            listedQuery = ""
+            list(before.listed, nextCursor: before.nextCursor)
+            await load(keepsRest: true)
+        } else {
+            await load(keepsRest: false)
+        }
     }
 
     // MARK: Adding
@@ -180,12 +235,14 @@ public final class Library {
 
     private func show(_ bookmark: Bookmark, in list: BookmarkList.ID?) {
         added = bookmark
+        // It may not match what is searched for, so the search ends.
+        if !query.isEmpty || !listedQuery.isEmpty { empty() }
         if selection == .all || list.map({ selection == .list($0) }) == true {
             listed.removeAll { $0.id == bookmark.id }
             listed.insert(bookmark, at: 0)
             // A load already running may have asked before this was saved, so it is not to be written.
             generation += 1
-            Task { await load() }
+            Task { await load(keepsRest: true) }
         } else {
             selection = list.map(SidebarItem.list) ?? .all
         }
@@ -244,7 +301,7 @@ public final class Library {
         if added?.id == bookmark.id { added = nil }
         // The total and the tags' counts have changed, and a full page has room for one more.
         hasTags = false
-        await load()
+        await load(keepsRest: true)
     }
 
     /// Selects a tag the sidebar knows; any other id changes nothing.
@@ -280,14 +337,21 @@ public final class Library {
     /// Loads stats, lists, tags and the selection's first page together. Any failing fails the whole
     /// load, keeping earlier data. Lists and tags are fetched only until they have arrived once.
     public func load() async {
+        await load(keepsRest: false)
+    }
+
+    /// - Parameter keepsRest: Leaves the pages below the first as they are, for whoever has scrolled down to them.
+    private func load(keepsRest: Bool) async {
         // A load cancelled before it began must not supersede a live one.
         if Task.isCancelled { return }
         generation += 1
         let current = generation
         if phase != .loading { settledPhase = phase }
         phase = .loading
+        more = .idle
         let client = client
         let selection = selection
+        let query = query
         let needsLists = !hasLists
         let needsTags = !hasTags
 
@@ -299,11 +363,7 @@ public final class Library {
             needsTags ? try await client.tags() : nil
         }
         async let pageResult = Result { () async throws(KarakeepError) -> Page<Bookmark> in
-            switch selection {
-            case .all: try await client.bookmarks(cursor: nil, limit: 50, archived: false, favourited: nil)
-            case .list(let id): try await client.bookmarks(inList: id, cursor: nil, limit: 50)
-            case .tag(let id): try await client.bookmarks(withTag: id, cursor: nil, limit: 50)
-            }
+            try await Self.page(of: selection, query: query, from: client)
         }
         let results = await (statsResult, listsResult, tagsResult, pageResult)
 
@@ -326,12 +386,60 @@ public final class Library {
                 hasTags = true
             }
             total = max(0, stats.numBookmarks - stats.numArchived)
-            listed = page.items
-            nextCursor = page.nextCursor
+            if keepsRest, page.nextCursor != nil, let last = page.items.last?.id,
+               let index = listed.firstIndex(where: { $0.id == last }), index < listed.count - 1 {
+                let first = Set(page.items.map(\.id))
+                listed = page.items + listed[(index + 1)...].filter { !first.contains($0.id) }
+            } else {
+                if !query.isEmpty, listedQuery.isEmpty, hasPage { beforeSearch = (listed, nextCursor) }
+                list(page.items, nextCursor: page.nextCursor)
+            }
+            listedQuery = query
             hasPage = true
             phase = .loaded
         } catch {
+            // Rows of another search would pass for this one's.
+            if query != listedQuery {
+                if listedQuery.isEmpty, hasPage { beforeSearch = (listed, nextCursor) }
+                list([], nextCursor: nil)
+                listedQuery = query
+                hasPage = false
+            }
             phase = .failed(error)
+        }
+    }
+
+    /// Puts the next page below the rows there are. Does nothing at the end of the list, or while it or the
+    /// list itself is being loaded.
+    public func loadMore() async {
+        guard hasPage, phase != .loading, more != .loading else { return }
+        let current = generation
+        while let cursor = nextCursor {
+            more = .loading
+            let page: Page<Bookmark>
+            do throws(KarakeepError) {
+                page = try await Self.page(of: selection, query: listedQuery, after: cursor, from: client)
+            } catch {
+                if current == generation { more = .failed(error) }
+                return
+            }
+            guard current == generation else { return }
+            let known = Set(listed.map(\.id))
+            let new = page.items.filter { !known.contains($0.id) }
+            listed += new
+            nextCursor = page.nextCursor == cursor ? nil : page.nextCursor
+            if !new.isEmpty { break }
+        }
+        more = .idle
+    }
+
+    private static func page(of item: SidebarItem, query: String, after cursor: String? = nil,
+                             from client: any KarakeepAPI) async throws(KarakeepError) -> Page<Bookmark> {
+        guard query.isEmpty else { return try await client.search(query: query, cursor: cursor, limit: 50) }
+        return switch item {
+        case .all: try await client.bookmarks(cursor: cursor, limit: 50, archived: false, favourited: nil)
+        case .list(let id): try await client.bookmarks(inList: id, cursor: cursor, limit: 50)
+        case .tag(let id): try await client.bookmarks(withTag: id, cursor: cursor, limit: 50)
         }
     }
 

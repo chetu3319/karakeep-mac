@@ -19,6 +19,8 @@ public protocol KarakeepAPI: Sendable {
     func tags() async throws(KarakeepError) -> [Tag]
     func bookmarks(inList id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func bookmarks(withTag id: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
+    /// The whole library's bookmarks that match, best first. The query can use Karakeep's own words, such as `is:fav` or `#tag`.
+    func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func assetData(id: String) async throws(KarakeepError) -> Data
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight]
     func pdfData(id: String) async throws(KarakeepError) -> Data
@@ -40,8 +42,9 @@ public protocol KarakeepAPI: Sendable {
     func revokeKey(id: String) async throws(KarakeepError)
 }
 
-/// A client that keeps no papers, or saves or deletes no links, refuses these.
+/// A client that keeps no papers, searches nothing, or saves or deletes no links, refuses these.
 extension KarakeepAPI {
+    public func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> { throw .server(status: 501) }
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
     public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String { throw .server(status: 501) }

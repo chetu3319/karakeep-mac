@@ -4,6 +4,9 @@ import SwiftUI
 struct BookmarkListView: View {
     @Bindable var library: Library
     @State private var swipe = RowSwipe()
+    @State private var isNearEnd = false
+    @State private var searchText = ""
+    @FocusState private var isSearching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -13,6 +16,17 @@ struct BookmarkListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.kk.paper)
+        .searchable(text: $searchText, prompt: "Search")
+        .searchFocused($isSearching)
+        .focusedSceneValue(\.isSearching, Binding { isSearching } set: { isSearching = $0 })
+        .task(id: searchText) {
+            // Not for every letter. Emptied, it goes back at once.
+            if !searchText.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+            if !Task.isCancelled { await library.search(searchText) }
+        }
+        // Choosing a list, or adding a link, ends the search.
+        .onChange(of: library.query) { if $1.isEmpty { searchText = "" } }
+        .onChange(of: library.selection) { searchText = "" }
         .alert("“\(library.deleteFailure?.title ?? "")” wasn't deleted.", isPresented: Binding(
             get: { library.deleteFailure != nil }, set: { if !$0 { library.deleteFailure = nil } }
         )) {
@@ -35,6 +49,16 @@ struct BookmarkListView: View {
                         .font(.kk.numeral)
                         .foregroundStyle(Color.kk.inkMuted)
                 }
+                if library.query != library.listedQuery {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel("Searching")
+                }
+            }
+            // The sidebar still shows the list there was before.
+            if !library.listedQuery.isEmpty, library.selection != .all {
+                Text("In all bookmarks")
+                    .font(.kk.caption)
+                    .foregroundStyle(Color.kk.inkMuted)
             }
             if library.alreadySaved != nil {
                 Text(Self.alreadySaved)
@@ -66,7 +90,7 @@ struct BookmarkListView: View {
             ProgressView().controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if library.bookmarks.isEmpty, library.phase == .loaded, !library.hasMore {
-            Text("No bookmarks here yet.")
+            Text(library.listedQuery.isEmpty ? "No bookmarks here yet." : "Nothing found for “\(library.listedQuery)”.")
                 .font(.kk.body)
                 .foregroundStyle(Color.kk.inkMuted)
                 .multilineTextAlignment(.center)
@@ -81,6 +105,8 @@ struct BookmarkListView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             rows
+                // Other results start at their top.
+                .id(library.listedQuery)
                 // One added while scrolled down would arrive out of sight.
                 .onChange(of: library.added?.id) { if let id = $1 { proxy.scrollTo(id) } }
         }
@@ -142,9 +168,8 @@ struct BookmarkListView: View {
                 .listRowBackground(Color.clear)
             }
             if library.hasMore {
-                Text("More bookmarks load in a later step.")
-                    .font(.kk.caption)
-                    .foregroundStyle(Color.kk.inkMuted)
+                end
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, Metrics.space3)
                     .padding(.horizontal, Metrics.space2)
                     .listRowInsets(Self.rowInsets)
@@ -153,6 +178,19 @@ struct BookmarkListView: View {
                     .listRowBackground(Color.clear)
                     #endif
                     .selectionDisabled()
+            }
+        }
+        // Asked for a screen and a half ahead, so that the rows are there before the end is reached.
+        .onScrollGeometryChange(for: Bool.self) {
+            $0.visibleRect.maxY > $0.contentSize.height - 1.5 * $0.containerSize.height
+        } action: { isNearEnd = $1 }
+        // Again after each page and each reload, as the end can still be in sight.
+        .onChange(of: NextPage(isWanted: isNearEnd && library.phase == .loaded, after: library.bookmarks.count), initial: true) {
+            guard $1.isWanted else { return }
+            Task {
+                // A list that has just appeared has no height for a moment.
+                try? await Task.sleep(for: .milliseconds(100))
+                if isNearEnd { await library.loadMore() }
             }
         }
         .listStyle(.plain)
@@ -166,6 +204,28 @@ struct BookmarkListView: View {
         .refreshable { await Task { await library.load() }.value }
         #endif
         .onChange(of: library.selection) { swipe.close() }
+    }
+
+    private struct NextPage: Equatable {
+        let isWanted: Bool
+        let after: Int
+    }
+
+    /// Below the last row, while there are more to come.
+    @ViewBuilder private var end: some View {
+        if case .failed(let error) = library.more {
+            VStack(spacing: Metrics.space3) {
+                Text(error.message)
+                    .font(.kk.body)
+                    .foregroundStyle(Color.kk.inkMuted)
+                    .multilineTextAlignment(.center)
+                Button("Retry") { Task { await library.loadMore() } }
+                    .buttonStyle(KeyButtonStyle())
+            }
+        } else {
+            ProgressView().controlSize(.small)
+                .accessibilityLabel("Loading more bookmarks")
+        }
     }
 
     /// Deleting can't be undone, so it always takes a press: a long swipe only shows the key.

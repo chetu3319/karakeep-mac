@@ -19,6 +19,7 @@ private struct Request: Equatable {
     var favourited: Bool?
     var list: String?
     var tag: String?
+    var query: String?
 }
 
 private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
@@ -29,6 +30,7 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     private var listsResult: Result<[BookmarkList], KarakeepError> = .success(someLists)
     private var tagsResult: Result<[KarakeepKit.Tag], KarakeepError> = .success(someTags)
     private var pages: [String: Page<Bookmark>] = [:]
+    private var laterPages: [String: Result<Page<Bookmark>, KarakeepError>] = [:]
     private var _listsCalls = 0, _tagsCalls = 0, _statsCalls = 0
     private var gate: CheckedContinuation<Void, Never>?
     private var started: CheckedContinuation<Void, Never>?
@@ -47,6 +49,8 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     func setLists(_ r: Result<[BookmarkList], KarakeepError>) { lock.withLock { listsResult = r } }
     /// The page served for one list or tag id.
     func setPage(_ page: Page<Bookmark>, for id: String) { lock.withLock { pages[id] = page } }
+    /// What follows a cursor.
+    func setPage(_ r: Result<Page<Bookmark>, KarakeepError>, after cursor: String) { lock.withLock { laterPages[cursor] = r } }
     var listsCalls: Int { lock.withLock { _listsCalls } }
     var tagsCalls: Int { lock.withLock { _tagsCalls } }
     var statsCalls: Int { lock.withLock { _statsCalls } }
@@ -148,6 +152,10 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
         try await serve(Request(cursor: cursor, limit: limit, tag: id), id: id)
     }
 
+    func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+        try await serve(Request(cursor: cursor, limit: limit, query: query), id: "search \(query)")
+    }
+
     func assetData(id: String) async throws(KarakeepError) -> Data { Data(id.utf8) }
 
     /// The answer is fixed when the request is made, however long it is then held.
@@ -155,6 +163,7 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
         let (result, hold) = lock.withLock { () -> (Result<Page<Bookmark>, KarakeepError>, Bool) in
             requests.append(request)
             defer { gated = false }
+            if let later = request.cursor.flatMap({ laterPages[$0] }) { return (later, gated) }
             return (id.flatMap { pages[$0] }.map { .success($0) } ?? pageResult, gated)
         }
         if hold {
@@ -779,5 +788,254 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         stub.setDeleteError(nil)
         await library.delete(bookmark("b"))
         #expect(library.bookmarks.map(\.id) == ["a", "c"])
+    }
+}
+
+@MainActor
+@Suite struct LoadMoreTests {
+    private func page(_ ids: [String], next: String? = nil) -> Page<Bookmark> {
+        Page(items: ids.map { bookmark($0) }, nextCursor: next)
+    }
+
+    /// Two pages, a b c and then d e.
+    private func setUp() async -> (LibraryStub, Library) {
+        let stub = LibraryStub(page: .success(threePage))
+        stub.setPage(.success(page(["d", "e"])), after: "c")
+        let library = Library(client: stub)
+        await library.load()
+        return (stub, library)
+    }
+
+    @Test func theNextPageGoesBelow() async {
+        let (stub, library) = await setUp()
+        await library.loadMore()
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c", "d", "e"])
+        #expect(!library.hasMore && library.more == .idle)
+        #expect(stub.recorded.last == Request(cursor: "c", limit: 50, archived: false, favourited: nil))
+        // At the end there is nothing to ask for.
+        await library.loadMore()
+        #expect(stub.recorded.count == 2)
+    }
+
+    @Test func aListAndATagGoOnInThemselves() async {
+        let (stub, library) = await setUp()
+        for (item, request) in [(SidebarItem.list("l1"), Request(cursor: "c", limit: 50, list: "l1")),
+                                (.tag("t1"), Request(cursor: "c", limit: 50, tag: "t1"))] {
+            library.selection = item
+            let asked = stub.recorded.count
+            await library.loadMore()
+            #expect(stub.recorded.count == asked, "Nothing goes below a list that has yet to arrive")
+            await library.load()
+            await library.loadMore()
+            #expect(stub.recorded.last == request)
+            #expect(library.bookmarks.count == 5)
+        }
+    }
+
+    /// One saved elsewhere since moves the pages along by one.
+    @Test func oneAlreadyListedIsNotDoubled() async {
+        let (stub, library) = await setUp()
+        stub.setPage(.success(page(["c"], next: "c2")), after: "c")
+        stub.setPage(.success(page(["c", "d"])), after: "c2")
+        await library.loadMore()
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c", "d"], "A page with nothing new is passed over")
+    }
+
+    @Test func aCursorThatRepeatsEndsTheList() async {
+        let (stub, library) = await setUp()
+        stub.setPage(.success(page(["d"], next: "c")), after: "c")
+        await library.loadMore()
+        #expect(library.bookmarks.count == 4 && !library.hasMore)
+    }
+
+    @Test func aFailureKeepsTheRowsAndCanBeTriedAgain() async {
+        let (stub, library) = await setUp()
+        stub.setPage(.failure(.unreachable), after: "c")
+        await library.loadMore()
+        #expect(library.more == .failed(.unreachable) && library.phase == .loaded)
+        #expect(library.bookmarks.count == 3 && library.hasMore)
+        stub.setPage(.success(page(["d"])), after: "c")
+        await library.loadMore()
+        #expect(library.more == .idle && library.bookmarks.count == 4)
+    }
+
+    @Test func onlyOneIsAskedForAtATime() async {
+        let (stub, library) = await setUp()
+        stub.holdNextCall()
+        let first = Task { await library.loadMore() }
+        await stub.waitUntilCalled()
+        #expect(library.more == .loading)
+        await library.loadMore()
+        #expect(stub.recorded.count == 2)
+        stub.release()
+        await first.value
+        #expect(library.bookmarks.count == 5)
+    }
+
+    @Test func oneForAnotherListIsDropped() async {
+        let (stub, library) = await setUp()
+        stub.holdNextCall()
+        let late = Task { await library.loadMore() }
+        await stub.waitUntilCalled()
+        stub.setPage(page(["x"]), for: "l1")
+        library.selection = .list("l1")
+        await library.load()
+        stub.release()
+        await late.value
+        #expect(library.bookmarks.map(\.id) == ["x"])
+        #expect(library.more == .idle && !library.hasMore)
+    }
+
+    /// Whoever deletes far down a list stays there.
+    @Test func deletingKeepsWhatWasLoaded() async {
+        let (stub, library) = await setUp()
+        await library.loadMore()
+        stub.setPage(.success(page(["a", "b", "c"], next: "c")))
+        await library.delete(bookmark("e"))
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c", "d"] && !library.hasMore)
+        // The first page then reaches one further down.
+        stub.setPage(.success(page(["a", "c", "d"], next: "d")))
+        await library.delete(bookmark("b"))
+        #expect(library.bookmarks.map(\.id) == ["a", "c", "d"] && !library.hasMore)
+    }
+
+    @Test func addingKeepsWhatWasLoaded() async throws {
+        let (stub, library) = await setUp()
+        await library.loadMore()
+        stub.setLink(.success(AddedBookmark(bookmark: saved("n", crawl: nil, tagging: nil), alreadyExisted: false)))
+        stub.setPage(.success(page(["n", "a", "b"], next: "b")))
+        try await library.add(URL(string: "https://example.test/n")!)
+        await waitUntil { stub.recorded.count == 3 && library.phase == .loaded }
+        #expect(library.bookmarks.map(\.id) == ["n", "a", "b", "c", "d", "e"])
+    }
+
+    /// Asked for by hand, it starts over, but the one being read stays open.
+    @Test func reloadingStartsOverAndKeepsTheChosenOne() async {
+        let (_, library) = await setUp()
+        await library.loadMore()
+        library.selectedBookmarkID = "e"
+        await library.load()
+        #expect(library.bookmarks.count == 3 && library.nextCursor == "c")
+        #expect(library.selectedBookmark?.id == "e")
+        await library.delete(bookmark("e"))
+        #expect(library.selectedBookmark == nil)
+    }
+}
+
+@MainActor
+@Suite struct SearchTests {
+    private func page(_ ids: [String], next: String? = nil) -> Page<Bookmark> {
+        Page(items: ids.map { bookmark($0) }, nextCursor: next)
+    }
+
+    /// a b c and then d e; "map" finds m1 m2 and then m3, "fold" finds f.
+    private func setUp() async -> (LibraryStub, Library) {
+        let stub = LibraryStub(page: .success(threePage))
+        stub.setPage(.success(page(["d", "e"])), after: "c")
+        stub.setPage(page(["m1", "m2"], next: "m"), for: "search map")
+        stub.setPage(.success(page(["m3"])), after: "m")
+        stub.setPage(page(["f"]), for: "search fold")
+        stub.setPage(page([]), for: "search nothing")
+        let library = Library(client: stub)
+        await library.load()
+        return (stub, library)
+    }
+
+    @Test func resultsTakeTheListsPlaceAndGoOn() async {
+        let (stub, library) = await setUp()
+        await library.search("  map ")
+        #expect(library.bookmarks.map(\.id) == ["m1", "m2"])
+        #expect(library.title == "Results" && library.count == nil)
+        await library.loadMore()
+        #expect(library.bookmarks.map(\.id) == ["m1", "m2", "m3"] && library.count == 3)
+        #expect(stub.recorded.suffix(2) == [Request(cursor: nil, limit: 50, query: "map"), Request(cursor: "m", limit: 50, query: "map")])
+    }
+
+    @Test func endingItGoesBackToTheListAsItWas() async {
+        let (_, library) = await setUp()
+        await library.loadMore()
+        await library.search("map")
+        await library.search("fold")
+        library.selectedBookmarkID = "f"
+        await library.search("")
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c", "d", "e"])
+        #expect(library.title == "All bookmarks" && library.query.isEmpty && library.listedQuery.isEmpty)
+        #expect(library.selectedBookmark?.id == "f", "The result being read stays open")
+    }
+
+    @Test func theRowsStayUntilTheResultsArrive() async {
+        let (stub, library) = await setUp()
+        library.selectedBookmarkID = "b"
+        stub.holdNextCall()
+        let search = Task { await library.search("map") }
+        await stub.waitUntilCalled()
+        #expect(library.bookmarks.count == 3 && library.title == "All bookmarks" && library.query == "map")
+        stub.release()
+        await search.value
+        #expect(library.bookmarks.map(\.id) == ["m1", "m2"])
+        #expect(library.selectedBookmark?.id == "b")
+    }
+
+    /// Typed on before the answer came, and then taken back.
+    @Test func aSearchGivenUpCanBeAskedForAgain() async {
+        let (stub, library) = await setUp()
+        stub.holdNextCall()
+        let first = Task { await library.search("map") }
+        await stub.waitUntilCalled()
+        first.cancel()
+        stub.release()
+        await first.value
+        #expect(library.bookmarks.count == 3)
+        await library.search("map")
+        #expect(library.bookmarks.map(\.id) == ["m1", "m2"])
+        let asked = stub.recorded.count
+        await library.search("map ")
+        #expect(stub.recorded.count == asked)
+    }
+
+    @Test func aFailureDoesNotPassOldRowsForResults() async {
+        let (stub, library) = await setUp()
+        stub.setPage(.failure(.unreachable))
+        await library.search("unknown")
+        #expect(library.phase == .failed(.unreachable) && library.bookmarks.isEmpty)
+        stub.setPage(.success(threePage))
+        await library.search("")
+        #expect(library.bookmarks.count == 3 && library.phase == .loaded)
+    }
+
+    @Test func nothingFoundIsNoFailure() async {
+        let (_, library) = await setUp()
+        await library.search("nothing")
+        #expect(library.bookmarks.isEmpty && library.phase == .loaded && library.count == 0)
+    }
+
+    @Test func choosingAListEndsIt() async {
+        let (stub, library) = await setUp()
+        await library.search("map")
+        stub.setPage(page(["x"]), for: "l1")
+        library.selection = .list("l1")
+        #expect(library.query.isEmpty && library.bookmarks.isEmpty)
+        await library.load()
+        #expect(library.bookmarks.map(\.id) == ["x"] && library.title == "Projects")
+    }
+
+    @Test func addingALinkEndsIt() async throws {
+        let (stub, library) = await setUp()
+        await library.search("map")
+        stub.setLink(.success(AddedBookmark(bookmark: saved("n", crawl: nil, tagging: nil), alreadyExisted: false)))
+        stub.setPage(.success(page(["n", "a", "b"], next: "b")))
+        try await library.add(URL(string: "https://example.test/n")!)
+        #expect(library.query.isEmpty && library.bookmarks.map(\.id) == ["n"])
+        await waitUntil { library.phase == .loaded }
+        #expect(library.bookmarks.map(\.id) == ["n", "a", "b"] && library.selectedBookmark?.id == "n")
+    }
+
+    @Test func deletingAResultKeepsTheResults() async {
+        let (_, library) = await setUp()
+        await library.search("map")
+        await library.delete(bookmark("m1"))
+        #expect(library.bookmarks.map(\.id) == ["m2"] && library.listedQuery == "map")
+        await library.search("")
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c"])
     }
 }

@@ -6,6 +6,7 @@ struct KarakeepApp: App {
     @State private var session = Self.makeSession()
 
     /// A debug build started with `-sampleLibrary` shows the invented preview bookmarks and contacts nothing.
+    /// `-sampleCount 130` adds plain ones up to that many.
     static let usesSampleLibrary: Bool = {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-sampleLibrary")
@@ -17,7 +18,10 @@ struct KarakeepApp: App {
     /// The sample one is signed in to the preview stub, and leaves the Keychain alone.
     private static func makeSession() -> Session {
         #if DEBUG
-        if usesSampleLibrary { return PreviewSession.make(signedIn: true) }
+        if usesSampleLibrary {
+            let count = UserDefaults.standard.integer(forKey: "sampleCount")
+            return PreviewSession.make(signedIn: true, bookmarks: PreviewBookmarks.many(count))
+        }
         #endif
         return Session(store: KeychainCredentialStore())
     }
@@ -44,6 +48,7 @@ struct KarakeepApp: App {
             .defaultSize(width: 960, height: 660)
             .commands {
                 AddLinkCommands()
+                SearchCommands()
                 WebCommands()
                 ExpandCommands()
                 HighlightCommands()
@@ -57,6 +62,7 @@ struct KarakeepApp: App {
         WindowGroup { root }
             .commands {
                 AddLinkCommands()
+                SearchCommands()
                 WebCommands()
                 ExpandCommands()
                 HighlightCommands()

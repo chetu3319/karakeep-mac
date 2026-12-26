@@ -73,18 +73,20 @@ private struct Refusing: KarakeepAPI {
         let ids = library.bookmarks.map(\.id)
         let table = try #require(window.contentView.flatMap(table(in:)))
         let before = try picture(window, "closed")
+        // More than was asked for, as the search field brings a toolbar.
+        let height = try #require(window.contentView).bounds.height
 
         try await swipe(table, row: 1, by: -300)
         let open = try picture(window, "open")
         #expect(library.bookmarks.map(\.id) == ids)
         // Only the swiped row's own content has changed: not the lines above and below it, nor any other row.
         let row = table.convert(table.rect(ofRow: 1), to: nil)
-        let changed = try #require(changedRows(before, open, height: 500))
-        #expect(changed.lowerBound > 500 - row.maxY + 2 && changed.upperBound < 500 - row.minY - 3, "\(changed) \(row)")
+        let changed = try #require(changedRows(before, open, height: height))
+        #expect(changed.lowerBound > height - row.maxY + 2 && changed.upperBound < height - row.minY - 3, "\(changed) \(row)")
 
         try await swipe(table, row: 1, by: 300)
         let closed = try picture(window, "closed again")
-        #expect(changedRows(before, closed, height: 500) == nil)
+        #expect(changedRows(before, closed, height: height) == nil)
         // Up and down is the list's own, and puts an open row back; so does a mouse's wheel.
         for wheel in [false, true] {
             try await swipe(table, row: 1, by: -300)
@@ -92,7 +94,7 @@ private struct Refusing: KarakeepAPI {
             #expect(table.visibleRect.minY > 0, "wheel \(wheel)")
             table.scroll(.zero)
             try await Task.sleep(for: .milliseconds(200))
-            #expect(changedRows(before, try picture(window, "scrolled"), height: 500) == nil)
+            #expect(changedRows(before, try picture(window, "scrolled"), height: height) == nil)
         }
 
         // Where the key would be, a press does nothing until it is there.
