@@ -25,6 +25,8 @@ struct PaneFolder: NSViewRepresentable {
         private var dividers: [CGFloat] = []
         private var isOpening = false
         private var sidebarLater: Task<Void, Never>?
+        private weak var narrowed: NSSearchField?
+        private var toolbarWatch: NSKeyValueObservation?
         private var sidebarWatch: NSKeyValueObservation?
         private weak var panes: NSSplitViewController?
 
@@ -33,6 +35,7 @@ struct PaneFolder: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             sidebarWatch = nil
+            toolbarWatch = nil
             panes = nil
             guard window != nil else { return }
             var view = superview
@@ -45,6 +48,10 @@ struct PaneFolder: NSViewRepresentable {
             }
             // The system reopens the window with the panes as they were left, and the page isn't expanded any more.
             fold(animated: false)
+            // The toolbar comes after the view, and is changed with every bookmark and tab.
+            toolbarWatch = window?.observe(\.toolbar?.items, options: .initial) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.closeUpToSearch() }
+            }
             // The system's own sidebar button, or a drag from the edge, brings the list back as well.
             sidebarWatch = panes?.splitViewItems[0].observe(\.isCollapsed, options: .new) { [weak self] _, change in
                 let isOpen = change.newValue == false
@@ -62,6 +69,21 @@ struct PaneFolder: NSViewRepresentable {
                     }
                 }
             }
+        }
+
+        /// The system stretches the space before its search field. Between that and the one before Details/Web, the buttons would
+        /// float in the middle, and drift as the pane widens.
+        private func closeUpToSearch() {
+            guard let items = window?.toolbar?.items, let search = items.firstIndex(where: { $0 is NSSearchToolbarItem }) else { return }
+            // As wide as a small window has room for with the panes open. A wider one would grow as they close, and move the buttons.
+            if let field = (items[search] as? NSSearchToolbarItem)?.searchField, field !== narrowed {
+                field.widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true
+                narrowed = field
+            }
+            guard search > 0, items[search - 1].itemIdentifier == .flexibleSpace else { return }
+            // Only when there is another to push everything to the end. With nothing to read, this one does.
+            let hides = items[..<(search - 1)].lastIndex { $0.itemIdentifier == .flexibleSpace }.map { $0 > 0 } ?? false
+            if items[search - 1].isHidden != hides { items[search - 1].isHidden = hides }
         }
 
         private func fold(animated: Bool) {

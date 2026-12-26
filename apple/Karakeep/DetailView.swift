@@ -76,7 +76,7 @@ struct DetailView: View {
             #else
             // Always over this pane. The principal place is the middle of the window, which can be over the list.
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
-                // In the window's corner, where they stay while the panes open and close beside them.
+                // At the window's end, beside the search field, where they stay while the panes open and close (`PaneFolder`).
                 ToolbarSpacer(.flexible, placement: .primaryAction)
                 if tab == .web || isExpanded.wrappedValue {
                     ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: isExpanded) }

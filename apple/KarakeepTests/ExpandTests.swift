@@ -13,10 +13,13 @@ struct ExpandTests {
         let panes = try panes(of: window)
         #expect(closed(panes) == [false, false, false])
         let before = edges(panes)
+        let button = place(of: "Expand", in: window)
+        #expect(button != nil)
 
         try press("Expand", in: window)
         try await wait("expanded") { closed(panes) == [true, true, false] }
-        try await wait("the way back") { labels(window).contains("Show bookmarks") }
+        // Where the pointer already is.
+        try await wait("the way back") { place(of: "Show bookmarks", in: window) == button }
 
         try press("Show bookmarks", in: window)
         try await wait("back, as wide as they were") { closed(panes) == [false, false, false] && edges(panes) == before }
@@ -48,20 +51,33 @@ struct ExpandTests {
         try await wait("button") { labels(window).contains("Expand") }
     }
 
+    @Test func searchingBringsTheListBack() async throws {
+        let window = try await libraryWindow()
+        defer { window.close() }
+        let panes = try panes(of: window)
+        try press("Expand", in: window)
+        try await wait("expanded") { closed(panes) == [true, true, false] }
+
+        let search = try #require(window.toolbar?.items.lazy.compactMap { $0 as? NSSearchToolbarItem }.first)
+        search.beginSearchInteraction()
+        try await wait("back") { closed(panes) == [false, false, false] }
+    }
+
+    /// As large as the app's own at first.
     private func libraryWindow() async throws -> NSWindow {
         let library = Library(client: PDFAPI(highlights: []))
         await library.load()
         library.selectedBookmarkID = "b3"
         let defaults = try #require(UserDefaults(suiteName: "karakeep.tests.expand.\(UUID().uuidString)"))
         defaults.set(DetailTab.web.rawValue, forKey: DetailTab.storageKey)
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1200, height: 700),
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 960, height: 660),
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingController(rootView: LibraryView(library: library).defaultAppStorage(defaults))
         host.sizingOptions = []
         host.sceneBridgingOptions = .all
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 1200, height: 700))
+        window.setContentSize(NSSize(width: 960, height: 660))
         window.orderBack(nil)
         func pages(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(pages).first }
         try await wait("pages") { window.contentView.flatMap(pages)?.document != nil }
@@ -82,6 +98,11 @@ struct ExpandTests {
 
     /// Where the sidebar and the list end.
     private func edges(_ panes: NSSplitViewController) -> [CGFloat] { panes.splitView.arrangedSubviews.prefix(2).map(\.frame.maxX) }
+
+    /// Where a toolbar button starts.
+    private func place(of label: String, in window: NSWindow) -> CGFloat? {
+        window.toolbar?.visibleItems?.first { $0.label == label }?.view.map { $0.convert($0.bounds, to: nil).minX }
+    }
 
     private func labels(_ window: NSWindow) -> [String] { window.toolbar?.visibleItems?.map(\.label) ?? [] }
 

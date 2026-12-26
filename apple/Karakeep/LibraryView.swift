@@ -30,7 +30,7 @@ struct LibraryView: View {
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 320)
                 #endif
         } content: {
-            BookmarkListView(library: library)
+            BookmarkListView(library: library, showList: { if isExpanded.wrappedValue { isExpanded.wrappedValue = false } })
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
                 #if os(iOS)
                 // The list goes on under an open sidebar, and leaves room for it.
