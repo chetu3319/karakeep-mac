@@ -51,6 +51,7 @@ struct KarakeepApp: App {
                 SearchCommands()
                 BookmarkCommands()
                 WebCommands()
+                ExpandCommands()
                 HighlightCommands()
             }
 
@@ -65,6 +66,7 @@ struct KarakeepApp: App {
                 SearchCommands()
                 BookmarkCommands()
                 WebCommands()
+                ExpandCommands()
                 HighlightCommands()
             }
         #endif

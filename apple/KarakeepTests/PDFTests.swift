@@ -428,8 +428,10 @@ private extension PDFReader.Mark {
         let api = PDFAPI(PreviewPDF.data(long))
         let reader = PDFReader(file: file, library: Library(client: api))
         reader.load()
-        try await wait("file") { reader.phase == .ready }
-        #expect(reader.text == nil)
+        // Looked at without a pause, as in a busy run the text could be read before the next look.
+        let end = ContinuousClock.now + .seconds(8)
+        while reader.phase != .ready, ContinuousClock.now < end { await Task.yield() }
+        #expect(reader.phase == .ready && reader.text == nil)
         let id = try highlight("Grain runs", in: reader)
         #expect(try mark(id, reader).isPending)
         try await saved(reader)
