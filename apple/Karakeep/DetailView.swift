@@ -301,15 +301,7 @@ struct DetailColumn: View {
         }
     }
 
-    /// The saved picture of a link, or the image itself.
-    private var pictureID: String? {
-        switch bookmark.content {
-        // Every page of arXiv has the same picture, its logo.
-        case .link(let link): bookmark.arxivID == nil ? link.imageAssetId?.nonBlank : nil
-        case .asset(let asset) where bookmark.kind == .image: asset.assetId
-        default: nil
-        }
-    }
+    private var pictureID: String? { bookmark.pictureAssetID }
 
     // MARK: Words
 

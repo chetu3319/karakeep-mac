@@ -82,7 +82,7 @@ Applies only to pieces we draw ourselves (Native first, step 3). System controls
 
 ## Objects
 
-Your library is a collection of tangible things. Each bookmark is drawn as the object it is, in the detail column at full size and in the list as a miniature thumbnail.
+Your library is a collection of tangible things. Each bookmark is drawn as the object it is, in the detail column at full size.
 
 - **Link → ticket.** A perforated stub on the right, with half-round notches, in the list's `*-soft` colour. The stub carries a serial number (the first four characters of the bookmark's id), the save date and the list.
 - **PDF or file → document.** A folded top-right corner, with sheets stacked behind it when it has more than one page.
@@ -111,6 +111,7 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 - Radius: `radius-sm` 6 for keys, wells, tiles and thumbnails; `radius-md` 10 for rows and the toolbar; `radius-lg` 14 for sheets and panels; `radius-pill` only for dots and swatches.
 - Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on `paper`, detail fills the rest on `paper-raised`. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.
 - Detail and reader text never runs wider than 680pt.
+- A bookmark with a picture (a link's own, an image, or a PDF's first page) shows it in the list as a square at the end of its row, as tall as the row's words, with `radius-sm` corners and a `hairline` edge. `paper-sunk` holds its place while it loads. Without a picture the words have the whole row; nothing is drawn in its stead.
 - A highlight in the list of all of them is its quote in `reading`, beside a 4pt bar of its `mark-*` colour, then its note, then where it is from and when.
 
 ## Motion

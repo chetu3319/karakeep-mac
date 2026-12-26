@@ -70,6 +70,35 @@ extension Bookmark {
         return host.isEmpty ? nil : host
     }
 
+    /// The saved picture of a link, or the image itself.
+    public var pictureAssetID: String? {
+        switch content {
+        // Every page of arXiv has the same picture, its logo.
+        case .link(let link): arxivID == nil ? Self.clean(link.imageAssetId) : nil
+        case .asset(let asset) where kind == .image: asset.assetId
+        default: nil
+        }
+    }
+
+    /// What stands for a bookmark in the list.
+    public struct Thumbnail: Sendable, Hashable {
+        public let assetID: String
+        /// A picture of a page, which is known by its top.
+        public let isPage: Bool
+
+        public init(assetID: String, isPage: Bool = false) {
+            self.assetID = assetID
+            self.isPage = isPage
+        }
+    }
+
+    /// Its picture, or for a PDF the one Karakeep makes of the first page.
+    public var thumbnail: Thumbnail? {
+        if let id = pictureAssetID { return Thumbnail(assetID: id) }
+        guard kind == .pdf, let page = assets.first(where: { $0.assetType == "assetScreenshot" }) else { return nil }
+        return Thumbnail(assetID: page.id, isPage: true)
+    }
+
     static func clean(_ string: String?) -> String? {
         guard let trimmed = string?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed

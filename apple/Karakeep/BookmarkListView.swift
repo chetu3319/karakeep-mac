@@ -6,6 +6,7 @@ struct BookmarkListView: View {
     /// Brings the list back when a page has the whole window.
     var showList: () -> Void = {}
     @State private var swipe = RowSwipe()
+    @State private var thumbnails = Thumbnails()
     @State private var searchText = ""
     @FocusState private var isSearching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -126,7 +127,8 @@ struct BookmarkListView: View {
             ForEach(library.bookmarks) { bookmark in
                 VStack(spacing: Self.ruleGap) {
                     SwipedRow(id: bookmark.id, swipe: swipe, delete: { delete(bookmark) }) {
-                        BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID)
+                        BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID,
+                                    library: library, thumbnails: thumbnails)
                             #if os(iOS)
                             // While a row is open, a tap only puts it back.
                             .overlay {

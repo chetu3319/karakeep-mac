@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(Session.self) private var session
+    @Environment(\.thumbnailFolder) private var thumbnailFolder
     /// True once the sign-in form has been on screen, so a `.signingIn` that follows keeps the form
     /// instead of showing the launch-time restore spinner.
     @State private var formWasShown = false
@@ -24,6 +25,8 @@ struct RootView: View {
                     .onAppear { formWasShown = true }
             }
         }
+        // No pictures outlive their account either.
+        .onChange(of: session.state) { if $1 == .signedOut { Thumbnails.empty(thumbnailFolder) } }
     }
 }
 

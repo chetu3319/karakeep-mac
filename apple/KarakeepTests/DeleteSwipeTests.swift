@@ -67,7 +67,8 @@ private struct Refusing: KarakeepAPI {
     }
 
     @Test func swipingShowsTheKeyAndPressingItDeletes() async throws {
-        let library = PreviewSession.makeLibrary()
+        // None with a picture, as one arriving late would be a difference too.
+        let library = PreviewSession.makeLibrary(bookmarks: PreviewBookmarks.many(20).filter { $0.thumbnail == nil })
         let window = try await show(library)
         defer { window.close() }
         let ids = library.bookmarks.map(\.id)

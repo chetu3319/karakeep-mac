@@ -11,10 +11,31 @@ struct PreviewAPI: KarakeepAPI {
     /// Fails every page but the first.
     var moreError: KarakeepError?
 
-    /// Any id starting "picture" is a drawn picture; there are no others.
+    /// Any id starting "picture" is a drawn picture, and "page" is the first page of the PDF; there are no others.
     func assetData(id: String) async throws(KarakeepError) -> Data {
+        if id == "page", let data = Self.page { return data }
         guard id.hasPrefix("picture"), let data = Self.picture else { throw .server(status: 404) }
         return data
+    }
+
+    private static let page: Data? = {
+        guard let provider = CGDataProvider(data: PreviewPDF.data(PreviewPDF.pages) as CFData),
+              let page = CGPDFDocument(provider)?.page(at: 1),
+              let context = CGContext(data: nil, width: 480, height: 640, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 480, height: 640))
+        context.drawPDFPage(page)
+        return png(context.makeImage())
+    }()
+
+    private static func png(_ image: CGImage?) -> Data? {
+        let data = NSMutableData()
+        guard let image, let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
     /// A 2000 x 1000 PNG of hills and a sun.
@@ -34,13 +55,7 @@ struct PreviewAPI: KarakeepAPI {
         context.fillEllipse(in: CGRect(x: -400, y: -500, width: 1800, height: 1000))
         fill(0.30, 0.47, 0.38)
         context.fillEllipse(in: CGRect(x: 700, y: -650, width: 1900, height: 1100))
-        let data = NSMutableData()
-        guard let image = context.makeImage(),
-              let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return data as Data
+        return png(context.makeImage())
     }()
 
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] {
@@ -207,7 +222,8 @@ enum PreviewBookmarks {
         content: .text(TextContent(text: "Ask about the reading list export\nand the shelf order")))
     static let pdf = Bookmark(
         id: "b3", createdAt: saved,
-        content: .asset(AssetContent(assetType: "pdf", assetId: "a1", fileName: "field-guide-to-paper.pdf")))
+        content: .asset(AssetContent(assetType: "pdf", assetId: "a1", fileName: "field-guide-to-paper.pdf")),
+        assets: [AssetRef(id: "page", assetType: "assetScreenshot")])
     static let article = Bookmark(
         id: "b4", createdAt: saved, title: "The small press that prints one book a year", favourited: true,
         content: .link(LinkContent(
@@ -274,11 +290,12 @@ enum PreviewBookmarks {
                                  createdAt: saved.addingTimeInterval(-86_400 * Double(number))),
             bookmarkTitle: bookmark?.displayTitle, bookmarkURL: bookmark?.webURL)
     }
-    /// The invented ones and as many plain links after them as it takes.
+    /// The invented ones and as many links after them as it takes, two in three with a picture.
     static func many(_ count: Int) -> [Bookmark] {
         all + (all.count..<max(count, all.count)).map { number in
             Bookmark(id: "m\(number)", createdAt: saved, title: "Pamphlet \(number + 1), from the back of the drawer",
-                     content: .link(LinkContent(url: url("https://archive.example.edu/pamphlets/\(number + 1)"))))
+                     content: .link(LinkContent(url: url("https://archive.example.edu/pamphlets/\(number + 1)"),
+                                                imageAssetId: number.isMultiple(of: 3) ? nil : "picture-\(number)")))
         }
     }
     static let all = [link, note, pdf, article, image, file, everything, long, video, post]
@@ -351,8 +368,8 @@ enum PreviewSession {
 
 extension PreviewSession {
     /// A signed-in session whose library calls fail with `error`, or succeed with the invented bookmarks.
-    static func makeLibrary(error: KarakeepError? = nil) -> Library {
-        Library(client: PreviewAPI(result: .success(user), libraryError: error))
+    static func makeLibrary(error: KarakeepError? = nil, bookmarks: [Bookmark] = PreviewBookmarks.all) -> Library {
+        Library(client: PreviewAPI(result: .success(user), bookmarks: bookmarks, libraryError: error))
     }
 }
 

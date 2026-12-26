@@ -424,7 +424,7 @@ private extension PDFReader.Mark {
     }
 
     @Test func aHighlightMadeBeforeTheTextIsReadWaitsForIt() async throws {
-        let long = Array(repeating: PreviewPDF.pages[0], count: 150)
+        let long = Array(repeating: PreviewPDF.pages[0], count: 600)
         let api = PDFAPI(PreviewPDF.data(long))
         let reader = PDFReader(file: file, library: Library(client: api))
         reader.load()

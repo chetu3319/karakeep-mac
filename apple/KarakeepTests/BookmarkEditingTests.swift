@@ -57,7 +57,10 @@ import Testing
         }
         #expect(editor.string == "What I had written.\n\nAll of it. And more")
         window.contentView = nil
-        try await Task.sleep(for: .milliseconds(400))
+        // There is none while it is being saved, which on a busy Mac can take a while.
+        for _ in 0..<100 where library.unsavedNote(of: PreviewBookmarks.everything.id)?.hasSuffix("more") != true {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(library.unsavedNote(of: PreviewBookmarks.everything.id) == "What I had written.\n\nAll of it. And more")
     }
 

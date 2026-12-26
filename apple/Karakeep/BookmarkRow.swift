@@ -1,13 +1,28 @@
 import KarakeepKit
 import SwiftUI
 
-/// Title over domain, in a rounded box that lifts when selected. Every row is the same height. The dotted rule between rows is
+/// Title over domain, and a small picture if there is one, in a rounded box that lifts when selected. Every row is the same height. The dotted rule between rows is
 /// drawn by the list, outside the box.
 struct BookmarkRow: View {
     let bookmark: Bookmark
     var isSelected = false
+    /// Without these the row is words only.
+    var library: Library?
+    var thumbnails: Thumbnails?
 
     var body: some View {
+        WordsAndPicture {
+            words
+            if let library, let thumbnails, let thumbnail = bookmark.thumbnail {
+                RowThumbnail(thumbnail: thumbnail, library: library, thumbnails: thumbnails)
+            }
+        }
+        .padding(Metrics.space2)
+        .background { if isSelected { LiftedBox() } }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
         ZStack(alignment: .leading) {
             // Sizes every row alike: two title lines and a domain, at the current text size.
             lines(title: " ", domain: " ", isFavourite: true, reservesSpace: true)
@@ -15,9 +30,6 @@ struct BookmarkRow: View {
             lines(title: bookmark.displayTitle, domain: bookmark.domain, isFavourite: bookmark.favourited, reservesSpace: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Metrics.space2)
-        .background { if isSelected { LiftedBox() } }
-        .accessibilityElement(children: .combine)
     }
 
     private func lines(title: String, domain: String?, isFavourite: Bool, reservesSpace: Bool) -> some View {
@@ -44,6 +56,27 @@ struct BookmarkRow: View {
                 .font(.kk.kicker)
             }
         }
+    }
+}
+
+/// The words, then the picture as a square just as tall, at any text size. A picture that takes no room leaves it to the words.
+private struct WordsAndPicture: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // The words are as tall at any width.
+        let words = subviews[0].sizeThatFits(proposal)
+        return CGSize(width: proposal.width ?? words.width, height: words.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var width = bounds.width
+        if subviews.count > 1 {
+            let square = ProposedViewSize(width: bounds.height, height: bounds.height)
+            let taken = subviews[1].sizeThatFits(square).width
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing, proposal: square)
+            if taken > 0 { width -= taken + Metrics.space3 }
+        }
+        // Offered a height, a title that just fits in two lines may be cut to one.
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: width, height: nil))
     }
 }
 
