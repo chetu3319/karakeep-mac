@@ -95,12 +95,21 @@ struct BookmarkListView: View {
         #endif
     }
 
+    /// From a row's box to the dotted line below it. The box's lip takes up some of that.
+    private static var ruleGap: CGFloat {
+        #if os(macOS)
+        Metrics.space1
+        #else
+        Metrics.space1 + 2
+        #endif
+    }
+
     private var swipeAnimation: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
 
     private var rows: some View {
         List(selection: $library.selectedBookmarkID) {
             ForEach(library.bookmarks) { bookmark in
-                VStack(spacing: Metrics.space1) {
+                VStack(spacing: Self.ruleGap) {
                     SwipedRow(id: bookmark.id, swipe: swipe, delete: { delete(bookmark) }) {
                         BookmarkRow(bookmark: bookmark, isSelected: bookmark.id == library.selectedBookmarkID)
                             #if os(iOS)

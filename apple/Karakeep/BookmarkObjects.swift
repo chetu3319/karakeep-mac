@@ -4,13 +4,14 @@ import SwiftUI
 /// The bookmark as the thing it is: a clipping, a ruled card or a document.
 struct BookmarkObject<Picture: View>: View {
     let bookmark: Bookmark
+    var hasPicture = false
     /// A link's, printed at the top of its clipping.
     @ViewBuilder var picture: Picture
 
     var body: some View {
         switch bookmark.content {
         case .link(let link):
-            LinkClipping(bookmark: bookmark, link: link) { picture }
+            LinkClipping(bookmark: bookmark, link: link, hasPicture: hasPicture) { picture }
         case .text(let text):
             NoteCard(bookmark: bookmark, text: text.text)
         case .asset(let asset):
@@ -38,6 +39,7 @@ extension Date {
 private struct LinkClipping<Picture: View>: View {
     let bookmark: Bookmark
     let link: LinkContent
+    let hasPicture: Bool
     @ViewBuilder let picture: Picture
 
     var body: some View {
@@ -50,7 +52,7 @@ private struct LinkClipping<Picture: View>: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            LinkFacts(bookmark: bookmark, link: link)
+            LinkFacts(bookmark: bookmark, link: link, isRuledOff: hasPicture || link.description?.nonBlank != nil)
         }
         .padding(.horizontal, Metrics.space4)
         .padding(.vertical, Metrics.space6)
@@ -63,10 +65,12 @@ private struct LinkClipping<Picture: View>: View {
 struct LinkFacts: View {
     let bookmark: Bookmark
     let link: LinkContent
+    /// Whether there is something above for the first line to divide them from.
+    var isRuledOff = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.space2) {
-            DottedRule(.sub)
+            if isRuledOff { DottedRule(.sub) }
             FactRow(label: "URL", value: link.url.absoluteString, help: link.url.absoluteString)
             DottedRule(.sub)
             FactRow(label: "Saved", value: bookmark.createdAt.objectDate)

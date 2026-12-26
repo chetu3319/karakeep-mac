@@ -31,10 +31,12 @@ struct AddLinkSheet: View {
     #if os(macOS)
     private static let titleLines = 3
     private static let wellHeight: CGFloat = 120
+    private static let gap = Metrics.space6
     #else
-    /// Less, so that the title and the link are both in sight above the keyboard.
-    private static let titleLines = 2
-    private static let wellHeight: CGFloat = 72
+    /// Lower and wider, so that all of it is in sight above the keyboard in landscape.
+    private static let titleLines = 1
+    private static let wellHeight: CGFloat = 48
+    private static let gap = Metrics.space4
     #endif
 
     private var url: URL? { LinkAddress.url(from: text) }
@@ -52,7 +54,7 @@ struct AddLinkSheet: View {
     // MARK: Parts
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: Metrics.space6) {
+        VStack(alignment: .leading, spacing: Self.gap) {
             heading
             clipping
             if let failure { warning(failure.message) }
@@ -60,25 +62,26 @@ struct AddLinkSheet: View {
             keys
             #endif
         }
-        .padding(Metrics.space8)
+        .padding(.horizontal, Metrics.space8)
+        .padding(.vertical, Self.gap + Metrics.space2)
     }
 
     @ViewBuilder private var sheet: some View {
         #if os(macOS)
         form.frame(width: 420)
         #else
-        // As wide as the Mac's. In landscape the keyboard leaves half of it, so the form scrolls and its keys stay in sight.
-        ScrollView { form.padding(.bottom, -Metrics.space6) }
+        // With larger text the keyboard can still cover some, so the form scrolls and its keys stay in sight.
+        ScrollView { form.padding(.bottom, -Metrics.space4) }
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 keys
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metrics.space8)
-                    .padding(.top, Metrics.space4)
-                    .padding(.bottom, Metrics.space6)
+                    .padding(.top, Metrics.space3)
+                    .padding(.bottom, Metrics.space4)
                     .background(Color.kk.paperRaised)
             }
-            .frame(idealWidth: 420, maxWidth: 420)
+            .frame(idealWidth: 560, maxWidth: 560)
             .presentationSizing(.fitted)
             .presentationBackground(Color.kk.paperRaised)
         #endif
@@ -114,7 +117,7 @@ struct AddLinkSheet: View {
         }
         .disabled(isSaving)
         .padding(.horizontal, Metrics.space4)
-        .padding(.vertical, Metrics.space6)
+        .padding(.vertical, Self.gap)
         .background { ObjectSurface(TornEdgeShape()) }
     }
 

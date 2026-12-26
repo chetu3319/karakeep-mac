@@ -132,6 +132,20 @@ private func loadTokens() throws -> TokensFile {
         #expect(path.contains(CGPoint(x: 0.5, y: 100)) && path.contains(CGPoint(x: 299.5, y: 100)))
     }
 
+    @Test func tornOutlineFollowsItsShape() {
+        func corners(_ path: Path) -> [CGPoint] {
+            var points: [CGPoint] = []
+            path.forEach { if case .line(let point) = $0 { points.append(point) } }
+            return points
+        }
+        for width in stride(from: 300.0, through: 316, by: 0.5) {
+            let rect = CGRect(x: 0, y: 0, width: width, height: 200)
+            let (shape, outline) = (corners(TornEdgeShape().path(in: rect)), corners(TornEdgeShape().inset(by: 0.5).path(in: rect)))
+            #expect(shape.count == outline.count, "\(width)")
+            #expect(zip(shape, outline).allSatisfy { abs($0.x - $1.x) <= 0.51 && abs($0.y - $1.y) <= 0.51 }, "\(width)")
+        }
+    }
+
     @Test func foldedCornerIsCutAtTheTopRightOnly() {
         let path = FoldedCornerShape().path(in: CGRect(x: 0, y: 0, width: 300, height: 200))
         #expect(!path.contains(CGPoint(x: 296, y: 4)))

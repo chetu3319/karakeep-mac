@@ -58,6 +58,10 @@ struct DetailView: View {
             // Always over this pane. The principal place is the middle of the window, which can be over the list.
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
+                    #if os(iOS)
+                    // The picker has a container of its own, and the toolbar's would show round it.
+                    .sharedBackgroundVisibility(.hidden)
+                    #endif
             } else {
                 // With nothing here, the list's button would move over this pane.
                 ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
@@ -131,7 +135,7 @@ struct DetailColumn: View {
             PaperSheet(paper: paper!, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
         case .general, .paper:
             if bookmark.kind == .image { picture(maxHeight: 640) }
-            BookmarkObject(bookmark: bookmark) { picture() }
+            BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
         case .video(let video):
             VideoStage(video: video) { poster }
             BookmarkObject(bookmark: bookmark) {}
@@ -143,6 +147,8 @@ struct DetailColumn: View {
     }
 
     // MARK: Pictures
+
+    private var hasPicture: Bool { pictureID != nil ? !pictureFailed : fill?.picture != nil }
 
     /// The saved picture, or the one the page gave.
     @ViewBuilder private func picture(maxHeight: CGFloat = 360) -> some View {

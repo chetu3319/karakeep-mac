@@ -23,6 +23,9 @@ enum DetailTab: String, CaseIterable, Identifiable {
 struct DetailTabPicker: View {
     @Binding var tab: DetailTab
     let reading: Reading?
+    #if os(iOS)
+    @ScaledMetric private var width = 176.0
+    #endif
 
     var body: some View {
         Picker("View", selection: $tab) {
@@ -30,6 +33,11 @@ struct DetailTabPicker: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        #if os(macOS)
         .fixedSize()
+        #else
+        // At its own width the words touch the ends of the chosen part. Its height is the toolbar's.
+        .frame(width: width)
+        #endif
     }
 }

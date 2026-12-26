@@ -121,7 +121,12 @@ private struct SidebarRow<Mark: View>: View {
             if let count {
                 Text(count.formatted())
                     .font(.kk.numeral)
+                    #if os(macOS)
                     .foregroundStyle(.secondary)
+                    #else
+                    // On the chosen row that would be a pale orange, too faint to read.
+                    .foregroundStyle(Color.kk.inkMuted)
+                    #endif
             }
         }
         .accessibilityElement(children: .combine)
@@ -156,7 +161,8 @@ private struct ListTreeRow: View {
     private var row: some View {
         SidebarRow(name: node.list.name) {
             if let emoji = node.list.emoji {
-                Text(emoji)
+                // Wider than its place on iPad, which would cut its side off.
+                Text(emoji).fixedSize()
             } else {
                 Image(systemName: "list.bullet")
             }
