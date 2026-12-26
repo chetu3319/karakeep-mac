@@ -9,6 +9,10 @@ import UIKit
 /// The chosen bookmark in one scrolling column, or a prompt to choose one.
 struct DetailView: View {
     let library: Library
+    #if os(iOS)
+    /// Whether this pane has the whole window, with the sidebar and the list put away.
+    var isExpanded = Binding.constant(false)
+    #endif
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
@@ -57,6 +61,12 @@ struct DetailView: View {
         .toolbar {
             // Always over this pane. The principal place is the middle of the window, which can be over the list.
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
+                #if os(iOS)
+                // For the page or file. Once expanded it stays beside Details as well, as the way back.
+                if tab == .web || isExpanded.wrappedValue {
+                    ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: isExpanded) }
+                }
+                #endif
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     #if os(iOS)
                     // The picker has a container of its own, and the toolbar's would show round it.
@@ -70,6 +80,19 @@ struct DetailView: View {
         }
     }
 }
+
+#if os(iOS)
+private struct ExpandButton: View {
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button(isExpanded ? "Show bookmarks" : "Expand",
+               systemImage: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+            isExpanded.toggle()
+        }
+    }
+}
+#endif
 
 /// What a bookmark has to read in the pane, beside its details.
 enum Reading: Hashable {
