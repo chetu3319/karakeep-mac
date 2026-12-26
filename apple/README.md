@@ -1,8 +1,8 @@
 # Karakeep for Mac and iPad (native)
 
 A native SwiftUI client for a self-hosted Karakeep server: sign in with a server address and your
-email and password (or an API key), then browse, add, read, highlight and delete bookmarks. One app target builds for both; the
-iPad app is at part 1 (see On iPad below).
+email and password (or an API key), then browse, add, read, highlight and delete bookmarks. One app target builds for both
+(see On iPad below).
 
 - `KarakeepKit/` is a Swift package shared by every platform: models, an
   API client, Keychain storage, session state, placing of quotes in a PDF's
@@ -31,17 +31,16 @@ video still contacts its site, as does opening a link in the browser.
 
 The same library, Details, add a link, swipe to delete and keyboard shortcuts as on the Mac. Keys are
 larger. Pull the list down to refresh it, and the person button in the sidebar opens the account.
-Web pages open with their saved highlights marked, and PDFs open in PDFKit's viewer.
 The arrows beside Details/Web put the sidebar and the list away, so that the page or PDF has the whole
 window, and bring back what was open.
 
-Not yet:
+Select text on a web page or in a PDF, and the system's own menu starts with the four colours and Note
+(`HighlightEditMenu`). A tap on a dot, or on highlighted words, opens the note over the page
+(`TouchNotes.swift`); a tap elsewhere saves and closes it. The keyboard comes up by itself only for an
+empty note. The page stays where it is, unless the keyboard would cover the words. PDFs are shown in
+`TouchPDFView.swift`, with dark pages in dark mode as on the Mac.
 
-- Making highlights or notes, on web pages (part 2) or PDFs (part 3).
-- Reading notes on a web page: a highlight with one has no dot until it can be opened.
-- Highlights drawn in PDFs, and dark PDF pages (part 3).
-- A message when highlights can't be loaded or placed (the Mac's strip under the page).
-- Several windows, iPhone, an app icon.
+Not yet: notes beside the page, several windows, iPhone, an app icon.
 
 ## Run the tests
 
@@ -128,7 +127,7 @@ one side, about 560.
 
 In dark mode the pages are dark too, by PDFKit's own dark mode, which Preview uses: print is light, hues
 and photos stay as they are, and the page is the pane's colour. It isn't in PDFKit's public headers
-(`DarkPages` in `MarkedPDFView.swift` asks for it first, and without it pages stay white), so it would have
+(`DarkPages` in `PDFMarks.swift` asks for it first, and without it pages stay white), so it would have
 to go for the App Store. View ▸ Original Page Colors keeps pages as they are in the file.
 
 Highlights are Karakeep's own. It keeps no page or position, so `PDFText` finds each one

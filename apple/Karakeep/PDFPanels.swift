@@ -83,14 +83,26 @@ struct Swatch: View {
     var chosen = false
     let action: () -> Void
 
+    #if os(macOS)
+    static let gap = Metrics.space1
+    private static let size: CGFloat = 18
+    static let slack: CGFloat = 0
+    #else
+    static let gap: CGFloat = 0
+    private static let size: CGFloat = 26
+    /// Around the ring, to make 44 for a finger.
+    static let slack: CGFloat = 6
+    #endif
+
     var body: some View {
         Button(action: action) {
             Circle()
                 .fill(Self.shade(color))
                 .overlay { Circle().strokeBorder(Color.kk.hairline, lineWidth: 1) }
-                .frame(width: 18, height: 18)
+                .frame(width: Self.size, height: Self.size)
                 .padding(3)
                 .overlay { if chosen { Circle().strokeBorder(Color.kk.ink, lineWidth: 2) } }
+                .padding(Self.slack)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -139,7 +151,6 @@ extension HighlightKeeper.Failure {
     }
 }
 
-#if os(macOS)
 /// Under the pages: what the reader should know about the highlights.
 struct HighlightStrip: View {
     let reader: HighlightKeeper
@@ -173,8 +184,13 @@ struct HighlightStrip: View {
                 Button(count == 1 ? "1 highlight couldn't be placed" : "\(count) highlights couldn't be placed") {
                     listShown = true
                 }
+                #if os(macOS)
                 .buttonStyle(.link)
-                .popover(isPresented: $listShown, arrowEdge: .top) { UnplacedList(marks: unplaced) }
+                #else
+                .buttonStyle(KeyButtonStyle())
+                .controlSize(.small)
+                #endif
+                .popover(isPresented: $listShown, arrowEdge: Self.listEdge) { UnplacedList(marks: unplaced) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,6 +199,13 @@ struct HighlightStrip: View {
             ? Metrics.space2 : 0)
     }
 
+    /// Over the strip, which is at the foot of the window. On a Mac this is the side of the button, on iPad that of the list.
+    #if os(macOS)
+    private static let listEdge = Edge.top
+    #else
+    private static let listEdge = Edge.bottom
+    #endif
+
     private func line(_ text: String) -> some View {
         Text(text)
             .font(.kk.callout)
@@ -190,8 +213,6 @@ struct HighlightStrip: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
-
-#endif
 
 /// The quotes and notes of highlights whose words aren't in this file.
 struct UnplacedList: View {

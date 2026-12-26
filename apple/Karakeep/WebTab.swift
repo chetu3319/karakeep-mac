@@ -118,6 +118,9 @@ private struct WebSurface: View {
     let page: BrowserPage
     let reader: WebReader
     @Environment(\.openURL) private var openURL
+    #if os(iOS)
+    @State private var place = NotePlace()
+    #endif
 
     var body: some View {
         pane
@@ -139,11 +142,20 @@ private struct WebSurface: View {
             HighlightStrip(reader: reader)
         }
         #else
-        GeometryReader { pane in
-            WebViewHost(page: page, items: reader.items, topInset: pane.safeAreaInsets.top,
-                        isActive: page.isActive, hasPainted: page.hasPainted)
-                // Under the toolbar, as in Safari, but not under a sidebar at the side.
-                .ignoresSafeArea(.container, edges: .vertical)
+        ZStack {
+            VStack(spacing: 0) {
+                GeometryReader { pane in
+                    WebViewHost(page: page, reader: reader, place: place, items: reader.items, openID: reader.openID,
+                                isBookmarkPage: page.isBookmarkPage, topInset: pane.safeAreaInsets.top,
+                                isActive: page.isActive, hasPainted: page.hasPainted)
+                        // Under the toolbar, as in Safari, but not under a sidebar at the side.
+                        .ignoresSafeArea(.container, edges: .vertical)
+                }
+                HighlightStrip(reader: reader)
+            }
+            // The page stays where it is when a note, or a sheet over the window, is typed in.
+            .ignoresSafeArea(.keyboard)
+            TouchNote(reader: reader, place: place)
         }
         #endif
     }
@@ -221,14 +233,30 @@ private struct WebViewHost: NSViewRepresentable {
 #else
 private struct WebViewHost: UIViewRepresentable {
     let page: BrowserPage
+    let reader: WebReader
+    let place: NotePlace
     // Passed in so that a change to any of them updates the view.
     let items: [PageMarks.Item]
+    let openID: HighlightKeeper.Mark.ID?
+    let isBookmarkPage: Bool
     /// How much of the top lies under the toolbar. The page starts below it and scrolls beneath it.
     let topInset: CGFloat
     let isActive: Bool
     let hasPainted: Bool
 
-    func makeUIView(context: Context) -> WKWebView { page.webView }
+    func makeCoordinator() -> SpotKeeper { SpotKeeper(scroller: page.webView.scrollView, place: place) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let keeper = context.coordinator
+        page.events = BrowserPage.Events(
+            clicked: { [weak reader] id in
+                if let id { reader?.openNote(id) } else { reader?.closeNote(save: true) }
+            },
+            selected: { [weak reader] isSelected, _ in reader?.hasSelection = isSelected },
+            laidOut: { [weak keeper] in keeper?.spot = $0 },
+            left: { [weak reader] in reader?.pageLeft() })
+        return page.webView
+    }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         view.obscuredContentInsets = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
@@ -236,7 +264,42 @@ private struct WebViewHost: UIViewRepresentable {
         view.isHidden = !isActive
         // The pane shows through until there is something to see, rather than white.
         view.alpha = hasPainted ? 1 : 0
+        page.webView.highlight = isBookmarkPage ? { [weak reader] color, note in
+            // The menu is only there for a selection, which the page may not have told of yet.
+            reader?.hasSelection = true
+            reader?.highlightSelection(color, note: note)
+        } : nil
         page.items = items
+        page.followedID = openID
+    }
+
+    /// The page is drawn in another process and says where the words are a little late. Kept as a place on the page, they are
+    /// followed here as it is scrolled, so the note doesn't trail behind them.
+    @MainActor
+    final class SpotKeeper {
+        private let scroller: UIScrollView
+        private let place: NotePlace
+        private var watching: [NSKeyValueObservation] = []
+        var spot: PageMarks.Spot? { didSet { arrange() } }
+
+        init(scroller: UIScrollView, place: NotePlace) {
+            self.scroller = scroller
+            self.place = place
+            watching = [scroller.observe(\.contentOffset) { [weak self] _, _ in MainActor.assumeIsolated { self?.arrange() } }]
+            place.scroll = { [weak scroller] by in
+                guard let scroller else { return }
+                scroller.setContentOffset(CGPoint(x: scroller.contentOffset.x, y: scroller.contentOffset.y + by), animated: true)
+            }
+        }
+
+        private func arrange() {
+            let zoom = scroller.zoomScale, offset = scroller.contentOffset
+            let lines = (spot?.lines ?? []).map { line in
+                CGRect(x: (line.minX + (spot?.scroll.x ?? 0)) * zoom - offset.x, y: (line.minY + (spot?.scroll.y ?? 0)) * zoom - offset.y,
+                       width: line.width * zoom, height: line.height * zoom)
+            }
+            if place.lines != lines { place.lines = lines }
+        }
     }
 }
 #endif

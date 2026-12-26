@@ -379,6 +379,8 @@
 
   window.addEventListener('click', (event) => {
     if (!event.isTrusted) return
+    // The tap has been answered already.
+    if (performance.now() - tappedAt < 700) return
     // A click may open a fold, or fetch more text.
     watch(10_000)
     schedule()
@@ -390,6 +392,43 @@
     // Null is a click elsewhere, which puts an open note away.
     post({ type: 'click', token: job.token, id: plain ? markAt(event.clientX, event.clientY, target) : null })
   }, { capture: true })
+
+  // On a touch screen WebKit makes a click only of a tap on something that looks clickable, which marked words don't.
+  let touch = null
+  let tappedAt = -Infinity
+  const FINGER = 22
+
+  /** What a tap is for: the nearest dot within a finger's reach, the mark under it, or null for elsewhere. */
+  function tapAt(x, y, target) {
+    if (!(target instanceof Element)) return null
+    if (target !== holder && target.closest(CONTROLS)) return null
+    let near = null
+    for (const [id, dot] of dots) {
+      if (dot.hidden) continue
+      const box = dot.getBoundingClientRect()
+      const away = Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y)
+      if (away <= FINGER && away < (near?.away ?? Infinity)) near = { id, away }
+    }
+    return near?.id ?? markAt(x, y, target)
+  }
+
+  window.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse') return
+    touch = event.isPrimary ? { x: event.clientX, y: event.clientY, at: performance.now(), hadSelection: !getSelection().isCollapsed } : null
+  }, { capture: true, passive: true })
+  window.addEventListener('pointercancel', () => { touch = null }, { capture: true, passive: true })
+  window.addEventListener('pointerup', (event) => {
+    const began = touch
+    touch = null
+    if (!began || !event.isTrusted || !job || performance.now() - began.at > 350) return
+    if (Math.hypot(event.clientX - began.x, event.clientY - began.y) > 10) return
+    tappedAt = performance.now()
+    watch(10_000)
+    schedule()
+    // A tap that drops a selection does nothing else.
+    const id = began.hadSelection ? null : tapAt(event.clientX, event.clientY, event.composedPath()[0])
+    post({ type: 'click', token: job.token, id })
+  }, { capture: true, passive: true })
 
   // ── Where the marks are ──
 
@@ -431,7 +470,7 @@
       const lines = linesOf(ranges)
       if (lines.length) spots.push({ id: item.id, lines })
     }
-    const message = { type: 'layout', token: job?.token ?? 0, spots }
+    const message = { type: 'layout', token: job?.token ?? 0, spots, scroll: spots.length ? [scrollX, scrollY] : [0, 0] }
     const now = JSON.stringify(message)
     if (now === reported) return
     reported = now
@@ -690,7 +729,7 @@
     }, { capture: true, passive: true })
   }
 
-  window.karakeepMarks = { apply, clear, follow, take, markAt, dots: () => [...dots].map(([id, dot]) => ({ id, hidden: dot.hidden, box: dot.getBoundingClientRect().toJSON() })), found: () => job?.marks.length ?? 0,
+  window.karakeepMarks = { apply, clear, follow, take, markAt, tapAt: (x, y) => tapAt(x, y, document.elementFromPoint(x, y)), dots: () => [...dots].map(([id, dot]) => ({ id, hidden: dot.hidden, box: dot.getBoundingClientRect().toJSON() })), found: () => job?.marks.length ?? 0,
     passes: () => job?.passes ?? 0 }
   post({ type: 'ready' })
   // Until then the web view would only show white.

@@ -57,6 +57,7 @@ struct KarakeepApp: App {
             .commands {
                 AddLinkCommands()
                 WebCommands()
+                HighlightCommands()
             }
         #endif
     }

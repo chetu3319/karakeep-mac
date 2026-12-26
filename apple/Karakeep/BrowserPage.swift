@@ -254,9 +254,13 @@ final class BrowserPage: NSObject {
         case .pointed(let token, let id): if token == self.token { events.pointed(id) }
         case .layout(let token, let spots):
             guard token == self.token || spots.isEmpty else { return }
+            #if os(macOS)
             events.laidOut(spots.first.map { spot in
                 PageMarks.Spot(id: spot.id, lines: spot.lines.map { $0.offsetBy(dx: insets.left, dy: insets.top) })
             })
+            #else
+            events.laidOut(spots.first)
+            #endif
         case .selection(let box):
             // A highlight belongs to the bookmark, so other pages offer none.
             guard isBookmarkPage else { return }
@@ -278,7 +282,18 @@ final class MarkedWebView: WKWebView {
     }
 }
 #else
-typealias MarkedWebView = WKWebView
+/// A web view whose menu over selected text has the highlight colours in it.
+final class MarkedWebView: WKWebView {
+    /// Nil where nothing can be highlighted.
+    var highlight: ((HighlightColor, _ note: Bool) -> Void)?
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        // Not for what is being typed in a field of the page.
+        guard let highlight, !canPerformAction(#selector(UIResponderStandardEditActions.paste), withSender: nil) else { return }
+        HighlightEditMenu.insert(into: builder, highlight: highlight)
+    }
+}
 #endif
 
 extension BrowserPage: WKNavigationDelegate {

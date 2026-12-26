@@ -42,6 +42,9 @@ struct PDFReaderView: View {
     var isActive = true
     var notesBeside = Binding.constant(false)
     var originalColors = Binding.constant(false)
+    #if os(iOS)
+    @State private var place = NotePlace()
+    #endif
 
     var body: some View {
         switch reader.phase {
@@ -78,9 +81,18 @@ struct PDFReaderView: View {
             HighlightStrip(reader: reader)
         }
         #else
-        PDFSurface(document: document, isActive: isActive)
-            // Under the toolbar, as the web page is.
-            .ignoresSafeArea(.container, edges: .vertical)
+        ZStack {
+            VStack(spacing: 0) {
+                PDFSurface(reader: reader, place: place, document: document, marks: reader.marks,
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive,
+                           originalColors: originalColors.wrappedValue)
+                    // Under the toolbar, as the web page is.
+                    .ignoresSafeArea(.container, edges: .vertical)
+                HighlightStrip(reader: reader)
+            }
+            .ignoresSafeArea(.keyboard)
+            TouchNote(reader: reader, place: place)
+        }
         #endif
     }
 }
@@ -143,57 +155,25 @@ private struct PDFSurface: NSViewRepresentable {
     }
 }
 #else
-/// PDFKit's own viewer. Highlights are drawn in it in a later part.
 private struct PDFSurface: UIViewRepresentable {
+    let reader: PDFReader
+    let place: NotePlace
     let document: PDFDocument
+    // Passed in so that a change to any of them updates the view.
+    let marks: [PDFReader.Mark]
+    let selectionsUsed: Int
+    let openID: PDFReader.Mark.ID?
     let isActive: Bool
+    let originalColors: Bool
 
-    func makeUIView(context: Context) -> PDFView {
-        let view = TopKeepingPDFView()
-        view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical
-        view.backgroundColor = UIColor(Color.kk.paperSunk)
-        return view
-    }
+    func makeUIView(context: Context) -> TouchPDFView { TouchPDFView(reader: reader, place: place) }
 
-    func updateUIView(_ view: PDFView, context: Context) {
+    func updateUIView(_ view: TouchPDFView, context: Context) {
         view.isHidden = !isActive
-        guard view.document !== document else { return }
-        view.document = document
-        // After the document, so that it is fitted to the width.
-        view.autoScales = true
-    }
-}
-
-/// Fits its pages anew when the pane's width changes, as when the sidebar goes. PDFKit then leaves the top of the first page under
-/// the toolbar, so one that was at its top is put back there.
-private final class TopKeepingPDFView: PDFView {
-    private var settling: Task<Void, Never>?
-
-    override var frame: CGRect {
-        get { super.frame }
-        set { resize(to: newValue.width) { super.frame = newValue } }
-    }
-
-    override var bounds: CGRect {
-        get { super.bounds }
-        set { resize(to: newValue.width) { super.bounds = newValue } }
-    }
-
-    private func resize(to width: CGFloat, _ change: () -> Void) {
-        guard width != super.bounds.width, let scroller = subviews.lazy.compactMap({ $0 as? UIScrollView }).first else {
-            return change()
-        }
-        let wasAtTop = settling != nil || scroller.contentOffset.y <= 1 - scroller.adjustedContentInset.top
-        change()
-        guard wasAtTop else { return }
-        // PDFKit moves the page a little after this, and the width may still be changing.
-        settling?.cancel()
-        settling = Task { [weak self, weak scroller] in
-            do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
-            if let scroller { scroller.contentOffset.y = -scroller.adjustedContentInset.top }
-            self?.settling = nil
-        }
+        view.originalColors = originalColors
+        view.show(document)
+        view.update(marks)
+        view.follow(selectionsUsed: selectionsUsed)
     }
 }
 #endif

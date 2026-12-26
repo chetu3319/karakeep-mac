@@ -47,10 +47,7 @@ enum PageMarks {
             suffix = mark.stored?.suffix ?? mark.quote?.suffix ?? ""
             at = place ?? -1
             color = mark.color
-            // Notes can't be opened on iPad yet, so no dot there invites a tap.
-            #if os(macOS)
             hasNote = mark.note != nil
-            #endif
             isPending = mark.isPending
         }
 
@@ -80,6 +77,8 @@ enum PageMarks {
     struct Spot: Equatable {
         let id: String
         let lines: [CGRect]
+        /// How far the page was scrolled then.
+        var scroll = CGPoint.zero
     }
 
     private static let style: [String: Any] = {
@@ -119,13 +118,14 @@ enum PageMarks {
             case "layout":
                 guard let token = body["token"] as? Int,
                       let spots = body["spots"] as? [[String: Any]] else { return nil }
+                let scroll = (body["scroll"] as? [Double]).flatMap { Self.box($0 + [0, 0]) }?.origin ?? .zero
                 var read: [Spot] = []
                 for spot in spots {
                     guard let id = spot["id"] as? String,
                           let lines = spot["lines"] as? [[Double]], !lines.isEmpty else { return nil }
                     let boxes = lines.compactMap(Self.box)
                     guard boxes.count == lines.count else { return nil }
-                    read.append(Spot(id: id, lines: boxes))
+                    read.append(Spot(id: id, lines: boxes, scroll: scroll))
                 }
                 self = .layout(token: token, spots: read)
             case "selection":
