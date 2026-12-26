@@ -48,6 +48,17 @@ struct PreviewAPI: KarakeepAPI {
         return PreviewBookmarks.highlights.filter { $0.bookmarkId == id }
     }
 
+    func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight> {
+        if let libraryError { throw libraryError }
+        return Page(items: PreviewBookmarks.quoted, nextCursor: nil)
+    }
+
+    func bookmark(id: String) async throws(KarakeepError) -> Bookmark {
+        if let libraryError { throw libraryError }
+        guard let bookmark = bookmarks.first(where: { $0.id == id }) else { throw .server(status: 404) }
+        return bookmark
+    }
+
     func pdfData(id: String) async throws(KarakeepError) -> Data {
         guard id == "a1" else { throw .server(status: 404) }
         return PreviewPDF.data(PreviewPDF.pages)
@@ -129,7 +140,7 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
         return UserStats(numBookmarks: bookmarks.count, numFavorites: bookmarks.count(where: \.favourited),
                          numArchived: bookmarks.count(where: \.archived),
-                         numTags: PreviewSidebar.tags.count, numLists: PreviewSidebar.lists.count, numHighlights: 0)
+                         numTags: PreviewSidebar.tags.count, numLists: PreviewSidebar.lists.count, numHighlights: PreviewBookmarks.highlights.count)
     }
 
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
@@ -249,7 +260,20 @@ enum PreviewBookmarks {
                   text: "Grain runs the way the fibres settled", note: "Check this on the walking map."),
         Highlight(id: "h3", bookmarkId: "b3", startOffset: 0, endOffset: 0, color: .blue,
                   text: "A sentence from an earlier edition of this guide.", note: "Where did this go?"),
+        Highlight(id: "h4", bookmarkId: "b4", startOffset: 0, endOffset: 0, color: .red,
+                  text: "What is worth keeping is often near the end."),
+        Highlight(id: "h5", bookmarkId: "b3", startOffset: 0, endOffset: 0,
+                  text: "a poster ripples on a wet day"),
     ]
+    /// The same, as the list of all highlights has them.
+    static let quoted = highlights.enumerated().map { number, highlight in
+        let bookmark = all.first { $0.id == highlight.bookmarkId }
+        return QuotedHighlight(
+            highlight: Highlight(id: highlight.id, bookmarkId: highlight.bookmarkId, startOffset: highlight.startOffset,
+                                 endOffset: highlight.endOffset, color: highlight.color, text: highlight.text, note: highlight.note,
+                                 createdAt: saved.addingTimeInterval(-86_400 * Double(number))),
+            bookmarkTitle: bookmark?.displayTitle, bookmarkURL: bookmark?.webURL)
+    }
     /// The invented ones and as many plain links after them as it takes.
     static func many(_ count: Int) -> [Bookmark] {
         all + (all.count..<max(count, all.count)).map { number in

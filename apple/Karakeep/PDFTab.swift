@@ -27,7 +27,9 @@ struct PDFTab: View {
             let reader = shelf.reader(for: file, library: library)
             self.reader = reader
             reader.load()
+            reader.takeJump()
         }
+        .onChange(of: library.jump) { reader?.takeJump() }
         .onChange(of: isActive) { if !$1 { reader?.closeNote(save: true) } }
         .onDisappear {
             if let reader { shelf.leave(reader) }
@@ -72,7 +74,7 @@ struct PDFReaderView: View {
         VStack(spacing: 0) {
             GeometryReader { pane in
                 PDFSurface(reader: reader, document: document, marks: reader.marks,
-                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive, notesBeside: notesBeside,
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, soughtID: reader.sought?.id, isActive: isActive, notesBeside: notesBeside,
                            originalColors: originalColors)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
                     // Under the window's toolbar, as the web page is.
@@ -84,7 +86,7 @@ struct PDFReaderView: View {
         ZStack {
             VStack(spacing: 0) {
                 PDFSurface(reader: reader, place: place, document: document, marks: reader.marks,
-                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, isActive: isActive,
+                           selectionsUsed: reader.selectionsUsed, openID: reader.openID, soughtID: reader.sought?.id, isActive: isActive,
                            notesBeside: notesBeside.wrappedValue, originalColors: originalColors.wrappedValue)
                     // Under the toolbar, as the web page is.
                     .ignoresSafeArea(.container, edges: .vertical)
@@ -140,6 +142,7 @@ private struct PDFSurface: NSViewRepresentable {
     let marks: [PDFReader.Mark]
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
+    let soughtID: PDFReader.Mark.ID?
     let isActive: Bool
     @Binding var notesBeside: Bool
     @Binding var originalColors: Bool
@@ -167,6 +170,7 @@ private struct PDFSurface: UIViewRepresentable {
     let marks: [PDFReader.Mark]
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
+    let soughtID: PDFReader.Mark.ID?
     let isActive: Bool
     let notesBeside: Bool
     let originalColors: Bool

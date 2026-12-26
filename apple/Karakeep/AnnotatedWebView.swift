@@ -52,7 +52,8 @@ final class AnnotatedWebView: NSView {
             left: { [weak self] in
                 self?.card.peek(at: nil)
                 self?.reader?.pageLeft()
-            })
+            },
+            sought: { [weak reader] in reader?.soughtEnded($0, found: $1) })
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

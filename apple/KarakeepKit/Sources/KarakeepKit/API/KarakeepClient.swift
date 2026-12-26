@@ -23,6 +23,8 @@ public protocol KarakeepAPI: Sendable {
     func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func assetData(id: String) async throws(KarakeepError) -> Data
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight]
+    /// Every highlight there is, newest first.
+    func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight>
     func pdfData(id: String) async throws(KarakeepError) -> Data
     func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight
     func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight
@@ -50,6 +52,7 @@ public protocol KarakeepAPI: Sendable {
 
 /// A client that keeps no papers, searches nothing, or saves or deletes no links, refuses these.
 extension KarakeepAPI {
+    public func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight> { throw .server(status: 501) }
     public func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> { throw .server(status: 501) }
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
@@ -137,6 +140,12 @@ public struct KarakeepClient: KarakeepAPI {
     /// Every highlight on a bookmark; the server sends them all at once.
     public func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] {
         try await fetch(HighlightsEnvelope.self, path: "/api/v1/bookmarks/\(Self.segment(id))/highlights").highlights
+    }
+
+    public func highlights(cursor: String? = nil, limit: Int = 50) async throws(KarakeepError) -> Page<QuotedHighlight> {
+        let envelope = try await fetch(AllHighlightsEnvelope.self, path: "/api/v1/highlights",
+                                       query: pagingQuery(cursor: cursor, limit: limit))
+        return Page(items: envelope.highlights, nextCursor: envelope.nextCursor)
     }
 
     public func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {

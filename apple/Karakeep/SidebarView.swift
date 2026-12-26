@@ -45,6 +45,11 @@ struct SidebarView: View {
             }
             .tag(SidebarItem.archive)
 
+            SidebarRow(name: "Highlights", count: library.highlightCount) {
+                tile("highlighter", ink: .kk.onYellow, fill: .kk.yellow)
+            }
+            .tag(SidebarItem.highlights)
+
             DottedRule(.sub)
                 .selectionDisabled()
                 .listRowSeparator(.hidden)

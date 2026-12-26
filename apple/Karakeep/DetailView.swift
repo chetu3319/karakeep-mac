@@ -56,6 +56,8 @@ struct DetailView: View {
                 // Once opened, the page or file is kept for as long as its bookmark is chosen.
                 .onChange(of: shows ? reading : nil, initial: true) { if let new = $1 { opened = new } }
                 .onChange(of: reading) { if opened != $1 { opened = nil } }
+                // A highlight chosen in the list of all of them is on the page, not on Details.
+                .onChange(of: library.jump, initial: true) { if $1?.bookmarkID == bookmark.id, reading != nil { tab = .web } }
             } else {
                 Text("Select a bookmark")
                     .font(.kk.body)

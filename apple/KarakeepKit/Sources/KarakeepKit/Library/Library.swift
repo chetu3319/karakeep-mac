@@ -23,7 +23,7 @@ public enum AddFailure: Error, Sendable, Equatable {
 /// Something that could not be done to a bookmark, which is as it was again.
 public struct ActionFailure: Sendable, Equatable {
     public enum Action: Sendable, Equatable {
-        case delete, favourite, unfavourite, archive, unarchive, note
+        case delete, favourite, unfavourite, archive, unarchive, note, open
         /// By the name of the tag or list.
         case add(to: String), remove(from: String), tag(String), untag(String)
     }
@@ -40,6 +40,7 @@ public struct ActionFailure: Sendable, Equatable {
         case .archive: "“\(title)” wasn't archived."
         case .unarchive: "“\(title)” wasn't taken out of the Archive."
         case .note: "The note on “\(title)” wasn't saved."
+        case .open: "“\(title)” couldn't be opened."
         case .add(let list): "“\(title)” wasn't added to “\(list)”."
         case .remove(let list): "“\(title)” wasn't removed from “\(list)”."
         case .tag(let tag): "“\(title)” wasn't tagged “\(tag)”."
@@ -48,7 +49,7 @@ public struct ActionFailure: Sendable, Equatable {
     }
 
     public var message: String {
-        guard error == .unauthorized else { return error.message }
+        guard error == .unauthorized, action != .open else { return error.message }
         return "This API key isn't allowed to \(action == .delete ? "delete" : "change") bookmarks."
     }
 }
@@ -71,6 +72,7 @@ public final class Library {
         didSet {
             guard selection != oldValue else { return }
             selectedBookmarkID = nil
+            selectedHighlight = nil
             empty()
         }
     }
@@ -101,13 +103,21 @@ public final class Library {
     public private(set) var total: Int?
     public private(set) var favouriteCount: Int?
     public private(set) var archivedCount: Int?
+    public private(set) var highlightCount: Int?
     public private(set) var nextCursor: String?
     public var selectedBookmarkID: Bookmark.ID? {
         didSet {
             if selectedBookmarkID != alreadySaved { alreadySaved = nil }
             if selectedBookmarkID != reading?.id { reading = nil }
+            if selectedBookmarkID != selectedHighlight?.highlight.bookmarkId { selectedHighlight = nil }
+            if selectedBookmarkID != jump?.bookmarkID { jump = nil }
         }
     }
+    /// The one chosen in the list of all highlights. Its bookmark is chosen too once that has arrived.
+    public private(set) var selectedHighlight: QuotedHighlight?
+    /// Where the open bookmark's page or file is to go. Whoever shows that takes it with `takeJump(in:)`.
+    public private(set) var jump: HighlightJump?
+    @ObservationIgnored private var jumps = 0
     /// The chosen bookmark, when it was further down than the page a reload brought.
     private var reading: Bookmark?
     /// The bookmark added last.
@@ -146,6 +156,7 @@ public final class Library {
         case .all: "All bookmarks"
         case .favourites: "Favourites"
         case .archive: "Archive"
+        case .highlights: "Highlights"
         case .list(let id): listNames[id] ?? ""
         case .tag(let id): tags.first { $0.id == id }?.name ?? ""
         }
@@ -159,6 +170,7 @@ public final class Library {
         case .all: total
         case .favourites: favouriteCount
         case .archive: archivedCount
+        case .highlights: highlightCount
         case .tag(let id): tags.first { $0.id == id }?.numBookmarks
         // The server gives lists no count, so it is known only once every bookmark has arrived.
         case .list: hasPage && !hasMore ? bookmarks.count : nil
@@ -167,6 +179,7 @@ public final class Library {
 
     /// What is known of the arXiv papers among the bookmarks.
     public let papers: Papers
+    public let allHighlights: AllHighlights
 
     private let client: any KarakeepAPI
     private var listNames: [BookmarkList.ID: String] = [:]
@@ -195,6 +208,7 @@ public final class Library {
         self.client = client
         self.followUpDelays = followUpDelays
         self.noticeDuration = noticeDuration
+        allHighlights = AllHighlights(client: client)
         papers = Papers(client: client, arxiv: arxiv, record: record)
         papers.changed = { [weak self] in self?.replace($0) }
     }
@@ -340,6 +354,7 @@ public final class Library {
             actionFailure = ActionFailure(action: .delete, title: bookmark.displayTitle, error: error)
             return
         }
+        allHighlights.removed(allOf: bookmark.id)
         followUps.removeValue(forKey: bookmark.id)?.cancel()
         if added?.id == bookmark.id { added = nil }
         // The total and the tags' counts have changed, and a full page has room for one more.
@@ -520,6 +535,7 @@ public final class Library {
             case .all: new.archived
             case .favourites: !new.favourited
             case .archive: !new.archived
+            case .highlights: false
             case .list(let id): id == list
             case .tag(let id): old.tags.contains { $0.id == id } && !new.tags.contains { $0.id == id }
             }
@@ -565,15 +581,58 @@ public final class Library {
     }
 
     public func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
-        try await client.createHighlight(new)
+        let made = try await client.createHighlight(new)
+        allHighlights.made(made, on: [selectedBookmark].compactMap(\.self).first { $0.id == new.bookmarkId })
+        highlightCount = highlightCount.map { $0 + 1 }
+        return made
     }
 
     public func updateHighlight(id: Highlight.ID, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
-        try await client.updateHighlight(id: id, change)
+        let changed = try await client.updateHighlight(id: id, change)
+        allHighlights.changed(changed)
+        return changed
     }
 
     public func deleteHighlight(id: Highlight.ID) async throws(KarakeepError) {
         try await client.deleteHighlight(id: id)
+        allHighlights.removed(id)
+        if selectedHighlight?.id == id { selectedHighlight = nil }
+        highlightCount = highlightCount.map { max(0, $0 - 1) }
+    }
+
+    /// Opens the bookmark a highlight is on, there. The one that is open stays until the other has arrived. Nil closes it.
+    public func open(_ item: QuotedHighlight?) async {
+        guard let item else {
+            selectedBookmarkID = nil
+            selectedHighlight = nil
+            return
+        }
+        selectedHighlight = item
+        let id = item.highlight.bookmarkId
+        if selectedBookmarkID != id {
+            let bookmark: Bookmark
+            do throws(KarakeepError) {
+                bookmark = try await client.bookmark(id: id)
+            } catch {
+                guard selectedHighlight?.id == item.id else { return }
+                selectedHighlight = nil
+                actionFailure = ActionFailure(action: .open, title: item.source, error: error)
+                return
+            }
+            // Another may have been chosen, or its bookmark deleted.
+            guard selectedHighlight?.id == item.id, !deleted.contains(id) else { return }
+            selectedBookmarkID = id
+            reading = bookmark
+        }
+        jumps += 1
+        jump = HighlightJump(highlightID: item.id, bookmarkID: id, number: jumps)
+    }
+
+    /// The highlight to go to in this bookmark, once.
+    public func takeJump(in bookmark: Bookmark.ID) -> Highlight.ID? {
+        guard let jump, jump.bookmarkID == bookmark else { return nil }
+        self.jump = nil
+        return jump.highlightID
     }
 
     /// Loads stats, lists, tags and the selection's first page together. Any failing fails the whole
@@ -607,6 +666,7 @@ public final class Library {
         async let pageResult = Result { () async throws(KarakeepError) -> Page<Bookmark> in
             try await Self.page(of: selection, query: query, from: client)
         }
+        if selection == .highlights, query.isEmpty { await allHighlights.load() }
         let results = await (statsResult, listsResult, tagsResult, pageResult)
 
         guard current == generation else { return }
@@ -630,6 +690,7 @@ public final class Library {
             total = max(0, stats.numBookmarks - stats.numArchived)
             favouriteCount = stats.numFavorites
             archivedCount = stats.numArchived
+            highlightCount = stats.numHighlights
             if keepsRest, page.nextCursor != nil, let last = page.items.last?.id,
                let index = listed.firstIndex(where: { $0.id == last }), index < listed.count - 1 {
                 let first = Set(page.items.map(\.id))
@@ -684,6 +745,7 @@ public final class Library {
         case .all: try await client.bookmarks(cursor: cursor, limit: 50, archived: false, favourited: nil)
         case .favourites: try await client.bookmarks(cursor: cursor, limit: 50, archived: nil, favourited: true)
         case .archive: try await client.bookmarks(cursor: cursor, limit: 50, archived: true, favourited: nil)
+        case .highlights: Page(items: [], nextCursor: nil)
         case .list(let id): try await client.bookmarks(inList: id, cursor: cursor, limit: 50)
         case .tag(let id): try await client.bookmarks(withTag: id, cursor: cursor, limit: 50)
         }

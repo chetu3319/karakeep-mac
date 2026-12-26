@@ -76,6 +76,15 @@ final class DarkFill: PDFAnnotation {
         fill = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
     }
 
+    /// Over a mark for a moment, to show which one was gone to.
+    convenience init(flash line: CGRect, isOnDark: Bool) {
+        self.init(bounds: line, forType: .stamp, withProperties: nil)
+        fill = Self.flash(isOnDark: isOnDark).cgColor
+    }
+
+    static let flashTime = Duration.milliseconds(900)
+    static func flash(isOnDark: Bool) -> PlatformColor { MarkAnnotation.shade("ink", isOnDark: isOnDark).withAlphaComponent(0.16) }
+
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         guard let page else { return }
         context.saveGState()

@@ -48,7 +48,7 @@ struct BookmarkRow: View {
 }
 
 /// The guide's "raised" surface: `paper-raised`, a hairline edge and a solid 2 pt lip.
-private struct LiftedBox: View {
+struct LiftedBox: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radiusMd, style: .continuous)
         ZStack {

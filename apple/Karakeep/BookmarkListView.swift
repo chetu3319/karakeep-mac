@@ -6,7 +6,6 @@ struct BookmarkListView: View {
     /// Brings the list back when a page has the whole window.
     var showList: () -> Void = {}
     @State private var swipe = RowSwipe()
-    @State private var isNearEnd = false
     @State private var searchText = ""
     @FocusState private var isSearching: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,28 +71,20 @@ struct BookmarkListView: View {
         .padding(.bottom, Metrics.space3)
     }
 
+    /// A search is still for bookmarks, and its results take the highlights' place.
+    private var isListingHighlights: Bool { library.selection == .highlights && library.listedQuery.isEmpty }
+
     @ViewBuilder private var content: some View {
-        if library.bookmarks.isEmpty, case .failed(let error) = library.phase {
-            VStack(spacing: Metrics.space3) {
-                Text(error.message)
-                    .font(.kk.body)
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .multilineTextAlignment(.center)
-                Button("Retry") { Task { await library.load() } }
-                    .buttonStyle(KeyButtonStyle())
-            }
-            .padding(Metrics.space4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if isListingHighlights {
+            HighlightList(library: library)
+        } else if library.bookmarks.isEmpty, case .failed(let error) = library.phase {
+            ListFailure(error: error) { Task { await library.load() } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if library.bookmarks.isEmpty, library.phase == .loading || library.phase == .idle {
             ProgressView().controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if library.bookmarks.isEmpty, library.phase == .loaded, !library.hasMore {
-            Text(emptyMessage)
-                .font(.kk.body)
-                .foregroundStyle(Color.kk.inkMuted)
-                .multilineTextAlignment(.center)
-                .padding(Metrics.space4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ListMessage(text: emptyMessage)
         } else {
             list
         }
@@ -111,7 +102,7 @@ struct BookmarkListView: View {
     }
 
     /// The Mac's table insets its rows by 8 pt itself.
-    private static var rowInsets: EdgeInsets {
+    static var rowInsets: EdgeInsets {
         #if os(macOS)
         EdgeInsets()
         #else
@@ -120,7 +111,7 @@ struct BookmarkListView: View {
     }
 
     /// From a row's box to the dotted line below it. The box's lip takes up some of that.
-    private static var ruleGap: CGFloat {
+    static var ruleGap: CGFloat {
         #if os(macOS)
         Metrics.space1
         #else
@@ -175,31 +166,10 @@ struct BookmarkListView: View {
                 .listRowBackground(Color.clear)
             }
             if library.hasMore {
-                end
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Metrics.space3)
-                    .padding(.horizontal, Metrics.space2)
-                    .listRowInsets(Self.rowInsets)
-                    .listRowSeparator(.hidden)
-                    #if os(iOS)
-                    .listRowBackground(Color.clear)
-                    #endif
-                    .selectionDisabled()
+                ListEnd(more: library.more, what: "bookmarks") { Task { await library.loadMore() } }
             }
         }
-        // Asked for a screen and a half ahead, so that the rows are there before the end is reached.
-        .onScrollGeometryChange(for: Bool.self) {
-            $0.visibleRect.maxY > $0.contentSize.height - 1.5 * $0.containerSize.height
-        } action: { isNearEnd = $1 }
-        // Again after each page and each reload, as the end can still be in sight.
-        .onChange(of: NextPage(isWanted: isNearEnd && library.phase == .loaded, after: library.bookmarks.count), initial: true) {
-            guard $1.isWanted else { return }
-            Task {
-                // A list that has just appeared has no height for a moment.
-                try? await Task.sleep(for: .milliseconds(100))
-                if isNearEnd { await library.loadMore() }
-            }
-        }
+        .modifier(LoadsNearEnd(isReady: library.phase == .loaded, count: library.bookmarks.count) { await library.loadMore() })
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         #if os(macOS)
@@ -218,29 +188,7 @@ struct BookmarkListView: View {
         return switch library.selection {
         case .favourites: "No favourites yet."
         case .archive: "Nothing archived yet."
-        case .all, .list, .tag: "No bookmarks here yet."
-        }
-    }
-
-    private struct NextPage: Equatable {
-        let isWanted: Bool
-        let after: Int
-    }
-
-    /// Below the last row, while there are more to come.
-    @ViewBuilder private var end: some View {
-        if case .failed(let error) = library.more {
-            VStack(spacing: Metrics.space3) {
-                Text(error.message)
-                    .font(.kk.body)
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .multilineTextAlignment(.center)
-                Button("Retry") { Task { await library.loadMore() } }
-                    .buttonStyle(KeyButtonStyle())
-            }
-        } else {
-            ProgressView().controlSize(.small)
-                .accessibilityLabel("Loading more bookmarks")
+        case .all, .list, .tag, .highlights: "No bookmarks here yet."
         }
     }
 

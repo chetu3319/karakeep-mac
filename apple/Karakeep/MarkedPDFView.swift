@@ -108,6 +108,7 @@ final class MarkedPDFView: PDFView {
         laidOut = bounds.size
         refit()
         moved()
+        showSought()
     }
 
     // MARK: Marks
@@ -141,6 +142,32 @@ final class MarkedPDFView: PDFView {
         refit()
         arrangeNotes()
         watchClicks()
+        showSought()
+    }
+
+    /// Scrolls to the mark the reader asked for, a little above the middle, and flashes it once.
+    private func showSought() {
+        guard let reader, let mark = reader.sought, !isHidden, bounds.height > 0, let clip = scrollClip,
+              let lines = drawn[mark.id]?.lines, let first = lines.first, let page = first.page else { return }
+        let box = clip.convert(convert(first.line, from: page), from: self)
+        let aim = clip.convert(CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.6), from: self)
+        var to = clip.bounds
+        to.origin.y += box.midY - aim.y
+        // Zoomed in, it may be off to a side.
+        if box.minX < to.minX || box.maxX > to.maxX { to.origin.x += box.midX - aim.x }
+        clip.scroll(to: clip.constrainBoundsRect(to).origin)
+        clip.enclosingScrollView?.reflectScrolledClipView(clip)
+        let flashes = lines.compactMap { line -> PDFAnnotation? in
+            let flash = DarkFill(flash: line.line, isOnDark: notes.isOnDark)
+            line.page?.addAnnotation(flash)
+            return flash
+        }
+        // Not in the middle of an update of the view.
+        Task { [weak self] in
+            reader.soughtEnded(mark.id, found: true)
+            try? await Task.sleep(for: DarkFill.flashTime)
+            self?.remove(flashes)
+        }
     }
 
     private func remove(_ annotations: [PDFAnnotation]) {

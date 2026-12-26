@@ -111,12 +111,13 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 - Radius: `radius-sm` 6 for keys, wells, tiles and thumbnails; `radius-md` 10 for rows and the toolbar; `radius-lg` 14 for sheets and panels; `radius-pill` only for dots and swatches.
 - Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on `paper`, detail fills the rest on `paper-raised`. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.
 - Detail and reader text never runs wider than 680pt.
+- A highlight in the list of all of them is its quote in `reading`, beside a 4pt bar of its `mark-*` colour, then its note, then where it is from and when.
 
 ## Motion
 
 - System controls, sheets, popovers and navigation use the system's own animations.
 - Our keys move 2px down when pressed, in 80ms.
-- A new highlight fades its colour in over 150ms; a citation jump flashes the passage `mark-yellow` once.
+- A new highlight fades its colour in over 150ms; going to a highlight or a citation puts it a little above the middle at once, and shows it a shade darker for a moment.
 - With Reduce Motion on, nothing moves: keys change lip only, highlights appear at once.
 
 ## Iconography

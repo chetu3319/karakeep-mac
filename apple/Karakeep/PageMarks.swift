@@ -20,6 +20,7 @@ enum PageMarks {
     static let applyBody = "karakeepMarks.apply(token, items, style, open)"
     static let clearBody = "karakeepMarks.clear()"
     static let followBody = "karakeepMarks.follow(open)"
+    static let seekBody = "karakeepMarks.seek(id)"
     static let takeBody = "return karakeepMarks.take()"
 
     /// A highlight to be marked, as the script needs it. A highlight without text can't be placed.
@@ -97,6 +98,8 @@ enum PageMarks {
         case painted
         /// The page was clicked: on a mark, or elsewhere.
         case click(token: Int, id: String?)
+        /// The mark asked for has been scrolled to, or is not on the page as far as can be told.
+        case sought(id: String, found: Bool)
         /// The pointer is over a mark, or no longer.
         case pointed(token: Int, id: String?)
         /// Where the mark whose note shows is now; none if it isn't on the page.
@@ -115,6 +118,9 @@ enum PageMarks {
                 guard let token = body["token"] as? Int else { return nil }
                 let id = body["id"] as? String
                 self = type == "click" ? .click(token: token, id: id) : .pointed(token: token, id: id)
+            case "sought":
+                guard let id = body["id"] as? String, let found = body["found"] as? Bool else { return nil }
+                self = .sought(id: id, found: found)
             case "layout":
                 guard let token = body["token"] as? Int,
                       let spots = body["spots"] as? [[String: Any]] else { return nil }
