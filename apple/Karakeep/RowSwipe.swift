@@ -68,7 +68,7 @@ struct SwipedRow<Content: View>: View {
                         .labelStyle(.iconOnly)
                         .frame(width: RowSwipe.keySide - 24, height: RowSwipe.keySide - 12)
                 }
-                .buttonStyle(KeyButtonStyle())
+                .buttonStyle(KeyButtonStyle.red)
                 .help("Delete")
                 .padding(.trailing, Metrics.space2)
                 .offset(x: RowSwipe.reveal + offset)

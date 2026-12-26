@@ -27,6 +27,7 @@
   --violet-soft: #e2dcfa;
   --card-rule: #cddcf2;
   --on-tile: #ffffff;
+  --red: #c4202b;
   --on-yellow: #1d1c1a;
   --mark-yellow: #fce38a;
   --mark-red: #f9b8b0;
@@ -34,6 +35,7 @@
   --mark-blue: #bcd5fb;
   --key-lip: 0 2px 0 #cfc8b8;
   --key-lip-signal: 0 2px 0 #8a2e07;
+  --key-lip-red: 0 2px 0 #7d0f18;
   --tile-lip: 0 1px 0 #b9b1a0;
   --well: inset 0 1px 2px rgba(60, 45, 20, 0.12);
   --float: 0 1px 0 #cfc8b8, 0 10px 28px rgba(60, 45, 20, 0.16);
@@ -66,6 +68,7 @@
   --violet-soft: #2a2445;
   --card-rule: #2f3a4d;
   --on-tile: #1b1a18;
+  --red: #f4555a;
   --on-yellow: #1b1a18;
   --mark-yellow: rgba(245, 203, 69, 0.38);
   --mark-red: rgba(255, 110, 100, 0.38);
@@ -73,6 +76,7 @@
   --mark-blue: rgba(91, 147, 255, 0.42);
   --key-lip: 0 2px 0 #0c0b0a;
   --key-lip-signal: 0 2px 0 #a8461a;
+  --key-lip-red: 0 2px 0 #9c2f35;
   --tile-lip: 0 1px 0 #000000;
   --well: inset 0 1px 2px rgba(0, 0, 0, 0.6);
   --float: 0 1px 0 #000000, 0 10px 28px rgba(0, 0, 0, 0.55);
