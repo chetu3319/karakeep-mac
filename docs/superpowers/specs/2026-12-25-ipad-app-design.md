@@ -16,7 +16,7 @@ Each part is a build to try before the next one starts.
 2. **Highlights and notes on web pages**, from the system's edit menu, with notes opened by a tap.
 3. **Highlights and notes in PDFs**, the same way, with dark pages if the iPad has a sound means for it.
 
-iPhone comes after these. Saved highlights are drawn on web pages in part 1; in PDFs they come with part 3.
+iPhone was to come after these; on 2026-12-25 it was dropped, and the app is for Mac and iPad only. Saved highlights are drawn on web pages in part 1; in PDFs they come with part 3.
 
 ## Approaches
 

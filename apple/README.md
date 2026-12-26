@@ -47,7 +47,7 @@ opens for editing where it is, and where there is no room there are markers.
 
 Different on purpose: the Mac shows a note when the pointer rests on its dot, and iPad when it is tapped.
 
-Not yet: iPhone, an app icon.
+Not yet: an app icon. The app is for Mac and iPad only, and new work is for both.
 
 ## Run the tests
 
