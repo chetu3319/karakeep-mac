@@ -351,13 +351,20 @@ final class MarkedPDFView: PDFView {
 
     @objc private func selectionChanged() {
         reader?.selection = selectedSpans
-        settle(after: .milliseconds(150))
+        if !isToolbarInPlace { settle(after: .milliseconds(150)) }
     }
 
     /// Scrolled or zoomed: the notes go with the pages at once; the toolbar hides until it is still again.
     @objc private func moved() {
         arrangeNotes()
-        settle(after: .milliseconds(200))
+        if !isToolbarInPlace { settle(after: .milliseconds(200)) }
+    }
+
+    /// `PDFView` also says that it has moved, or that the selection has changed, when neither has. The toolbar stays then.
+    private var isToolbarInPlace: Bool {
+        guard let shown = reader?.selectionBox, let now = box(lines(of: selectedSpans)) else { return false }
+        return abs(shown.minX - now.minX) < 0.5 && abs(shown.minY - now.minY) < 0.5
+            && abs(shown.width - now.width) < 0.5 && abs(shown.height - now.height) < 0.5
     }
 
     /// Publishes where things are once nothing has happened for a moment; never in the middle of a drag.
