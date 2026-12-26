@@ -36,6 +36,12 @@ public protocol KarakeepAPI: Sendable {
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark
     /// Puts a bookmark in a manual list.
     func addBookmark(id: String, toList listID: String) async throws(KarakeepError)
+    func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError)
+    /// The manual lists a bookmark is in.
+    func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList]
+    /// Gives a bookmark a tag, which is made if there is none of that name. Returns its id.
+    func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String?
+    func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError)
     /// Deletes a bookmark for good, with its highlights and files.
     func deleteBookmark(id: String) async throws(KarakeepError)
     /// Ends the key this client uses. The server lets a key end only itself.
@@ -51,12 +57,16 @@ extension KarakeepAPI {
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList] { throw .server(status: 501) }
+    public func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String? { throw .server(status: 501) }
+    public func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func deleteBookmark(id: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func revokeKey(id: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
-/// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, the details and PDF of
-/// arXiv papers, whether a bookmark is a favourite or archived, the deleting of a bookmark, and the ending of its own key.
+/// Karakeep client. It reads, and it writes only new links, highlights, the details and PDF of arXiv papers, a bookmark's
+/// note, tags and lists and whether it is a favourite or archived, the deleting of a bookmark, and the ending of its own key.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -200,6 +210,33 @@ public struct KarakeepClient: KarakeepAPI {
         var request = request(path: "/api/v1/lists/\(Self.segment(listID))/bookmarks/\(Self.segment(id))", query: [])
         request.httpMethod = "PUT"
         _ = try await send(request)
+    }
+
+    public func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError) {
+        var request = request(path: "/api/v1/lists/\(Self.segment(listID))/bookmarks/\(Self.segment(id))", query: [])
+        request.httpMethod = "DELETE"
+        _ = try await send(request)
+    }
+
+    public func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList] {
+        try await fetch(ListsEnvelope.self, path: "/api/v1/bookmarks/\(Self.segment(id))/lists").lists
+    }
+
+    public func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String? {
+        struct Reply: Decodable { let attached: [String] }
+        return try decode(Reply.self, from: try await send(try tagRequest("POST", tag, id))).attached.first
+    }
+
+    public func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError) {
+        _ = try await send(try tagRequest("DELETE", tag, id))
+    }
+
+    private func tagRequest(_ method: String, _ tag: TagChoice, _ id: String) throws(KarakeepError) -> URLRequest {
+        let body = switch tag {
+        case .id(let id): ["tagId": id]
+        case .name(let name): ["tagName": name]
+        }
+        return try request(method: method, path: "/api/v1/bookmarks/\(Self.segment(id))/tags", body: ["tags": [body]])
     }
 
     /// An authorised request for an asset's bytes; the caller fetches it.

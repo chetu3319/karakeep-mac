@@ -88,6 +88,28 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
     }
 
+    func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+    }
+
+    /// Two for the one with everything.
+    func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList] {
+        if let libraryError { throw libraryError }
+        return id == PreviewBookmarks.everything.id ? [PreviewSidebar.lists[1], PreviewSidebar.lists[3]] : []
+    }
+
+    func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String? {
+        if let libraryError { throw libraryError }
+        return switch tag {
+        case .id(let id): id
+        case .name(let name): "t-\(name)"
+        }
+    }
+
+    func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+    }
+
     func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
         if let libraryError { throw libraryError }
     }

@@ -4,6 +4,8 @@ import Foundation
 public struct BookmarkChange: Sendable, Equatable, Encodable {
     public var title: String?
     public var summary: String?
+    /// An empty one takes the note away.
+    public var note: String?
     public var favourited: Bool?
     public var archived: Bool?
     // Links only: the server refuses these for a file.
@@ -12,7 +14,8 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
     public var datePublished: Date?
 
     public init(title: String? = nil, summary: String? = nil, description: String? = nil, author: String? = nil,
-                datePublished: Date? = nil, favourited: Bool? = nil, archived: Bool? = nil) {
+                datePublished: Date? = nil, favourited: Bool? = nil, archived: Bool? = nil,
+                note: String? = nil) {
         self.title = title
         self.summary = summary
         self.description = description
@@ -20,11 +23,12 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
         self.datePublished = datePublished
         self.favourited = favourited
         self.archived = archived
+        self.note = note
     }
 
     public var isEmpty: Bool { self == BookmarkChange() }
 
-    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished, favourited, archived }
+    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished, favourited, archived, note }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -35,6 +39,7 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
         try c.encodeIfPresent(datePublished?.formatted(.iso8601), forKey: .datePublished)
         try c.encodeIfPresent(favourited, forKey: .favourited)
         try c.encodeIfPresent(archived, forKey: .archived)
+        try c.encodeIfPresent(note, forKey: .note)
     }
 
     /// What `paper` can add to `bookmark`: blanks, and a title that is only a file name or the paper's number. Anything else

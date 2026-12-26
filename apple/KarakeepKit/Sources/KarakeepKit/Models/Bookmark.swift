@@ -83,10 +83,11 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
 }
 
 extension Bookmark {
-    /// The same bookmark, marked otherwise.
-    func with(favourited: Bool? = nil, archived: Bool? = nil) -> Bookmark {
+    /// The same bookmark, but for what is given. An empty note is none.
+    func with(favourited: Bool? = nil, archived: Bool? = nil, note: String? = nil, tags: [TagRef]? = nil) -> Bookmark {
         Bookmark(id: id, createdAt: createdAt, modifiedAt: modifiedAt, title: title, archived: archived ?? self.archived,
-                 favourited: favourited ?? self.favourited, note: note, summary: summary, source: source, tags: tags,
+                 favourited: favourited ?? self.favourited, note: note ?? self.note, summary: summary, source: source,
+                 tags: tags ?? self.tags,
                  content: content, assets: assets, taggingStatus: taggingStatus)
     }
 

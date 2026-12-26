@@ -1,30 +1,29 @@
 import KarakeepKit
 import SwiftUI
 
-/// Summary, note and tags, numbered over those the bookmark has.
+/// Summary, if there is one, then what the reader adds: note, tags and lists.
 struct DetailSections: View {
     let bookmark: Bookmark
     let library: Library
     var showsSummary = true
 
     private enum Part: String {
-        case summary = "Summary", note = "Note", tags = "Tags"
+        case summary = "Summary", note = "Note", tags = "Tags", lists = "Lists"
 
         var color: Color {
             switch self {
             case .summary: .kk.blueInk
             case .note: .kk.inkMuted
             case .tags: .kk.pinkInk
+            case .lists: .kk.greenInk
             }
         }
     }
 
     private var parts: [Part] {
-        var parts: [Part] = []
-        if showsSummary, bookmark.summary?.nonBlank != nil { parts.append(.summary) }
-        if bookmark.note?.nonBlank != nil { parts.append(.note) }
-        if !bookmark.tags.isEmpty { parts.append(.tags) }
-        return parts
+        (showsSummary && bookmark.summary?.nonBlank != nil ? [.summary] : []) + [.note, .tags]
+            // Lists are made in Karakeep itself, so without any there is nothing to choose.
+            + (library.manualLists.isEmpty ? [] : [.lists])
     }
 
     var body: some View {
@@ -32,42 +31,25 @@ struct DetailSections: View {
             VStack(alignment: .leading, spacing: Metrics.space3) {
                 SectionHeader(number: index + 1, kicker: part.rawValue, color: part.color)
                 switch part {
-                case .summary: reading(bookmark.summary?.nonBlank ?? "")
-                case .note: reading(bookmark.note?.nonBlank ?? "")
-                case .tags: tags
+                case .summary: ReadingText(text: bookmark.summary?.nonBlank ?? "")
+                case .note: BookmarkNote(bookmark: bookmark, library: library)
+                case .tags: BookmarkTags(bookmark: bookmark, library: library)
+                case .lists: BookmarkLists(bookmark: bookmark, library: library)
                 }
             }
         }
     }
+}
 
-    private func reading(_ text: String) -> some View {
+struct ReadingText: View {
+    let text: String
+
+    var body: some View {
         Text(text)
             .font(.kk.reading)
             .foregroundStyle(Color.kk.ink)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var tags: some View {
-        FlowLayout(spacing: Metrics.space2) {
-            ForEach(bookmark.tags, id: \.id) { tag in
-                Button {
-                    library.showTag(id: tag.id)
-                } label: {
-                    HStack(spacing: Metrics.space1) {
-                        Circle()
-                            .fill(TagColor.forTag(id: tag.id).color)
-                            .frame(width: 6, height: 6)
-                            .accessibilityHidden(true)
-                        Text(tag.name)
-                            .lineLimit(1)
-                    }
-                }
-                .buttonStyle(KeyButtonStyle())
-                .controlSize(.small)
-                .help(tag.name)
-            }
-        }
     }
 }
 

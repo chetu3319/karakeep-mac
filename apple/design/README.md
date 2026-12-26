@@ -63,6 +63,7 @@ Rams' ten principles, as rules for this app.
 ## Type and sections
 
 - Three families, all Apple's own: SF Pro (`sans`) for the interface, New York (`serif`) for what you read, SF Mono (`mono`) for labels and numbers. In SwiftUI: `.default`, `.serif` and `.monospaced` font designs. Never ship a web font.
+- What the reader adds to a bookmark (note, tags, and lists if there are any) always has its section on the Details page, with a small `Key` to change it. Other sections show only when there is something in them.
 - A section is a dotted rule (`dots-section`), then a `kicker` ("01 · SUMMARY"), then a `title` or the content itself. This is the poster grid from Rams' ten principles: the type does the dividing.
 - Number sections in reading order within a column. Colour the kicker by its job (see Colour).
 - One `display` title per window, ending in a `signal` period: "Library.", "All.", "Research.".

@@ -264,7 +264,7 @@ private struct ListRow: View {
                 Picker("List", selection: $choice) {
                     Text("None").tag(BookmarkList.ID?.none)
                     ForEach(lists, id: \.list.id) { entry in
-                        Text(name(of: entry.list, depth: entry.depth)).tag(BookmarkList.ID?.some(entry.list.id))
+                        Text(entry.list.menuName(depth: entry.depth)).tag(BookmarkList.ID?.some(entry.list.id))
                     }
                 }
                 .pickerStyle(.inline)
@@ -284,11 +284,6 @@ private struct ListRow: View {
             .accessibilityValue(chosen?.name ?? "None")
             Spacer(minLength: 0)
         }
-    }
-
-    /// Indented as the sidebar nests it.
-    private func name(of list: BookmarkList, depth: Int) -> String {
-        String(repeating: "\u{2003}", count: depth) + (list.emoji.map { "\($0) " } ?? "") + list.name
     }
 }
 

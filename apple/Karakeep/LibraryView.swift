@@ -73,6 +73,7 @@ struct LibraryView: View {
         }
         .navigationTitle("Karakeep")
         .sheet(isPresented: $isAddingLink) { AddLinkSheet(library: library) }
+        .modifier(ActionFailures(library: library))
         .focusedSceneValue(\.isAddingLink, $isAddingLink)
         .focusedSceneValue(\.openBookmark, library.selectedBookmark.map { OpenBookmark(bookmark: $0, library: library) })
         .focusedSceneValue(\.isExpanded, library.selectedBookmark.flatMap(Reading.init) == nil ? nil : isExpanded)

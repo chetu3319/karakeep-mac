@@ -31,12 +31,6 @@ struct BookmarkListView: View {
         // Choosing a list, or adding a link, ends the search.
         .onChange(of: library.query) { if $1.isEmpty { searchText = "" } }
         .onChange(of: library.selection) { searchText = "" }
-        .alert(library.actionFailure?.heading ?? "", isPresented: Binding(
-            get: { library.actionFailure != nil }, set: { if !$0 { library.actionFailure = nil } }
-        )) {
-        } message: {
-            Text(library.actionFailure?.message ?? "")
-        }
     }
 
     private static let alreadySaved = "Already in your library."

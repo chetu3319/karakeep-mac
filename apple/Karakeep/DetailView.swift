@@ -40,9 +40,12 @@ struct DetailView: View {
                         }
                     }
                     if !shows {
-                        ScrollView {
-                            DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        ScrollViewReader { scroll in
+                            ScrollView {
+                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .environment(\.detailScroll, scroll)
                         }
                         // A new bookmark is a new column: it starts at the top, with nothing carried over.
                         .id(bookmark.id)
