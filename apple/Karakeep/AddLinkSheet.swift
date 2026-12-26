@@ -15,10 +15,6 @@ struct AddLinkSheet: View {
     /// The text last changed by more than a keystroke, so the address is whole.
     @State private var isPasted = true
     @FocusState private var isTyping: Bool
-    #if os(iOS)
-    /// How tall the form is, for the sheet to fit it. A first guess until it is laid out.
-    @State private var height: CGFloat = 520
-    #endif
 
     init(library: Library, text: String = "", failure: AddFailure? = nil) {
         self.library = library
@@ -31,6 +27,15 @@ struct AddLinkSheet: View {
         }
         _list = State(initialValue: looking)
     }
+
+    #if os(macOS)
+    private static let titleLines = 3
+    private static let wellHeight: CGFloat = 120
+    #else
+    /// Less, so that the title and the link are both in sight above the keyboard.
+    private static let titleLines = 2
+    private static let wellHeight: CGFloat = 72
+    #endif
 
     private var url: URL? { LinkAddress.url(from: text) }
     private var isSaving: Bool { saving != nil }
@@ -51,7 +56,9 @@ struct AddLinkSheet: View {
             heading
             clipping
             if let failure { warning(failure.message) }
+            #if os(macOS)
             keys
+            #endif
         }
         .padding(Metrics.space8)
     }
@@ -60,11 +67,18 @@ struct AddLinkSheet: View {
         #if os(macOS)
         form.frame(width: 420)
         #else
-        // As large as the Mac's, and scrolled when the keyboard leaves less.
-        ScrollView { form }
+        // As wide as the Mac's. In landscape the keyboard leaves half of it, so the form scrolls and its keys stay in sight.
+        ScrollView { form.padding(.bottom, -Metrics.space6) }
             .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { height = $1 }
-            .frame(idealWidth: 420, maxWidth: 420, idealHeight: height)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                keys
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Metrics.space8)
+                    .padding(.top, Metrics.space4)
+                    .padding(.bottom, Metrics.space6)
+                    .background(Color.kk.paperRaised)
+            }
+            .frame(idealWidth: 420, maxWidth: 420)
             .presentationSizing(.fitted)
             .presentationBackground(Color.kk.paperRaised)
         #endif
@@ -77,7 +91,7 @@ struct AddLinkSheet: View {
             Text(page.title ?? "Add a link")
                 .font(.kk.readingTitle)
                 .foregroundStyle(Color.kk.ink)
-                .lineLimit(3, reservesSpace: true)
+                .lineLimit(Self.titleLines, reservesSpace: true)
                 .help(page.title ?? "")
                 .accessibilityAddTraits(.isHeader)
         }
@@ -136,7 +150,7 @@ struct AddLinkSheet: View {
                 }
             }
             .padding(Metrics.space3)
-            .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: Self.wellHeight, alignment: .topLeading)
             .background(Color.kk.paperSunk, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
             .contentShape(Rectangle())
             .onTapGesture { isTyping = true }

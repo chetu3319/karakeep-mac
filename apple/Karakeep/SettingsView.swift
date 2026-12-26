@@ -3,11 +3,12 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(Session.self) private var session
+    var done: (() -> Void)?
 
     var body: some View {
         Group {
             if case .signedIn(let user) = session.state {
-                AccountCardView(user: user)
+                AccountCardView(user: user, done: done)
             } else {
                 Text("Not signed in.")
                     .font(.kk.body)

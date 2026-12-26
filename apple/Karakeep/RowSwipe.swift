@@ -69,6 +69,10 @@ struct SwipedRow<Content: View>: View {
         let offset = swipe.offset(of: id)
         content
             .offset(x: offset)
+            #if os(iOS)
+            // The sidebar floats over the list here, and the row would show through it. Open below for the lifted box's lip.
+            .mask { Rectangle().padding(.vertical, -Metrics.space1) }
+            #endif
             .overlay(alignment: .trailing) {
                 Button(action: delete) {
                     // The key adds its own padding on each side.

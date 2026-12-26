@@ -26,7 +26,7 @@ public struct KeyButtonStyle: ButtonStyle {
         #if os(macOS)
         small ? (Metrics.space2, Metrics.space1) : (Metrics.space3, 6)
         #else
-        small ? (Metrics.space3, Metrics.space2) : (Metrics.space4, Metrics.space3)
+        small ? (Metrics.space3, Metrics.space2) : (Metrics.space4, 10)
         #endif
     }
 
@@ -51,6 +51,10 @@ public struct KeyButtonStyle: ButtonStyle {
             configuration.label
                 .font(small ? .kk.caption : .kk.headline)
                 .foregroundStyle(!isEnabled ? Color.kk.inkMuted : inkColor)
+                #if os(iOS)
+                // Symbols differ in height, which would show between keys side by side.
+                .frame(minHeight: small ? nil : 24)
+                #endif
                 .padding(.horizontal, KeyButtonStyle.padding(small: small).across)
                 .padding(.vertical, KeyButtonStyle.padding(small: small).down)
                 .background {

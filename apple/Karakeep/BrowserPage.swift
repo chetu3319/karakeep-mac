@@ -17,8 +17,8 @@ extension WebSource {
     /// For the sample library: every address gets the same page, with the words its link's highlight quotes.
     static let sample = WebSource(dataStore: { .nonPersistent() }, load: {
         $0.loadSimulatedRequest($1, responseHTML: """
-            <!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-            <body style="max-width: 36em; margin: auto; padding: 16px; font: -apple-system-body; color-scheme: light dark">
+            <!DOCTYPE html><html style="color-scheme: light dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+            <body style="max-width: 36em; margin: auto; padding: 16px; font: -apple-system-body">
             <h1>A page of the sample library</h1>
             <p>A short collection of habits for screens that stay out of the way until you need them.</p>
             \(String(repeating: "<p>Nothing here was fetched from any site. This line is only here to be scrolled past.</p>", count: 40))

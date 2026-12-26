@@ -93,15 +93,11 @@ private struct AccountSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            SettingsView()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
-        }
+        SettingsView { dismiss() }
+            .frame(idealWidth: 584)
+            .fixedSize(horizontal: false, vertical: true)
+            .presentationSizing(.fitted)
+            .presentationBackground(Color.kk.paper)
     }
 }
 #endif

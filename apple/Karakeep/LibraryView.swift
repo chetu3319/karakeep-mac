@@ -9,7 +9,12 @@ struct LibraryView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(library: library)
+                #if os(macOS)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
+                #else
+                // Text is larger here and the rows deeper set, and "All bookmarks" must fit.
+                .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 320)
+                #endif
         } content: {
             BookmarkListView(library: library)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)

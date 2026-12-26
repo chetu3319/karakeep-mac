@@ -149,7 +149,7 @@ private struct PDFSurface: UIViewRepresentable {
     let isActive: Bool
 
     func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = TopKeepingPDFView()
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.backgroundColor = UIColor(Color.kk.paperSunk)
@@ -162,6 +162,38 @@ private struct PDFSurface: UIViewRepresentable {
         view.document = document
         // After the document, so that it is fitted to the width.
         view.autoScales = true
+    }
+}
+
+/// Fits its pages anew when the pane's width changes, as when the sidebar goes. PDFKit then leaves the top of the first page under
+/// the toolbar, so one that was at its top is put back there.
+private final class TopKeepingPDFView: PDFView {
+    private var settling: Task<Void, Never>?
+
+    override var frame: CGRect {
+        get { super.frame }
+        set { resize(to: newValue.width) { super.frame = newValue } }
+    }
+
+    override var bounds: CGRect {
+        get { super.bounds }
+        set { resize(to: newValue.width) { super.bounds = newValue } }
+    }
+
+    private func resize(to width: CGFloat, _ change: () -> Void) {
+        guard width != super.bounds.width, let scroller = subviews.lazy.compactMap({ $0 as? UIScrollView }).first else {
+            return change()
+        }
+        let wasAtTop = settling != nil || scroller.contentOffset.y <= 1 - scroller.adjustedContentInset.top
+        change()
+        guard wasAtTop else { return }
+        // PDFKit moves the page a little after this, and the width may still be changing.
+        settling?.cancel()
+        settling = Task { [weak self, weak scroller] in
+            do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+            if let scroller { scroller.contentOffset.y = -scroller.adjustedContentInset.top }
+            self?.settling = nil
+        }
     }
 }
 #endif

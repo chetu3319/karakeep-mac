@@ -228,10 +228,7 @@ private struct WebViewHost: UIViewRepresentable {
     let isActive: Bool
     let hasPainted: Bool
 
-    func makeUIView(context: Context) -> WKWebView {
-        page.webView.isOpaque = false
-        return page.webView
-    }
+    func makeUIView(context: Context) -> WKWebView { page.webView }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         view.obscuredContentInsets = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
