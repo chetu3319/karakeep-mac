@@ -20,13 +20,26 @@ public enum AddFailure: Error, Sendable, Equatable {
     }
 }
 
-/// A bookmark that could not be deleted, and is listed again.
-public struct DeleteFailure: Sendable, Equatable {
+/// Something that could not be done to a bookmark, which is as it was again.
+public struct ActionFailure: Sendable, Equatable {
+    /// As said of the bookmark: "wasn't deleted".
+    public enum Action: String, Sendable {
+        case delete = "deleted"
+        case favourite = "added to Favourites"
+        case unfavourite = "removed from Favourites"
+        case archive = "archived"
+        case unarchive = "taken out of the Archive"
+    }
+
+    public let action: Action
     public let title: String
     public let error: KarakeepError
 
+    public var heading: String { "“\(title)” wasn't \(action.rawValue)." }
+
     public var message: String {
-        error == .unauthorized ? "This API key isn't allowed to delete bookmarks." : error.message
+        guard error == .unauthorized else { return error.message }
+        return "This API key isn't allowed to \(action == .delete ? "delete" : "change") bookmarks."
     }
 }
 
@@ -62,9 +75,14 @@ public final class Library {
     private var listed: [Bookmark] = []
     /// Being deleted, or gone. An id is never used again, so these are kept.
     private var deleted: Set<Bookmark.ID> = []
-    /// Set when a delete fails; whoever shows it sets it back to nil.
-    public var deleteFailure: DeleteFailure?
+    /// Being marked a favourite or archived, or the other way.
+    @ObservationIgnored private var marking: Set<Bookmark.ID> = []
+    /// Set when a delete or a mark fails; whoever shows it sets it back to nil.
+    public var actionFailure: ActionFailure?
+    /// All but the archived ones.
     public private(set) var total: Int?
+    public private(set) var favouriteCount: Int?
+    public private(set) var archivedCount: Int?
     public private(set) var nextCursor: String?
     public var selectedBookmarkID: Bookmark.ID? {
         didSet {
@@ -105,6 +123,8 @@ public final class Library {
         guard listedQuery.isEmpty else { return "Results" }
         return switch selection {
         case .all: "All bookmarks"
+        case .favourites: "Favourites"
+        case .archive: "Archive"
         case .list(let id): listNames[id] ?? ""
         case .tag(let id): tags.first { $0.id == id }?.name ?? ""
         }
@@ -116,6 +136,8 @@ public final class Library {
         guard listedQuery.isEmpty else { return hasMore ? nil : bookmarks.count }
         return switch selection {
         case .all: total
+        case .favourites: favouriteCount
+        case .archive: archivedCount
         case .tag(let id): tags.first { $0.id == id }?.numBookmarks
         // The server gives lists no count, so it is known only once every bookmark has arrived.
         case .list: hasPage && !hasMore ? bookmarks.count : nil
@@ -294,7 +316,7 @@ public final class Library {
             try await client.deleteBookmark(id: bookmark.id)
         } catch {
             deleted.remove(bookmark.id)
-            deleteFailure = DeleteFailure(title: bookmark.displayTitle, error: error)
+            actionFailure = ActionFailure(action: .delete, title: bookmark.displayTitle, error: error)
             return
         }
         followUps.removeValue(forKey: bookmark.id)?.cancel()
@@ -302,6 +324,72 @@ public final class Library {
         // The total and the tags' counts have changed, and a full page has room for one more.
         hasTags = false
         await load(keepsRest: true)
+    }
+
+    // MARK: Marking
+
+    /// Shows at once, and is undone if the server refuses it. Until it has answered, the bookmark takes no other mark.
+    public func setFavourite(_ bookmark: Bookmark, _ favourited: Bool) async {
+        await mark(bookmark, as: bookmark.with(favourited: favourited), BookmarkChange(favourited: favourited),
+                   favourited ? .favourite : .unfavourite)
+    }
+
+    /// An archived one leaves All, and stays in its lists and under its tags. If it is open, it stays open.
+    public func setArchived(_ bookmark: Bookmark, _ archived: Bool) async {
+        await mark(bookmark, as: bookmark.with(archived: archived), BookmarkChange(archived: archived),
+                   archived ? .archive : .unarchive)
+    }
+
+    private func mark(_ old: Bookmark, as new: Bookmark, _ change: BookmarkChange, _ action: ActionFailure.Action) async {
+        guard old != new, marking.insert(old.id).inserted else { return }
+        defer { marking.remove(old.id) }
+        let place = listed.firstIndex { $0.id == old.id }
+        let current = generation
+        show(new, for: old)
+        do throws(KarakeepError) {
+            try await client.updateBookmark(id: old.id, change)
+        } catch {
+            show(old, for: new)
+            // Its row had gone. A list loaded since has it if it should.
+            if let place, current == generation, !listed.contains(where: { $0.id == old.id }) {
+                listed.insert(old, at: min(place, listed.count))
+            }
+            actionFailure = ActionFailure(action: action, title: old.displayTitle, error: error)
+            if current != generation { await load(keepsRest: true) }
+            return
+        }
+        // A list asked for before the server knew would bring the old one back.
+        if current != generation || phase == .loading { await load(keepsRest: true) }
+    }
+
+    /// Changes the bookmark wherever it is held, and the counts, and takes it out of a list it no longer belongs in.
+    private func show(_ new: Bookmark, for old: Bookmark) {
+        let isOpen = selectedBookmarkID == new.id
+        func changed(_ rows: [Bookmark]) -> [Bookmark] {
+            rows.map { $0.id == new.id ? new : $0 }
+        }
+        func leaves(_ row: Bookmark) -> Bool {
+            guard row.id == new.id else { return false }
+            return switch selection {
+            case .all: new.archived
+            case .favourites: !new.favourited
+            case .archive: !new.archived
+            case .list, .tag: false
+            }
+        }
+        if added?.id == new.id { added = new }
+        if isOpen { reading = new }
+        if listedQuery.isEmpty {
+            listed = changed(listed).filter { !leaves($0) }
+        } else {
+            listed = changed(listed)
+            if let before = beforeSearch { beforeSearch = (changed(before.listed).filter { !leaves($0) }, before.nextCursor) }
+        }
+        let favourites = (new.favourited ? 1 : 0) - (old.favourited ? 1 : 0)
+        let archived = (new.archived ? 1 : 0) - (old.archived ? 1 : 0)
+        favouriteCount = favouriteCount.map { max(0, $0 + favourites) }
+        archivedCount = archivedCount.map { max(0, $0 + archived) }
+        total = total.map { max(0, $0 - archived) }
     }
 
     /// Selects a tag the sidebar knows; any other id changes nothing.
@@ -386,6 +474,8 @@ public final class Library {
                 hasTags = true
             }
             total = max(0, stats.numBookmarks - stats.numArchived)
+            favouriteCount = stats.numFavorites
+            archivedCount = stats.numArchived
             if keepsRest, page.nextCursor != nil, let last = page.items.last?.id,
                let index = listed.firstIndex(where: { $0.id == last }), index < listed.count - 1 {
                 let first = Set(page.items.map(\.id))
@@ -438,6 +528,8 @@ public final class Library {
         guard query.isEmpty else { return try await client.search(query: query, cursor: cursor, limit: 50) }
         return switch item {
         case .all: try await client.bookmarks(cursor: cursor, limit: 50, archived: false, favourited: nil)
+        case .favourites: try await client.bookmarks(cursor: cursor, limit: 50, archived: nil, favourited: true)
+        case .archive: try await client.bookmarks(cursor: cursor, limit: 50, archived: true, favourited: nil)
         case .list(let id): try await client.bookmarks(inList: id, cursor: cursor, limit: 50)
         case .tag(let id): try await client.bookmarks(withTag: id, cursor: cursor, limit: 50)
         }

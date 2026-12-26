@@ -123,7 +123,7 @@ private struct Refusing: KarakeepAPI {
         try await click(table, row: 0)
         try await wait { window.attachedSheet != nil }
         #expect(library.bookmarks.map(\.id) == ids)
-        library.deleteFailure = nil
+        library.actionFailure = nil
         try await wait { window.attachedSheet == nil }
     }
 

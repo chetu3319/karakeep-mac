@@ -88,6 +88,10 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
     }
 
+    func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+    }
+
     func deleteBookmark(id: String) async throws(KarakeepError) {
         if let libraryError { throw libraryError }
     }
@@ -101,13 +105,16 @@ struct PreviewAPI: KarakeepAPI {
 
     func stats() async throws(KarakeepError) -> UserStats {
         if let libraryError { throw libraryError }
-        return UserStats(numBookmarks: bookmarks.count, numFavorites: 0, numArchived: 0,
+        return UserStats(numBookmarks: bookmarks.count, numFavorites: bookmarks.count(where: \.favourited),
+                         numArchived: bookmarks.count(where: \.archived),
                          numTags: PreviewSidebar.tags.count, numLists: PreviewSidebar.lists.count, numHighlights: 0)
     }
 
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
         if let libraryError { throw libraryError }
-        return try await page(after: cursor, limit: limit)
+        var some = self
+        some.bookmarks = bookmarks.filter { $0.archived == archived ?? $0.archived && $0.favourited == favourited ?? $0.favourited }
+        return try await some.page(after: cursor, limit: limit)
     }
 
     /// Looks in titles only.
@@ -169,7 +176,7 @@ enum PreviewBookmarks {
         id: "b3", createdAt: saved,
         content: .asset(AssetContent(assetType: "pdf", assetId: "a1", fileName: "field-guide-to-paper.pdf")))
     static let article = Bookmark(
-        id: "b4", createdAt: saved, title: "The small press that prints one book a year",
+        id: "b4", createdAt: saved, title: "The small press that prints one book a year", favourited: true,
         content: .link(LinkContent(
             url: url("https://news.example.org/craft/one-book-a-year"),
             description: "In a shed behind a bakery, two printers set every page by hand and refuse to hurry.",

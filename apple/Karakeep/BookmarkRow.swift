@@ -10,9 +10,9 @@ struct BookmarkRow: View {
     var body: some View {
         ZStack(alignment: .leading) {
             // Sizes every row alike: two title lines and a domain, at the current text size.
-            lines(title: " ", domain: " ", reservesSpace: true)
+            lines(title: " ", domain: " ", isFavourite: true, reservesSpace: true)
                 .hidden()
-            lines(title: bookmark.displayTitle, domain: bookmark.domain, reservesSpace: false)
+            lines(title: bookmark.displayTitle, domain: bookmark.domain, isFavourite: bookmark.favourited, reservesSpace: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Metrics.space2)
@@ -20,19 +20,28 @@ struct BookmarkRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func lines(title: String, domain: String?, reservesSpace: Bool) -> some View {
+    private func lines(title: String, domain: String?, isFavourite: Bool, reservesSpace: Bool) -> some View {
         VStack(alignment: .leading, spacing: Metrics.space1) {
             Text(title)
                 .font(.kk.headline)
                 .foregroundStyle(Color.kk.ink)
                 .lineLimit(2, reservesSpace: reservesSpace)
-            if let domain {
-                Text(domain)
-                    .font(.kk.kicker)
-                    .textCase(.uppercase)
-                    .tracking(0.88)
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .lineLimit(1)
+            if domain != nil || isFavourite {
+                HStack(spacing: Metrics.space1) {
+                    if isFavourite {
+                        Image(systemName: MarkSymbol.favourite(true))
+                            .foregroundStyle(Color.kk.yellowInk)
+                            .accessibilityLabel("Favourite")
+                    }
+                    if let domain {
+                        Text(domain)
+                            .textCase(.uppercase)
+                            .tracking(0.88)
+                            .foregroundStyle(Color.kk.inkMuted)
+                            .lineLimit(1)
+                    }
+                }
+                .font(.kk.kicker)
             }
         }
     }

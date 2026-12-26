@@ -74,14 +74,14 @@ private final class RecordingAPI: KarakeepAPI, @unchecked Sendable {
         window.orderBack(nil)
         defer { window.close() }
 
-        // All, the rule, the "Lists" header, then the one list.
+        // All, Favourites, Archive, the rule, the "Lists" header, then the one list.
         var sidebar: NSTableView?
         for _ in 0..<50 where sidebar == nil {
             try await Task.sleep(for: .milliseconds(100))
-            sidebar = window.contentView.flatMap { tables(in: $0) }?.first { $0 is NSOutlineView && $0.numberOfRows == 4 }
+            sidebar = window.contentView.flatMap { tables(in: $0) }?.first { $0 is NSOutlineView && $0.numberOfRows == 6 }
         }
         let table = try #require(sidebar)
-        table.selectRowIndexes([3], byExtendingSelection: false)
+        table.selectRowIndexes([5], byExtendingSelection: false)
         for _ in 0..<50 where api.listsAsked.isEmpty {
             try await Task.sleep(for: .milliseconds(100))
         }

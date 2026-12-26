@@ -71,6 +71,7 @@ struct LibraryView: View {
         .navigationTitle("Karakeep")
         .sheet(isPresented: $isAddingLink) { AddLinkSheet(library: library) }
         .focusedSceneValue(\.isAddingLink, $isAddingLink)
+        .focusedSceneValue(\.openBookmark, library.selectedBookmark.map { OpenBookmark(bookmark: $0, library: library) })
     }
 
     #if os(iOS)

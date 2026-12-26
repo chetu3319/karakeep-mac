@@ -106,6 +106,19 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
         return next
     }
 
+    private var changeError: KarakeepError?
+    private var _changes: [String: [BookmarkChange]] = [:]
+    func setChangeError(_ e: KarakeepError?) { lock.withLock { changeError = e } }
+    var changes: [String: [BookmarkChange]] { lock.withLock { _changes } }
+    /// Runs while a change is on its way.
+    var duringChange: (@Sendable () async -> Void)?
+
+    func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
+        lock.withLock { _changes[id, default: []].append(change) }
+        await duringChange?()
+        if let error = lock.withLock({ changeError }) { throw error }
+    }
+
     private var deleteError: KarakeepError?
     private var _deletes: [String] = []
     func setDeleteError(_ e: KarakeepError?) { lock.withLock { deleteError = e } }
@@ -769,7 +782,7 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(library.bookmarks.map(\.id) == ["a", "c"])
         #expect(library.total == 104)
         #expect(stub.tagsCalls == tagsCalls + 1)
-        #expect(library.deleteFailure == nil)
+        #expect(library.actionFailure == nil)
         await library.delete(bookmark("b"))
         #expect(stub.deletes == ["b"])
     }
@@ -782,8 +795,8 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         await library.delete(bookmark("b", title: "B"))
         #expect(library.bookmarks.map(\.id) == ["a", "b", "c"])
         #expect(library.selectedBookmarkID == "a")
-        #expect(library.deleteFailure == DeleteFailure(title: "B", error: .unauthorized))
-        #expect(library.deleteFailure?.message == "This API key isn't allowed to delete bookmarks.")
+        #expect(library.actionFailure == ActionFailure(action: .delete, title: "B", error: .unauthorized))
+        #expect(library.actionFailure?.message == "This API key isn't allowed to delete bookmarks.")
         // It can be tried again.
         stub.setDeleteError(nil)
         await library.delete(bookmark("b"))
@@ -1037,5 +1050,103 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(library.bookmarks.map(\.id) == ["m2"] && library.listedQuery == "map")
         await library.search("")
         #expect(library.bookmarks.map(\.id) == ["a", "b", "c"])
+    }
+}
+
+@MainActor
+@Suite struct MarkTests {
+    private func setUp() async -> (LibraryStub, Library) {
+        let stub = LibraryStub(page: .success(threePage))
+        let library = Library(client: stub)
+        await library.load()
+        return (stub, library)
+    }
+
+    private func find(_ id: String, _ library: Library) -> Bookmark { library.bookmarks.first { $0.id == id }! }
+
+    @Test func theirListsAskForThem() async {
+        let (stub, library) = await setUp()
+        library.selection = .favourites
+        await library.load()
+        #expect(stub.recorded.last == Request(cursor: nil, limit: 50, archived: nil, favourited: true))
+        #expect(library.title == "Favourites" && library.count == 7)
+        library.selection = .archive
+        await library.load()
+        #expect(stub.recorded.last == Request(cursor: nil, limit: 50, archived: true, favourited: nil))
+        #expect(library.title == "Archive" && library.count == 15)
+    }
+
+    @Test func aFavouriteStaysInItsPlace() async {
+        let (stub, library) = await setUp()
+        library.selectedBookmarkID = "b"
+        stub.duringChange = { [library] in await MainActor.run { #expect(library.selectedBookmark?.favourited == true) } }
+        await library.setFavourite(find("b", library), true)
+        #expect(stub.changes == ["b": [BookmarkChange(favourited: true)]])
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c"] && find("b", library).favourited)
+        #expect(library.favouriteCount == 8 && library.total == 105)
+        // Already one.
+        await library.setFavourite(find("b", library), true)
+        #expect(stub.changes["b"]?.count == 1)
+    }
+
+    @Test func anArchivedOneLeavesAllAndStaysOpen() async {
+        let (stub, library) = await setUp()
+        library.selectedBookmarkID = "b"
+        await library.setArchived(find("b", library), true)
+        #expect(stub.changes == ["b": [BookmarkChange(archived: true)]])
+        #expect(library.bookmarks.map(\.id) == ["a", "c"])
+        #expect(library.total == 104 && library.archivedCount == 16)
+        let open = library.selectedBookmark
+        #expect(open?.id == "b" && open?.archived == true)
+        // And back, from where it is open.
+        if let open { await library.setArchived(open, false) }
+        #expect(library.selectedBookmark?.archived == false && library.total == 105)
+    }
+
+    @Test func aListKeepsItsArchivedOnes() async {
+        let (stub, library) = await setUp()
+        stub.setPage(threePage, for: "l1")
+        library.selection = .list("l1")
+        await library.load()
+        await library.setArchived(find("b", library), true)
+        #expect(library.bookmarks.count == 3 && find("b", library).archived)
+    }
+
+    @Test func aRefusalPutsItBack() async {
+        let (stub, library) = await setUp()
+        stub.setChangeError(.unauthorized)
+        await library.setArchived(find("b", library), true)
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c"] && !find("b", library).archived)
+        #expect(library.total == 105 && library.archivedCount == 15)
+        #expect(library.actionFailure?.heading.hasSuffix("” wasn't archived.") == true)
+        #expect(library.actionFailure?.message == "This API key isn't allowed to change bookmarks.")
+        stub.setChangeError(nil)
+        await library.setArchived(find("b", library), true)
+        #expect(library.bookmarks.count == 2)
+    }
+
+    /// A list asked for just before still has the bookmark as it was.
+    @Test func aLoadUnderwayDoesNotBringItBack() async {
+        let (stub, library) = await setUp()
+        let b = find("b", library)
+        stub.holdNextCall()
+        let load = Task { await library.load() }
+        await stub.waitUntilCalled()
+        stub.setPage(.success(Page(items: [bookmark("a"), bookmark("c")], nextCursor: nil)))
+        await library.setArchived(b, true)
+        stub.release()
+        await load.value
+        #expect(library.bookmarks.map(\.id) == ["a", "c"] && library.phase == .loaded)
+    }
+
+    @Test func archivingAResultKeepsItThereButNotInAll() async {
+        let (stub, library) = await setUp()
+        stub.setPage(Page(items: [bookmark("b")], nextCursor: nil), for: "search map")
+        await library.search("map")
+        await library.setArchived(find("b", library), true)
+        #expect(library.bookmarks.map(\.id) == ["b"])
+        stub.setPage(.success(Page(items: [bookmark("a"), bookmark("c")], nextCursor: "c")))
+        await library.search("")
+        #expect(library.bookmarks.map(\.id) == ["a", "c"])
     }
 }

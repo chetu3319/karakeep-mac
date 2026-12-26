@@ -56,7 +56,7 @@ extension KarakeepAPI {
 }
 
 /// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, the details and PDF of
-/// arXiv papers, the deleting of a bookmark, and the ending of its own key.
+/// arXiv papers, whether a bookmark is a favourite or archived, the deleting of a bookmark, and the ending of its own key.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String

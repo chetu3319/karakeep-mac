@@ -31,13 +31,19 @@ struct SidebarView: View {
     var body: some View {
         List(selection: chosen) {
             SidebarRow(name: "All bookmarks", count: library.total) {
-                Image(systemName: "tray.full")
-                    .font(.kk.caption)
-                    .foregroundStyle(Color.kk.onSignal)
-                    .frame(width: 20, height: 20)
-                    .background(Color.kk.signal, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
+                tile("tray.full", ink: .kk.onSignal, fill: .kk.signal)
             }
             .tag(SidebarItem.all)
+
+            SidebarRow(name: "Favourites", count: library.favouriteCount) {
+                tile(MarkSymbol.favourite(true), ink: .kk.onYellow, fill: .kk.yellow)
+            }
+            .tag(SidebarItem.favourites)
+
+            SidebarRow(name: "Archive", count: library.archivedCount) {
+                tile(MarkSymbol.archive(true), ink: .kk.paper, fill: .kk.inkMuted)
+            }
+            .tag(SidebarItem.archive)
 
             DottedRule(.sub)
                 .selectionDisabled()
@@ -76,6 +82,14 @@ struct SidebarView: View {
         }
         .sheet(isPresented: $showsAccount) { AccountSheet() }
         #endif
+    }
+
+    private func tile(_ symbol: String, ink: Color, fill: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.kk.caption)
+            .foregroundStyle(ink)
+            .frame(width: 20, height: 20)
+            .background(fill, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
     }
 
     private func kicker(_ text: String, color: Color) -> some View {

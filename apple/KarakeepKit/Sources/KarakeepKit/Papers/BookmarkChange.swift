@@ -4,23 +4,27 @@ import Foundation
 public struct BookmarkChange: Sendable, Equatable, Encodable {
     public var title: String?
     public var summary: String?
+    public var favourited: Bool?
+    public var archived: Bool?
     // Links only: the server refuses these for a file.
     public var description: String?
     public var author: String?
     public var datePublished: Date?
 
     public init(title: String? = nil, summary: String? = nil, description: String? = nil, author: String? = nil,
-                datePublished: Date? = nil) {
+                datePublished: Date? = nil, favourited: Bool? = nil, archived: Bool? = nil) {
         self.title = title
         self.summary = summary
         self.description = description
         self.author = author
         self.datePublished = datePublished
+        self.favourited = favourited
+        self.archived = archived
     }
 
     public var isEmpty: Bool { self == BookmarkChange() }
 
-    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished }
+    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished, favourited, archived }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -29,6 +33,8 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
         try c.encodeIfPresent(description, forKey: .description)
         try c.encodeIfPresent(author, forKey: .author)
         try c.encodeIfPresent(datePublished?.formatted(.iso8601), forKey: .datePublished)
+        try c.encodeIfPresent(favourited, forKey: .favourited)
+        try c.encodeIfPresent(archived, forKey: .archived)
     }
 
     /// What `paper` can add to `bookmark`: blanks, and a title that is only a file name or the paper's number. Anything else

@@ -83,6 +83,13 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
 }
 
 extension Bookmark {
+    /// The same bookmark, marked otherwise.
+    func with(favourited: Bool? = nil, archived: Bool? = nil) -> Bookmark {
+        Bookmark(id: id, createdAt: createdAt, modifiedAt: modifiedAt, title: title, archived: archived ?? self.archived,
+                 favourited: favourited ?? self.favourited, note: note, summary: summary, source: source, tags: tags,
+                 content: content, assets: assets, taggingStatus: taggingStatus)
+    }
+
     /// The server has yet to fetch the page, and will then set the link's details or turn it into a file.
     var isBeingRead: Bool {
         guard case .link(let link) = content else { return false }

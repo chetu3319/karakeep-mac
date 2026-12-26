@@ -27,11 +27,11 @@ struct BookmarkListView: View {
         // Choosing a list, or adding a link, ends the search.
         .onChange(of: library.query) { if $1.isEmpty { searchText = "" } }
         .onChange(of: library.selection) { searchText = "" }
-        .alert("“\(library.deleteFailure?.title ?? "")” wasn't deleted.", isPresented: Binding(
-            get: { library.deleteFailure != nil }, set: { if !$0 { library.deleteFailure = nil } }
+        .alert(library.actionFailure?.heading ?? "", isPresented: Binding(
+            get: { library.actionFailure != nil }, set: { if !$0 { library.actionFailure = nil } }
         )) {
         } message: {
-            Text(library.deleteFailure?.message ?? "")
+            Text(library.actionFailure?.message ?? "")
         }
     }
 
@@ -90,7 +90,7 @@ struct BookmarkListView: View {
             ProgressView().controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if library.bookmarks.isEmpty, library.phase == .loaded, !library.hasMore {
-            Text(library.listedQuery.isEmpty ? "No bookmarks here yet." : "Nothing found for “\(library.listedQuery)”.")
+            Text(emptyMessage)
                 .font(.kk.body)
                 .foregroundStyle(Color.kk.inkMuted)
                 .multilineTextAlignment(.center)
@@ -153,6 +153,15 @@ struct BookmarkListView: View {
                     #if os(iOS)
                     .gesture(RowPan(id: bookmark.id, swipe: swipe, animation: swipeAnimation))
                     #endif
+                    #if os(macOS)
+                    // Not on iPad: there the system lifts the row's whole cell, which goes on under the sidebar, or leaves a
+                    // stray shadow if only the row's box is asked for.
+                    .contextMenu {
+                        MarkButtons(bookmark: bookmark, library: library)
+                        Divider()
+                        Button("Delete", systemImage: "trash", role: .destructive) { delete(bookmark) }
+                    }
+                    #endif
                     // Outside the row's box, and lined up with its text. It stays where it is when the row is swiped.
                     DottedRule(.sub)
                         .padding(.horizontal, Metrics.space2)
@@ -204,6 +213,15 @@ struct BookmarkListView: View {
         .refreshable { await Task { await library.load() }.value }
         #endif
         .onChange(of: library.selection) { swipe.close() }
+    }
+
+    private var emptyMessage: String {
+        guard library.listedQuery.isEmpty else { return "Nothing found for “\(library.listedQuery)”." }
+        return switch library.selection {
+        case .favourites: "No favourites yet."
+        case .archive: "Nothing archived yet."
+        case .all, .list, .tag: "No bookmarks here yet."
+        }
     }
 
     private struct NextPage: Equatable {
