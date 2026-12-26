@@ -10,8 +10,8 @@ import UIKit
 struct DetailView: View {
     let library: Library
     #if os(iOS)
-    /// Whether this pane has the whole window, with the sidebar and the list put away.
-    var isExpanded = Binding.constant(false)
+    /// Whether `ReadingControls` are over the bar, in place of a picker in it.
+    var hasControlsOver = false
     #endif
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
@@ -59,29 +59,66 @@ struct DetailView: View {
         }
         .background(Color.kk.paperRaised)
         .toolbar {
-            // Always over this pane. The principal place is the middle of the window, which can be over the list.
-            if let reading = library.selectedBookmark.flatMap(Reading.init) {
-                #if os(iOS)
-                // For the page or file. Once expanded it stays beside Details as well, as the way back.
-                if tab == .web || isExpanded.wrappedValue {
-                    ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: isExpanded) }
-                }
-                #endif
+            #if os(iOS)
+            if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
-                    #if os(iOS)
                     // The picker has a container of its own, and the toolbar's would show round it.
                     .sharedBackgroundVisibility(.hidden)
-                    #endif
+            } else {
+                // Keeps the bar.
+                ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+            #else
+            // Always over this pane. The principal place is the middle of the window, which can be over the list.
+            if let reading = library.selectedBookmark.flatMap(Reading.init) {
+                ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
             } else {
                 // With nothing here, the list's button would move over this pane.
                 ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
                     .sharedBackgroundVisibility(.hidden)
             }
+            #endif
         }
     }
 }
 
 #if os(iOS)
+/// Details/Web and the expand button, in a bar of their own that is fixed to the window's corner. In the pane's bar they would be
+/// carried along, off the edge and back, whenever the pane slides or widens.
+struct ReadingControls: View {
+    let library: Library
+    @Binding var isExpanded: Bool
+    @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
+
+    var body: some View {
+        if let reading = library.selectedBookmark.flatMap(Reading.init) {
+            NavigationStack {
+                Color.clear
+                    .containerBackground(.clear, for: .navigation)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        // For the page or file. Once expanded it stays beside Details as well, as the way back.
+                        if tab == .web || isExpanded {
+                            ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: $isExpanded) }
+                        }
+                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
+            }
+            // Room for the glass's shadow, which would be cut off at the bar's own edges. Only the bar takes touches.
+            .frame(width: 360, height: 130)
+            .contentShape(.interaction, CornerBar())
+        }
+    }
+}
+
+private struct CornerBar: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 60))
+    }
+}
+
 private struct ExpandButton: View {
     @Binding var isExpanded: Bool
 

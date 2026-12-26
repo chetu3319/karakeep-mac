@@ -12,6 +12,9 @@ struct LibraryView: View {
     /// Whether the sidebar was open when the page was expanded, to go back to.
     @State private var hadSidebar = true
     @State private var isWide = true
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// One column at a time, each with its own bar.
+    private var isNarrow: Bool { sizeClass == .compact }
     #endif
 
     var body: some View {
@@ -39,13 +42,24 @@ struct LibraryView: View {
                 }
         } detail: {
             #if os(iOS)
-            DetailView(library: library, isExpanded: isExpanded)
+            DetailView(library: library, hasControlsOver: !isNarrow)
                 .navigationBarTitleDisplayMode(.inline)
             #else
             DetailView(library: library)
             #endif
         }
         #if os(iOS)
+        .overlay(alignment: .topTrailing) {
+            // In portrait an open sidebar lies over the page and dims it. A touch there only closes the sidebar.
+            let isCovered = columns == .all && !isWide
+            if !isNarrow {
+                ReadingControls(library: library, isExpanded: isExpanded)
+                    .opacity(isCovered ? 0.4 : 1)
+                    .animation(.default, value: isCovered)
+                    .allowsHitTesting(!isCovered)
+                    .accessibilityHidden(isCovered)
+            }
+        }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         // The system reopens the app as it was left, but with no bookmark chosen: an empty window.
         .onChange(of: columns == .detailOnly && library.selectedBookmark == nil, initial: true) {
