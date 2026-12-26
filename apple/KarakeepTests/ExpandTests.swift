@@ -12,13 +12,14 @@ struct ExpandTests {
         defer { window.close() }
         let panes = try panes(of: window)
         #expect(closed(panes) == [false, false, false])
+        let before = edges(panes)
 
         try press("Expand", in: window)
         try await wait("expanded") { closed(panes) == [true, true, false] }
         try await wait("the way back") { labels(window).contains("Show bookmarks") }
 
         try press("Show bookmarks", in: window)
-        try await wait("back") { closed(panes) == [false, false, false] }
+        try await wait("back, as wide as they were") { closed(panes) == [false, false, false] && edges(panes) == before }
     }
 
     @Test func aClosedSidebarStaysClosed() async throws {
@@ -38,11 +39,12 @@ struct ExpandTests {
         let window = try await libraryWindow()
         defer { window.close() }
         let panes = try panes(of: window)
+        let before = edges(panes)
         try press("Expand", in: window)
         try await wait("expanded") { closed(panes) == [true, true, false] }
 
         panes.toggleSidebar(nil)
-        try await wait("back") { closed(panes) == [false, false, false] }
+        try await wait("back, as wide as they were") { closed(panes) == [false, false, false] && edges(panes) == before }
         try await wait("button") { labels(window).contains("Expand") }
     }
 
@@ -61,7 +63,10 @@ struct ExpandTests {
         window.contentViewController = host
         window.setContentSize(NSSize(width: 1200, height: 700))
         window.orderBack(nil)
-        try await wait("button") { labels(window).contains("Expand") }
+        func pages(_ view: NSView) -> MarkedPDFView? { view as? MarkedPDFView ?? view.subviews.lazy.compactMap(pages).first }
+        try await wait("pages") { window.contentView.flatMap(pages)?.document != nil }
+        // The toolbar shows a button a moment before it takes a press.
+        try await Task.sleep(for: .milliseconds(500))
         return window
     }
 
@@ -74,6 +79,9 @@ struct ExpandTests {
 
     /// Sidebar, list, page.
     private func closed(_ panes: NSSplitViewController) -> [Bool] { panes.splitViewItems.map(\.isCollapsed) }
+
+    /// Where the sidebar and the list end.
+    private func edges(_ panes: NSSplitViewController) -> [CGFloat] { panes.splitView.arrangedSubviews.prefix(2).map(\.frame.maxX) }
 
     private func labels(_ window: NSWindow) -> [String] { window.toolbar?.visibleItems?.map(\.label) ?? [] }
 

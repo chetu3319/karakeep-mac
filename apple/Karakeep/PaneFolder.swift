@@ -21,6 +21,10 @@ struct PaneFolder: NSViewRepresentable {
         }
         /// Whether the sidebar was open when the page was expanded, to go back to.
         private var hadSidebar = true
+        /// Where the sidebar and the list ended when the page was expanded.
+        private var dividers: [CGFloat] = []
+        private var isOpening = false
+        private var sidebarLater: Task<Void, Never>?
         private var sidebarWatch: NSKeyValueObservation?
         private weak var panes: NSSplitViewController?
 
@@ -47,22 +51,82 @@ struct PaneFolder: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, self.isExpanded, isOpen else { return }
                     self.hadSidebar = true
-                    self.ended()
+                    // Closed again before it has moved, as the list has to come first. Not from in here, where it is still opening.
+                    Task {
+                        // By the animator, which also stops the slide that has begun.
+                        NSAnimationContext.runAnimationGroup {
+                            $0.duration = 0
+                            self.panes?.splitViewItems[0].animator().isCollapsed = true
+                        }
+                        self.ended()
+                    }
                 }
             }
         }
 
         private func fold(animated: Bool) {
+            sidebarLater?.cancel()
             guard let items = panes?.splitViewItems else { return }
             let sidebar = items[0], list = items[1]
-            if isExpanded { hadSidebar = !sidebar.isCollapsed }
-            let showsSidebar = !isExpanded && hadSidebar
             func set(_ item: NSSplitViewItem, collapsed: Bool) {
                 guard item.isCollapsed != collapsed else { return }
                 if animated { item.animator().isCollapsed = collapsed } else { item.isCollapsed = collapsed }
             }
-            set(list, collapsed: isExpanded)
-            if isExpanded || (animated && showsSidebar) { set(sidebar, collapsed: isExpanded) }
+            if isExpanded {
+                // Pressed again while they were still opening, it goes back to what they were opening to.
+                if !isOpening {
+                    hadSidebar = !sidebar.isCollapsed
+                    dividers = panes?.splitView.arrangedSubviews.prefix(2).map(\.frame.maxX) ?? []
+                }
+                isOpening = false
+                set(list, collapsed: true)
+                set(sidebar, collapsed: true)
+            } else {
+                set(list, collapsed: false)
+                guard animated else { return }
+                isOpening = true
+                // The list reaches under the sidebar. Opened together, it slides out short by the sidebar's width, then jumps.
+                sidebarLater = Task { [weak self] in
+                    await self?.settled(list)
+                    guard let self, !Task.isCancelled else { return }
+                    if hadSidebar {
+                        set(sidebar, collapsed: false)
+                        await settled(list)
+                    }
+                    if !Task.isCancelled { await glide() }
+                    if !Task.isCancelled { isOpening = false }
+                }
+            }
+        }
+
+        /// Back to the widths they had, which they have already unless something stopped them halfway.
+        private func glide() async {
+            guard let split = panes?.splitView, dividers.count == 2 else { return }
+            let from = split.arrangedSubviews.prefix(2).map(\.frame.maxX)
+            // The list's end is set each time too, as the sidebar's pushes it along.
+            let edges = hadSidebar ? [0, 1] : [1]
+            guard edges.contains(where: { abs(from[$0] - dividers[$0]) > 1 }) else { return }
+            for step in 1...12 where !Task.isCancelled {
+                let done = CGFloat(step) / 12, eased = done * done * (3 - 2 * done)
+                for index in edges {
+                    split.setPosition((from[index] + (dividers[index] - from[index]) * eased).rounded(), ofDividerAt: index)
+                }
+                try? await Task.sleep(for: .milliseconds(12))
+            }
+        }
+
+        /// Until the panes have stopped moving, with the list open.
+        private func settled(_ list: NSSplitViewItem) async {
+            var last: [CGFloat] = [], still = 0
+            for _ in 0..<60 where !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+                guard let views = panes?.splitView.arrangedSubviews, views.count == 3 else { return }
+                // The list's own view keeps its width while it slides, so its end is where the page starts.
+                let now = [views[0].frame.maxX, views[2].frame.minX]
+                still = now == last && now[1] >= list.minimumThickness ? still + 1 : 0
+                if still == 2 { return }
+                last = now
+            }
         }
     }
 }
