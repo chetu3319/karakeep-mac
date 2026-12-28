@@ -78,7 +78,7 @@ Applies only to pieces we draw ourselves (Native first, step 3). System controls
 - **Pressed** (it's on): no lip, moved down 2px.
 - **Sunk** (type or choose here): `paper-sunk` with the inset `well` shadow, only for inputs we draw on the reading surface. Search and segmented choices are the system's.
 - **Floating** (over the content): `float`, the only soft shadow. Only the Mac selection toolbar; menus and popovers are the system's.
-- The motifs are Braun's: keys like the ET66 calculator, the dot grille of the T3 radio, a round dial. Use the dot grille (dots at `space-4` pitch) on empty states, the sign-in screen and the app icon. Never put it behind text.
+- The motifs are Braun's: keys like the ET66 calculator, the dot grille of the T3 radio, a round dial. Use the dot grille (dots at `space-4` pitch) on empty states and the sign-in screen. Never put it behind text.
 
 ## Objects
 
@@ -126,7 +126,8 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 - SF Symbols only, at the weight of the text beside them. No custom icon set.
 - Lists show their symbol in a 20pt tile of the list's colour (`on-tile` glyph). Tags show a 6pt dot.
 - The previews in this guide use simple drawn stand-ins for SF Symbols, which can't be shown in a web page.
-- There is no logo yet. The app icon will be designed later from the cover: a signal key with a dot grille. Until then, set the name in plain `sans` bold.
+- The app icon is a bookmark with a hole where a note's dot would be: `paper` on `signal`, and `signal` on `paper-raised` in dark mode. It is one flat shape, so that it reads at 16px and in the system's tinted and clear styles. It is `Karakeep/AppIcon.icon`; open it in Icon Composer to change it.
+- There is no other logo. Set the name in plain `sans` bold.
 
 ## Building it in SwiftUI
 
