@@ -35,7 +35,7 @@ split view has to be asked directly, which is `PaneFolder.swift`.
 
 ## On iPad
 
-The same library, Details, add a link, swipe to delete and keyboard shortcuts as on the Mac. Keys are
+The same library, Details, link and note creation, swipe to delete and keyboard shortcuts as on the Mac. Keys are
 larger. Pull the list down to refresh it, and the person button in the sidebar opens the account.
 Select text on a web page or in a PDF, and the system's own menu starts with the four colours and Note
 (`HighlightEditMenu`). A tap on a dot, or on highlighted words, opens the note over the page
@@ -66,15 +66,26 @@ small site on this Mac, and is skipped unless that is running:
     TEST_RUNNER_WEB_TAB_SITE_PORT=59997 xcodebuild test -project Karakeep.xcodeproj \
       -scheme Karakeep -destination 'platform=macOS' -only-testing:KarakeepTests/LiveSiteTests
 
-## Adding a link
+## Adding a bookmark
 
-**+** over the bookmark list, or File ▸ Add Link… (⌘N), takes a link and the manual list to put it
-in (`AddLinkSheet.swift`). `example.com/page` is taken as https (`LinkAddress`); only http and
-https are saved. The page is asked for its title and icon as soon as a link is pasted (after a
-pause when it is typed), the same way as for the Details page; they are only shown, as Karakeep
-finds its own. A link that is already there is chosen, not saved twice. Karakeep reads the page
-after saving, so the app asks for the bookmark again for about two minutes, until its title,
-picture and tags have arrived.
+Use **+** over the bookmark list or File ▸ Add Bookmark… (⌘N). Write or paste in the same editor
+(`AddBookmarkSheet.swift`). The heading shows what `BookmarkDraft` will save as you type.
+
+- Text alone saves as a note. Without a title, the first line appears in the bookmark list.
+- A single web address saves as a link. `example.com/page` defaults to HTTPS. Words before or
+  after the address become the link's note in Details. Saving the same link again appends
+  new text to its existing note.
+- Two or more addresses save as one note with all the original text and links.
+
+The title is optional. The current manual list is selected by default. Return starts a new
+line and ⌘Return saves. If a link's details or a list request fails after creation, **Retry**
+uses the saved bookmark's ID.
+
+For one link the app fills the title field and looks up the icon after a paste or a pause in typing.
+Your own title takes precedence. A link on its own appears in large type. Adding words or a
+second link switches the editor to body text.
+Karakeep reads the page after saving, so the app asks for the bookmark again for about two
+minutes, until its title, picture and tags have arrived.
 
 ## Deleting a bookmark
 
@@ -184,8 +195,8 @@ on the server too, if it can be reached; a key the person typed in is left alone
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
-or screenshots. The only things the app writes to Karakeep are new links and the list they are put
-in, highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
+or screenshots. The only things the app writes to Karakeep are new bookmarks, their titles, notes and list assignments,
+highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.

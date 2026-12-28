@@ -1,5 +1,6 @@
 import ImageIO
 import KarakeepKit
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,6 +8,12 @@ import UniformTypeIdentifiers
 struct PreviewAPI: KarakeepAPI {
     var result: Result<User, KarakeepError>
     var bookmarks: [Bookmark] = PreviewBookmarks.all
+    private let saved = OSAllocatedUnfairLock(initialState: [Bookmark]())
+    private var allBookmarks: [Bookmark] {
+        let recent = saved.withLock { $0 }
+        let ids = Set(recent.map(\.id))
+        return recent + bookmarks.filter { !ids.contains($0.id) }
+    }
     var libraryError: KarakeepError?
     /// Fails every page but the first.
     var moreError: KarakeepError?
@@ -53,7 +60,7 @@ struct PreviewAPI: KarakeepAPI {
         return PreviewPDF.data(PreviewPDF.pages)
     }
 
-    // Writes succeed and are forgotten.
+    // Highlight writes succeed and are forgotten.
     func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
         if let libraryError { throw libraryError }
         return Highlight(id: UUID().uuidString, bookmarkId: new.bookmarkId, startOffset: new.startOffset,
@@ -77,11 +84,30 @@ struct PreviewAPI: KarakeepAPI {
 
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
         if let libraryError { throw libraryError }
-        if let old = bookmarks.first(where: { $0.webURL == url }) {
+        if let old = allBookmarks.first(where: { $0.webURL == url }) {
             return AddedBookmark(bookmark: old, alreadyExisted: true)
         }
         let new = Bookmark(id: UUID().uuidString, createdAt: .now, content: .link(LinkContent(url: url)))
+        saved.withLock { $0.insert(new, at: 0) }
         return AddedBookmark(bookmark: new, alreadyExisted: false)
+    }
+
+    func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark {
+        if let libraryError { throw libraryError }
+        let note = Bookmark(id: UUID().uuidString, createdAt: .now, title: title, content: .text(TextContent(text: text)))
+        saved.withLock { $0.insert(note, at: 0) }
+        return note
+    }
+
+    func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
+        if let libraryError { throw libraryError }
+        guard var bookmark = allBookmarks.first(where: { $0.id == id }) else { throw .server(status: 404) }
+        bookmark.title = change.title ?? bookmark.title
+        bookmark.note = change.note ?? bookmark.note
+        saved.withLock { [bookmark] in
+            $0.removeAll { $0.id == id }
+            $0.insert(bookmark, at: 0)
+        }
     }
 
     func addBookmark(id: String, toList listID: String) async throws(KarakeepError) {
@@ -90,6 +116,7 @@ struct PreviewAPI: KarakeepAPI {
 
     func deleteBookmark(id: String) async throws(KarakeepError) {
         if let libraryError { throw libraryError }
+        saved.withLock { $0.removeAll { $0.id == id } }
     }
 
     func me() async throws(KarakeepError) -> User {
@@ -101,7 +128,7 @@ struct PreviewAPI: KarakeepAPI {
 
     func stats() async throws(KarakeepError) -> UserStats {
         if let libraryError { throw libraryError }
-        return UserStats(numBookmarks: bookmarks.count, numFavorites: 0, numArchived: 0,
+        return UserStats(numBookmarks: allBookmarks.count, numFavorites: 0, numArchived: 0,
                          numTags: PreviewSidebar.tags.count, numLists: PreviewSidebar.lists.count, numHighlights: 0)
     }
 
@@ -113,13 +140,13 @@ struct PreviewAPI: KarakeepAPI {
     /// Looks in titles only.
     func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
         if let libraryError { throw libraryError }
-        var found = self
-        found.bookmarks = bookmarks.filter { $0.displayTitle.localizedStandardContains(query) }
-        return try await found.page(after: cursor, limit: limit)
+        let found = allBookmarks.filter { $0.displayTitle.localizedStandardContains(query) }
+        return try await page(after: cursor, limit: limit, rows: found)
     }
 
     /// The cursor is the place to go on from. Later pages take a moment, as a server's would.
-    private func page(after cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> {
+    private func page(after cursor: String?, limit: Int, rows: [Bookmark]? = nil) async throws(KarakeepError) -> Page<Bookmark> {
+        let bookmarks = rows ?? allBookmarks
         let start = cursor.flatMap { Int($0) } ?? 0
         if start > 0 {
             try? await Task.sleep(for: .milliseconds(400))

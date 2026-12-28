@@ -44,13 +44,15 @@ struct RuledText: View {
             .background { Rules(pitch: pitch).fill(Color.kk.cardRule) }
     }
 
-    private struct Rules: Shape {
+    struct Rules: Shape {
         let pitch: CGFloat
+        var offset: CGFloat = 0
 
         func path(in rect: CGRect) -> Path {
             var path = Path()
-            for line in 1...max(1, Int((rect.height / pitch).rounded())) {
-                path.addRect(CGRect(x: rect.minX, y: rect.minY + CGFloat(line) * pitch - 1, width: rect.width, height: 1))
+            let first = pitch - offset.truncatingRemainder(dividingBy: pitch)
+            for y in stride(from: first, through: rect.height, by: pitch) {
+                path.addRect(CGRect(x: rect.minX, y: rect.minY + y - 1, width: rect.width, height: 1))
             }
             return path
         }

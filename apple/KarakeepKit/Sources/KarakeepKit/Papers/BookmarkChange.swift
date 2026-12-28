@@ -3,15 +3,17 @@ import Foundation
 /// What to change on a bookmark; only that is sent.
 public struct BookmarkChange: Sendable, Equatable, Encodable {
     public var title: String?
+    public var note: String?
     public var summary: String?
     // Links only: the server refuses these for a file.
     public var description: String?
     public var author: String?
     public var datePublished: Date?
 
-    public init(title: String? = nil, summary: String? = nil, description: String? = nil, author: String? = nil,
-                datePublished: Date? = nil) {
+    public init(title: String? = nil, note: String? = nil, summary: String? = nil, description: String? = nil,
+                author: String? = nil, datePublished: Date? = nil) {
         self.title = title
+        self.note = note
         self.summary = summary
         self.description = description
         self.author = author
@@ -20,11 +22,12 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
 
     public var isEmpty: Bool { self == BookmarkChange() }
 
-    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished }
+    private enum CodingKeys: String, CodingKey { case title, note, summary, description, author, datePublished }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(note, forKey: .note)
         try c.encodeIfPresent(summary, forKey: .summary)
         try c.encodeIfPresent(description, forKey: .description)
         try c.encodeIfPresent(author, forKey: .author)

@@ -28,7 +28,7 @@ struct BookmarkListView: View {
             if !searchText.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await library.search(searchText) }
         }
-        // Choosing a list, or adding a link, ends the search.
+        // Choosing a list, or adding a bookmark, ends the search.
         .onChange(of: library.query) { if $1.isEmpty { searchText = "" } }
         .onChange(of: library.selection) { searchText = "" }
         .alert("“\(library.deleteFailure?.title ?? "")” wasn't deleted.", isPresented: Binding(

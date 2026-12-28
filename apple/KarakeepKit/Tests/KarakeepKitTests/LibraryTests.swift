@@ -77,6 +77,9 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     private var readings: [Bookmark] = []
     private var _filed: [String] = []
     private var _links: [URL] = []
+    private var _notes: [Bookmark] = []
+    private var _changes: [BookmarkChange] = []
+    private var changeError: KarakeepError?
     private var _reads = 0
 
     func setLink(_ r: Result<AddedBookmark, KarakeepError>) { lock.withLock { linkResult = r } }
@@ -87,10 +90,27 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     /// The bookmarks put in lists, as "bookmark>list".
     var filed: [String] { lock.withLock { _filed } }
     var links: [URL] { lock.withLock { _links } }
+    var notes: [Bookmark] { lock.withLock { _notes } }
+    var changes: [BookmarkChange] { lock.withLock { _changes } }
+    func setChangeError(_ error: KarakeepError?) { lock.withLock { changeError = error } }
     var reads: Int { lock.withLock { _reads } }
 
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
         try lock.withLock { _links.append(url); return linkResult }.get()
+    }
+
+    func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark {
+        let note = Bookmark(id: "note", createdAt: .now, title: title, content: .text(TextContent(text: text)))
+        lock.withLock { _notes.append(note) }
+        return note
+    }
+
+    func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
+        let error = lock.withLock {
+            _changes.append(change)
+            return changeError
+        }
+        if let error { throw error }
     }
 
     func addBookmark(id: String, toList list: String) async throws(KarakeepError) {
@@ -474,6 +494,44 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(stub.statsCalls == 2)
     }
 
+    @Test func aMixedDraftAppendsToAnExistingNote() async throws {
+        var old = saved()
+        old.note = "First thought"
+        let (stub, library) = await setUp(existed: true, bookmark: old)
+        let draft = BookmarkDraft(text: "More thoughts\nhttps://example.test/new")
+        try await library.add(draft)
+        #expect(stub.links == [address])
+        #expect(stub.notes.isEmpty)
+        #expect(stub.changes == [BookmarkChange(note: "First thought\n\nMore thoughts")])
+        #expect(library.selectedBookmark?.note == "First thought\n\nMore thoughts")
+    }
+
+    @Test func retryingDetailsAndThenListDoesNotRepeatCompletedWrites() async throws {
+        let (stub, library) = await setUp()
+        stub.setChangeError(.unreachable)
+        stub.setListError(.unreachable)
+        let draft = BookmarkDraft(text: "https://example.test/new\nRead again")
+        do {
+            try await library.add(draft, to: "l1")
+            Issue.record("Expected the details request to fail")
+        } catch {
+            guard case .details = error else { throw error }
+            stub.setChangeError(nil)
+            do {
+                try await library.retry(error, to: "l1")
+                Issue.record("Expected the list request to fail")
+            } catch {
+                guard case .list = error else { throw error }
+                stub.setListError(nil)
+                try await library.retry(error, to: "l1")
+            }
+        }
+        #expect(stub.links == [address])
+        #expect(stub.changes == [BookmarkChange(note: "Read again"), BookmarkChange(note: "Read again")])
+        #expect(stub.filed == ["new>l1", "new>l1"])
+        #expect(library.selectedBookmark?.note == "Read again")
+    }
+
     @Test func fromATagItGoesToAll() async throws {
         let (_, library) = await setUp()
         library.selection = .tag("t1")
@@ -552,21 +610,22 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(library.added == nil)
     }
 
-    @Test func aListFailureLeavesTheSelectionAlone() async throws {
+    @Test func aListFailureCanBeRetriedWithTheSavedLink() async throws {
         let (stub, library) = await setUp()
         stub.setListError(.server(status: 500))
         library.selection = .tag("t1")
         await library.load()
-        await #expect(throws: AddFailure.list(.server(status: 500))) { try await library.add(address, to: "l1") }
-        #expect(AddFailure.list(.server(status: 500)).message
-                == "The link was saved, but couldn't be put in the list. The server had a problem (error 500).")
-        #expect(library.selection == .tag("t1"))
-        #expect(library.selectedBookmarkID == nil)
-
-        // Trying again: the server now has it, which is no news to whoever just saved it.
-        stub.setListError(nil)
-        stub.setLink(.success(AddedBookmark(bookmark: saved(), alreadyExisted: true)))
-        try await library.add(address, to: "l1")
+        do {
+            try await library.add(address, to: "l1")
+            Issue.record("Expected the list request to fail")
+        } catch {
+            #expect(error.message == "The link was saved, but couldn't be put in the list. The server had a problem (error 500).")
+            #expect(library.selection == .tag("t1"))
+            #expect(library.selectedBookmarkID == nil)
+            stub.setListError(nil)
+            try await library.retry(error, to: "l1")
+        }
+        #expect(stub.links == [address])
         #expect(stub.filed == ["new>l1", "new>l1"])
         #expect(library.selection == .list("l1"))
         #expect(library.alreadySaved == nil)
@@ -575,7 +634,8 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
     @Test func aListFailureInAllStillShowsTheLink() async {
         let (stub, library) = await setUp()
         stub.setListError(.unreachable)
-        await #expect(throws: AddFailure.list(.unreachable)) { try await library.add(address, to: "l1") }
+        let result = AddedBookmark(bookmark: saved(), alreadyExisted: false)
+        await #expect(throws: AddFailure.list(result, .unreachable)) { try await library.add(address, to: "l1") }
         #expect(library.selection == .all)
         #expect(library.bookmarks.first?.id == "new")
         #expect(library.selectedBookmarkID == "new")
@@ -652,6 +712,57 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         await library.load()
         #expect(library.manualLists.map(\.list.id) == ["l1", "l2", "l3"])
         #expect(library.manualLists.map(\.depth) == [0, 0, 1])
+    }
+}
+
+@MainActor @Suite struct AddNoteLibraryTests {
+    @Test func multipleLinksSaveAsOneIntactTextBookmark() async throws {
+        let stub = LibraryStub()
+        let library = Library(client: stub)
+        let text = "Compare\nhttps://a.test\nhttps://b.test"
+        try await library.add(BookmarkDraft(text: text, title: "Reading"))
+        #expect(stub.links.isEmpty)
+        #expect(stub.notes.count == 1)
+        #expect(stub.notes.first?.title == "Reading")
+        #expect(stub.notes.first?.content == .text(TextContent(text: text)))
+    }
+
+    @Test func blankNotesAreRejectedBeforeSending() async {
+        let stub = LibraryStub()
+        let library = Library(client: stub)
+        await #expect(throws: AddFailure.emptyNote) { try await library.addNote(text: " \n\t", title: "Title") }
+        #expect(stub.notes.isEmpty)
+    }
+
+    @Test func savingAStandaloneNoteSelectsItAndEndsSearch() async throws {
+        let stub = LibraryStub()
+        let library = Library(client: stub)
+        await library.search("papers")
+        try await library.addNote(text: "A question\n\n  Follow up")
+        #expect(library.query.isEmpty)
+        #expect(library.selectedBookmark?.displayTitle == "A question")
+        #expect(library.selectedBookmark?.content == .text(TextContent(text: "A question\n\n  Follow up")))
+        #expect(stub.filed.isEmpty)
+        #expect(stub.links.isEmpty)
+    }
+
+    @Test func retryingAListFailureFilesTheSavedNoteOnce() async throws {
+        let stub = LibraryStub()
+        let library = Library(client: stub)
+        stub.setListError(.unreachable)
+        do {
+            try await library.addNote(text: "A question", title: "  Ideas  ", to: "l1")
+            Issue.record("Expected the list request to fail")
+        } catch {
+            guard case .list(let result, .unreachable) = error else { throw error }
+            #expect(result.bookmark.title == "Ideas")
+            #expect(library.selectedBookmark == result.bookmark)
+            stub.setListError(nil)
+            try await library.retry(error, to: "l1")
+        }
+        #expect(stub.notes.count == 1)
+        #expect(stub.filed == ["note>l1", "note>l1"])
+        #expect(library.selectedBookmarkID == "note")
     }
 }
 

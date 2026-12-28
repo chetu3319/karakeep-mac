@@ -1,22 +1,34 @@
 import Foundation
 import Observation
 
-/// Why adding a link did not finish.
+/// Why adding a bookmark did not finish.
 public enum AddFailure: Error, Sendable, Equatable {
     /// Nothing was saved.
     case link(KarakeepError)
-    /// The link was saved, but not put in the list.
-    case list(KarakeepError)
+    case note(KarakeepError)
+    case emptyNote
+    case invalidDraft(String)
+    /// Keep the server's ID so a retry only finishes the outstanding work.
+    case details(AddedBookmark, BookmarkChange, KarakeepError)
+    case list(AddedBookmark, KarakeepError)
 
-    public var message: String {
+    public var saved: AddedBookmark? {
         switch self {
-        case .link(let error): Self.explain(error)
-        case .list(let error): "The link was saved, but couldn't be put in the list. \(Self.explain(error))"
+        case .details(let result, _, _), .list(let result, _): result
+        default: nil
         }
     }
 
-    private static func explain(_ error: KarakeepError) -> String {
-        error == .unauthorized ? "This API key isn't allowed to add links." : error.message
+    public var message: String {
+        switch self {
+        case .link(let error): error == .unauthorized ? "This API key isn't allowed to add links." : error.message
+        case .note(let error): error == .unauthorized ? "This API key isn't allowed to add notes." : error.message
+        case .emptyNote: "Write something in the note before saving."
+        case .invalidDraft(let message): message
+        case .details(_, _, let error): "The link was saved, but its details couldn't be updated. \(error.message)"
+        case .list(let result, let error):
+            "The \(result.bookmark.kind == .note ? "note" : "link") was saved, but couldn't be put in the list. \(error.message)"
+        }
     }
 }
 
@@ -90,7 +102,7 @@ public final class Library {
             ?? [added, reading].compactMap(\.self).first { $0.id == selectedBookmarkID }
     }
 
-    /// The lists a link can be put in, in the sidebar's order. Karakeep fills the smart ones itself.
+    /// The lists a bookmark can be put in, in the sidebar's order. Karakeep fills the smart ones itself.
     public var manualLists: [(list: BookmarkList, depth: Int)] {
         func walk(_ nodes: [ListNode], depth: Int) -> [(list: BookmarkList, depth: Int)] {
             nodes.flatMap { node in
@@ -142,8 +154,6 @@ public final class Library {
     private let noticeDuration: Duration
     @ObservationIgnored private var followUps: [Bookmark.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var noticeTimer: Task<Void, Never>?
-    /// Saved here, but not yet put in its list.
-    @ObservationIgnored private var unfiled: Bookmark.ID?
 
     /// - Parameter arxiv: Without one, arXiv is never contacted and nothing is saved about papers.
     public init(client: any KarakeepAPI, arxiv: (any ArxivProviding)? = nil, record: PaperRecord = PaperRecord(),
@@ -205,32 +215,85 @@ public final class Library {
 
     // MARK: Adding
 
-    /// Saves a link, puts it in the list if one is given, and chooses it.
+    /// Save the interpretation shown in the editor, keeping the original text for standalone notes.
+    public func add(_ draft: BookmarkDraft, to list: BookmarkList.ID? = nil) async throws(AddFailure) {
+        if let message = draft.lengthWarning { throw .invalidDraft(message) }
+        switch draft.content {
+        case .note, .multipleLinks:
+            try await addNote(text: draft.text, title: draft.title, to: list)
+        case .link(let url, let note):
+            try await addLink(url, title: Bookmark.clean(draft.title), note: note, to: list)
+        }
+    }
+
     public func add(_ url: URL, to list: BookmarkList.ID? = nil) async throws(AddFailure) {
-        noticeTimer?.cancel()
-        alreadySaved = nil
+        try await addLink(url, title: nil, note: nil, to: list)
+    }
+
+    private func addLink(_ url: URL, title: String?, note: String?, to list: BookmarkList.ID?) async throws(AddFailure) {
+        // Karakeep can replace a previous note on a repeated POST. Get the existing text before writing.
         let result: AddedBookmark
         do throws(KarakeepError) {
             result = try await client.addLink(url)
         } catch {
             throw .link(error)
         }
-        let bookmark = result.bookmark
-        // One saved a moment ago, whose list failed, is not news to whoever saved it.
-        let wasThere = result.alreadyExisted && bookmark.id != unfiled
+        let old = result.bookmark.note
+        var change = BookmarkChange(title: title == result.bookmark.title ? nil : title)
+        if let note, Bookmark.clean(old) != note, old?.hasSuffix("\n\n" + note) != true {
+            change.note = old.flatMap { Bookmark.clean($0) == nil ? nil : $0 + "\n\n" + note } ?? note
+            if let combined = change.note, combined.utf16.count > 50_000 {
+                throw .invalidDraft("This link's existing note has room for \(max(0, 50_000 - (old?.utf16.count ?? 0) - 2)) more characters.")
+            }
+        }
+        try await finishAdding(result, change: change, to: list)
+    }
+
+    /// Saves the text as written, with the first line used for display when there is no title.
+    public func addNote(text: String, title: String? = nil, to list: BookmarkList.ID? = nil) async throws(AddFailure) {
+        guard Bookmark.clean(text) != nil else { throw .emptyNote }
+        let note: Bookmark
+        do throws(KarakeepError) {
+            note = try await client.addNote(text: text, title: Bookmark.clean(title))
+        } catch {
+            throw .note(error)
+        }
+        try await finishAdding(AddedBookmark(bookmark: note, alreadyExisted: false), to: list)
+    }
+
+    public func retry(_ failure: AddFailure, to list: BookmarkList.ID?) async throws(AddFailure) {
+        switch failure {
+        case .details(let result, let change, _): try await finishAdding(result, change: change, to: list)
+        case .list(let result, _): try await finishAdding(result, to: list)
+        default: throw failure
+        }
+    }
+
+    private func finishAdding(_ result: AddedBookmark, change: BookmarkChange = BookmarkChange(),
+                              to list: BookmarkList.ID?) async throws(AddFailure) {
+        noticeTimer?.cancel()
+        alreadySaved = nil
+        var bookmark = result.bookmark
+        if !change.isEmpty {
+            do throws(KarakeepError) {
+                try await client.updateBookmark(id: bookmark.id, change)
+            } catch {
+                if selection == .all { show(bookmark, in: nil) }
+                throw .details(result, change, error)
+            }
+            bookmark.title = change.title ?? bookmark.title
+            bookmark.note = change.note ?? bookmark.note
+        }
         if let list {
             do throws(KarakeepError) {
                 try await client.addBookmark(id: bookmark.id, toList: list)
             } catch {
-                if !result.alreadyExisted { unfiled = bookmark.id }
-                // The selection does not move under the open sheet.
                 if selection == .all { show(bookmark, in: nil) }
-                throw .list(error)
+                throw .list(AddedBookmark(bookmark: bookmark, alreadyExisted: result.alreadyExisted), error)
             }
         }
-        unfiled = nil
         show(bookmark, in: list)
-        if wasThere { notice(bookmark.id) }
+        if result.alreadyExisted { notice(bookmark.id) }
     }
 
     private func show(_ bookmark: Bookmark, in list: BookmarkList.ID?) {
@@ -258,7 +321,7 @@ public final class Library {
         }
     }
 
-    /// Asks for a new link again until Karakeep has read the page and tagged it.
+    /// Asks for a new bookmark again until Karakeep has read the page and tagged it.
     private func follow(_ bookmark: Bookmark) {
         followUps[bookmark.id]?.cancel()
         // Held weakly between waits, so signing out ends it.

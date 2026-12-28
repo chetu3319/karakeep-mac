@@ -1,6 +1,6 @@
 import Foundation
 
-/// A saved link, and whether it was in the library before.
+/// A saved bookmark, and whether it was in the library before.
 public struct AddedBookmark: Sendable, Equatable {
     public let bookmark: Bookmark
     public let alreadyExisted: Bool
@@ -34,6 +34,8 @@ public protocol KarakeepAPI: Sendable {
     func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError)
     /// Saves a link. One that is already there is not saved twice.
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark
+    /// Saves a standalone text bookmark.
+    func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark
     /// Puts a bookmark in a manual list.
     func addBookmark(id: String, toList listID: String) async throws(KarakeepError)
     /// Deletes a bookmark for good, with its highlights and files.
@@ -42,7 +44,7 @@ public protocol KarakeepAPI: Sendable {
     func revokeKey(id: String) async throws(KarakeepError)
 }
 
-/// A client that keeps no papers, searches nothing, or saves or deletes no links, refuses these.
+/// A client that keeps no papers, searches nothing, or saves or deletes no bookmarks, refuses these.
 extension KarakeepAPI {
     public func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> { throw .server(status: 501) }
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
@@ -50,12 +52,13 @@ extension KarakeepAPI {
     public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String { throw .server(status: 501) }
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
+    public func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func deleteBookmark(id: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func revokeKey(id: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
-/// Karakeep client. It reads, and it writes only new links and the list they go in, highlights, the details and PDF of
+/// Karakeep client. It reads, and it writes only new links and notes and the list they go in, highlights, the details and PDF of
 /// arXiv papers, the deleting of a bookmark, and the ending of its own key.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
@@ -191,9 +194,19 @@ public struct KarakeepClient: KarakeepAPI {
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
         struct Reply: Decodable { let alreadyExists: Bool? }
         let body = ["type": "link", "url": url.absoluteString]
-        let data = try await send(try request(method: "POST", path: "/api/v1/bookmarks", body: body))
+        let data = try await createBookmark(body)
         return AddedBookmark(bookmark: try decode(Bookmark.self, from: data),
                              alreadyExisted: try decode(Reply.self, from: data).alreadyExists ?? false)
+    }
+
+    public func addNote(text: String, title: String? = nil) async throws(KarakeepError) -> Bookmark {
+        var body = ["type": "text", "text": text]
+        body["title"] = Bookmark.clean(title)
+        return try decode(Bookmark.self, from: try await createBookmark(body))
+    }
+
+    private func createBookmark(_ body: [String: String]) async throws(KarakeepError) -> Data {
+        try await send(try request(method: "POST", path: "/api/v1/bookmarks", body: body))
     }
 
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) {
