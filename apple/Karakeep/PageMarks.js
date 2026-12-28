@@ -243,6 +243,8 @@
   // ── Painting ──
 
   const NAME = 'karakeep-'
+  /** Not one of the marks, so that painting them again leaves it. */
+  const FLASH = 'karakeepflash'
   let sheet = null
 
   function buildSheet(style) {
@@ -256,6 +258,9 @@
       // Not saved yet: dashes above and below, and no colour.
       rules.push(`::highlight(${NAME}pending-${shade}) { text-decoration: underline overline dashed ${style.note[shade]} 1.5px;
         text-underline-offset: 3px }`)
+    }
+    for (const shade of ['light', 'dark']) {
+      rules.push(`::highlight(${FLASH}-${shade}) { background-color: color-mix(in srgb, ${style.ink[shade]} 16%, transparent) }`)
     }
     sheet = new CSSStyleSheet()
     sheet.replaceSync(rules.join('\n'))
@@ -322,6 +327,7 @@
       .map((item) => ({ item, ranges: rangesFor(found.get(item.id), page.nodes) }))
       .filter((mark) => mark.ranges.length)
     paint()
+    bring()
     reportNow()
     job.cost = performance.now() - began
   }
@@ -484,6 +490,58 @@
     reportNow()
   }
 
+  // ── Going to a mark ──
+
+  /** The mark to bring into view. Kept there for a few seconds, as what loads above it pushes it away, or until the reader does something. */
+  let sought = null
+
+  function seek(id) {
+    clearTimeout(sought?.timer)
+    sought = { id, until: Infinity, timer: null }
+    giveUpLater()
+    bring()
+  }
+
+  function giveUpLater() {
+    const mine = sought
+    mine.timer = setTimeout(() => {
+      if (sought !== mine || mine.until !== Infinity) return
+      if (document.readyState !== 'complete') giveUpLater()
+      // It may still come, and is then gone to.
+      else post({ type: 'sought', id: mine.id, found: false })
+    }, 6_000)
+  }
+
+  function bring() {
+    if (!sought) return
+    if (performance.now() > sought.until) { sought = null; return }
+    const ranges = job?.marks.find((mark) => mark.item.id === sought.id)?.ranges
+    const element = ranges?.[0].startContainer.parentElement
+    if (!element || innerHeight < 50) return
+    /** How far its first line is from where the eye goes first, a little above the middle. */
+    const away = () => {
+      const box = [...ranges[0].getClientRects()].find((r) => r.width >= 1 && r.height >= 1)
+      return box ? box.top + box.height / 2 - innerHeight * 0.4 : 0
+    }
+    if (Math.abs(away()) > 40) {
+      // This also scrolls any box it is in.
+      element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      scrollBy({ top: away(), behavior: 'instant' })
+    }
+    if (sought.until !== Infinity) return
+    sought.until = performance.now() + 5_000
+    post({ type: 'sought', id: sought.id, found: true })
+    const name = `${FLASH}-${hasLightText(element) ? 'dark' : 'light'}`
+    const flash = new Highlight(...ranges)
+    flash.priority = 1
+    CSS.highlights.set(name, flash)
+    setTimeout(() => { if (CSS.highlights.get(name) === flash) CSS.highlights.delete(name) }, 900)
+  }
+
+  for (const kind of ['wheel', 'pointerdown', 'keydown']) {
+    window.addEventListener(kind, (event) => { if (event.isTrusted) sought = null }, { capture: true, passive: true })
+  }
+
   // ── The dots ──
 
   // One element beside the page's body holds them all, so no text is split or moved, and the page's own scripts find
@@ -602,7 +660,7 @@
   }
   document.addEventListener('DOMContentLoaded', () => {
     // Pictures arriving push the text down without changing the DOM.
-    const sizes = new ResizeObserver(report)
+    const sizes = new ResizeObserver(() => { bring(); report() })
     sizes.observe(document.documentElement)
     sizes.observe(document.body)
   })
@@ -729,7 +787,7 @@
     }, { capture: true, passive: true })
   }
 
-  window.karakeepMarks = { apply, clear, follow, take, markAt, tapAt: (x, y) => tapAt(x, y, document.elementFromPoint(x, y)), dots: () => [...dots].map(([id, dot]) => ({ id, hidden: dot.hidden, box: dot.getBoundingClientRect().toJSON() })), found: () => job?.marks.length ?? 0,
+  window.karakeepMarks = { apply, clear, follow, seek, take, markAt, tapAt: (x, y) => tapAt(x, y, document.elementFromPoint(x, y)), dots: () => [...dots].map(([id, dot]) => ({ id, hidden: dot.hidden, box: dot.getBoundingClientRect().toJSON() })), found: () => job?.marks.length ?? 0,
     passes: () => job?.passes ?? 0 }
   post({ type: 'ready' })
   // Until then the web view would only show white.

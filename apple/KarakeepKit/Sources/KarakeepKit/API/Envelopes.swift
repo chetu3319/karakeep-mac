@@ -15,6 +15,11 @@ struct ListsEnvelope: Decodable {
     let lists: [BookmarkList]
 }
 
+struct AllHighlightsEnvelope: Decodable {
+    let highlights: [QuotedHighlight]
+    let nextCursor: String?
+}
+
 struct HighlightsEnvelope: Decodable {
     let highlights: [Highlight]
 }

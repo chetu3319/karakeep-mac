@@ -42,6 +42,11 @@ public struct KeyButtonStyle: ButtonStyle {
         let fill: Fill
 
         private static let lip: CGFloat = 2
+        #if os(macOS)
+        private static let labelHeight: CGFloat = 20
+        #else
+        private static let labelHeight: CGFloat = 26
+        #endif
 
         var body: some View {
             let small = controlSize == .small || controlSize == .mini
@@ -51,10 +56,8 @@ public struct KeyButtonStyle: ButtonStyle {
             configuration.label
                 .font(small ? .kk.caption : .kk.headline)
                 .foregroundStyle(!isEnabled ? Color.kk.inkMuted : inkColor)
-                #if os(iOS)
                 // Symbols differ in height, which would show between keys side by side.
-                .frame(minHeight: small ? nil : 26)
-                #endif
+                .frame(minHeight: small ? nil : Self.labelHeight)
                 .padding(.horizontal, KeyButtonStyle.padding(small: small).across)
                 .padding(.vertical, KeyButtonStyle.padding(small: small).down)
                 .background {

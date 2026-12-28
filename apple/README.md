@@ -57,7 +57,7 @@ Not yet: an app icon. The app is for Mac and iPad only, and new work is for both
     cd KarakeepKit
     swift test
 
-Tests never touch the network or the real Keychain service.
+Tests never touch the network or the app's own Keychain item (`SharedKeyTests` uses another name, and made-up keys).
 
 `LiveSiteTests` loads real pages (redirects, downloads, sign-ins, a crash) from a
 small site on this Mac, and is skipped unless that is running:
@@ -86,6 +86,24 @@ Your own title takes precedence. A link on its own appears in large type. Adding
 second link switches the editor to body text.
 Karakeep reads the page after saving, so the app asks for the bookmark again for about two
 minutes, until its title, picture and tags have arrived.
+
+## Saving from other apps
+
+Share ▸ Karakeep in Safari, or in any app that shares a web link, shows a form for that one link and saves it without opening
+the app. It is an app extension (`KarakeepShare/`), a program of its own that the system starts, so it has only what it is
+given: `LinkForm.swift` and the few files it uses are in both targets (the project's exception list names them), and
+`LinkSaver` in the package saves. It tells a running app that something was saved (`SavedElsewhere`), which then brings
+its list up to date without moving it.
+
+On the Mac it may first have to be switched on, in System Settings ▸ General ▸ Login Items & Extensions ▸ Sharing.
+
+It reads the key and the server's address from the app's Keychain item (`KeychainCredentialStore`), so there is no app
+group. On the Mac the item names the app and its extension as the programs that may read it. A shared keychain group would
+need a provisioning profile, which on a free developer account runs out after seven days, and the app would then not open.
+On iPad an app always has a profile, so there it is a keychain group (`Karakeep-iOS.entitlements`). A key saved by an
+earlier version is shared the next time the app opens.
+
+To build a second copy beside the real one, give it another id: `xcodebuild … KARAKEEP_ID=com.example.copy`.
 
 ## Deleting a bookmark
 
@@ -193,10 +211,10 @@ own mobile app does), which makes an API key called "Karakeep for Mac" or "Karak
 random letters. The password is not kept, and redirects are not followed with it. Signing out ends that key
 on the server too, if it can be reached; a key the person typed in is left alone.
 
-The API key is stored only in the Keychain (service `com.chetu3319.karakeep`).
+The API key is stored only in the Keychain (service `com.chetu3319.karakeep`), where the app and its Share button can read it.
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
-or screenshots. The only things the app writes to Karakeep are new bookmarks, their titles, notes and list assignments,
-highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
+or screenshots. The only things the app writes to Karakeep are new bookmarks, bookmarks' titles, notes, tags and lists,
+whether one is a favourite or archived, highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.

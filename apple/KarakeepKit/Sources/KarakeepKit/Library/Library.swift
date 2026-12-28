@@ -32,13 +32,37 @@ public enum AddFailure: Error, Sendable, Equatable {
     }
 }
 
-/// A bookmark that could not be deleted, and is listed again.
-public struct DeleteFailure: Sendable, Equatable {
+/// Something that could not be done to a bookmark, which is as it was again.
+public struct ActionFailure: Sendable, Equatable {
+    public enum Action: Sendable, Equatable {
+        case delete, favourite, unfavourite, archive, unarchive, note, open
+        /// By the name of the tag or list.
+        case add(to: String), remove(from: String), tag(String), untag(String)
+    }
+
+    public let action: Action
     public let title: String
     public let error: KarakeepError
 
+    public var heading: String {
+        switch action {
+        case .delete: "“\(title)” wasn't deleted."
+        case .favourite: "“\(title)” wasn't added to Favourites."
+        case .unfavourite: "“\(title)” wasn't removed from Favourites."
+        case .archive: "“\(title)” wasn't archived."
+        case .unarchive: "“\(title)” wasn't taken out of the Archive."
+        case .note: "The note on “\(title)” wasn't saved."
+        case .open: "“\(title)” couldn't be opened."
+        case .add(let list): "“\(title)” wasn't added to “\(list)”."
+        case .remove(let list): "“\(title)” wasn't removed from “\(list)”."
+        case .tag(let tag): "“\(title)” wasn't tagged “\(tag)”."
+        case .untag(let tag): "The tag “\(tag)” wasn't removed from “\(title)”."
+        }
+    }
+
     public var message: String {
-        error == .unauthorized ? "This API key isn't allowed to delete bookmarks." : error.message
+        guard error == .unauthorized, action != .open else { return error.message }
+        return "This API key isn't allowed to \(action == .delete ? "delete" : "change") bookmarks."
     }
 }
 
@@ -60,6 +84,7 @@ public final class Library {
         didSet {
             guard selection != oldValue else { return }
             selectedBookmarkID = nil
+            selectedHighlight = nil
             empty()
         }
     }
@@ -74,16 +99,37 @@ public final class Library {
     private var listed: [Bookmark] = []
     /// Being deleted, or gone. An id is never used again, so these are kept.
     private var deleted: Set<Bookmark.ID> = []
-    /// Set when a delete fails; whoever shows it sets it back to nil.
-    public var deleteFailure: DeleteFailure?
+    /// Being marked a favourite or archived, or the other way.
+    @ObservationIgnored private var marking: Set<Bookmark.ID> = []
+    /// The last change sent for each bookmark. The next waits for it, so they arrive in the order they were made.
+    @ObservationIgnored private var writing: [Bookmark.ID: Task<Void, Never>] = [:]
+    /// The manual lists each bookmark is in, once asked for.
+    private var memberships: [Bookmark.ID: Set<BookmarkList.ID>] = [:]
+    /// Goes up with every change to a bookmark's lists.
+    @ObservationIgnored private var membershipEdits: [Bookmark.ID: Int] = [:]
+    /// Notes the server refused, to be tried again.
+    private var unsavedNotes: [Bookmark.ID: String] = [:]
+    /// Set when a delete or a mark fails; whoever shows it sets it back to nil.
+    public var actionFailure: ActionFailure?
+    /// All but the archived ones.
     public private(set) var total: Int?
+    public private(set) var favouriteCount: Int?
+    public private(set) var archivedCount: Int?
+    public private(set) var highlightCount: Int?
     public private(set) var nextCursor: String?
     public var selectedBookmarkID: Bookmark.ID? {
         didSet {
             if selectedBookmarkID != alreadySaved { alreadySaved = nil }
             if selectedBookmarkID != reading?.id { reading = nil }
+            if selectedBookmarkID != selectedHighlight?.highlight.bookmarkId { selectedHighlight = nil }
+            if selectedBookmarkID != jump?.bookmarkID { jump = nil }
         }
     }
+    /// The one chosen in the list of all highlights. Its bookmark is chosen too once that has arrived.
+    public private(set) var selectedHighlight: QuotedHighlight?
+    /// Where the open bookmark's page or file is to go. Whoever shows that takes it with `takeJump(in:)`.
+    public private(set) var jump: HighlightJump?
+    @ObservationIgnored private var jumps = 0
     /// The chosen bookmark, when it was further down than the page a reload brought.
     private var reading: Bookmark?
     /// The bookmark added last.
@@ -103,20 +149,19 @@ public final class Library {
     }
 
     /// The lists a bookmark can be put in, in the sidebar's order. Karakeep fills the smart ones itself.
-    public var manualLists: [(list: BookmarkList, depth: Int)] {
-        func walk(_ nodes: [ListNode], depth: Int) -> [(list: BookmarkList, depth: Int)] {
-            nodes.flatMap { node in
-                (node.list.type == "manual" ? [(node.list, depth)] : []) + walk(node.children, depth: depth + 1)
-            }
-        }
-        return walk(lists, depth: 0)
-    }
+    public var manualLists: [(list: BookmarkList, depth: Int)] { allLists.filter(\.list.takesBookmarks) }
+
+    /// Every list in the sidebar's order, and how deep it is there.
+    public var allLists: [(list: BookmarkList, depth: Int)] { ListNode.flat(lists) }
 
     /// The name of what is listed.
     public var title: String {
         guard listedQuery.isEmpty else { return "Results" }
         return switch selection {
         case .all: "All bookmarks"
+        case .favourites: "Favourites"
+        case .archive: "Archive"
+        case .highlights: "Highlights"
         case .list(let id): listNames[id] ?? ""
         case .tag(let id): tags.first { $0.id == id }?.name ?? ""
         }
@@ -128,6 +173,9 @@ public final class Library {
         guard listedQuery.isEmpty else { return hasMore ? nil : bookmarks.count }
         return switch selection {
         case .all: total
+        case .favourites: favouriteCount
+        case .archive: archivedCount
+        case .highlights: highlightCount
         case .tag(let id): tags.first { $0.id == id }?.numBookmarks
         // The server gives lists no count, so it is known only once every bookmark has arrived.
         case .list: hasPage && !hasMore ? bookmarks.count : nil
@@ -136,6 +184,7 @@ public final class Library {
 
     /// What is known of the arXiv papers among the bookmarks.
     public let papers: Papers
+    public let allHighlights: AllHighlights
 
     private let client: any KarakeepAPI
     private var listNames: [BookmarkList.ID: String] = [:]
@@ -162,6 +211,7 @@ public final class Library {
         self.client = client
         self.followUpDelays = followUpDelays
         self.noticeDuration = noticeDuration
+        allHighlights = AllHighlights(client: client)
         papers = Papers(client: client, arxiv: arxiv, record: record)
         papers.changed = { [weak self] in self?.replace($0) }
     }
@@ -313,6 +363,15 @@ public final class Library {
         follow(bookmark)
     }
 
+    /// Brings in what the Share button saved. Neither the choice nor the place in the list moves.
+    public func loadSavedElsewhere() async {
+        let known = Set(listed.map(\.id))
+        await load(keepsRest: true)
+        guard phase == .loaded, selection == .all, listedQuery.isEmpty else { return }
+        // Karakeep is likely still reading the page of one saved just now.
+        for bookmark in listed.prefix(5) where !known.contains(bookmark.id) { follow(bookmark) }
+    }
+
     private func notice(_ id: Bookmark.ID) {
         alreadySaved = id
         noticeTimer = Task { [weak self, noticeDuration] in
@@ -357,14 +416,215 @@ public final class Library {
             try await client.deleteBookmark(id: bookmark.id)
         } catch {
             deleted.remove(bookmark.id)
-            deleteFailure = DeleteFailure(title: bookmark.displayTitle, error: error)
+            actionFailure = ActionFailure(action: .delete, title: bookmark.displayTitle, error: error)
             return
         }
+        allHighlights.removed(allOf: bookmark.id)
         followUps.removeValue(forKey: bookmark.id)?.cancel()
         if added?.id == bookmark.id { added = nil }
         // The total and the tags' counts have changed, and a full page has room for one more.
         hasTags = false
         await load(keepsRest: true)
+    }
+
+    // MARK: Marking
+
+    /// Shows at once, and is undone if the server refuses it. Until it has answered, the bookmark takes no other mark.
+    public func setFavourite(_ bookmark: Bookmark, _ favourited: Bool) async {
+        await mark(bookmark, as: bookmark.with(favourited: favourited), BookmarkChange(favourited: favourited),
+                   favourited ? .favourite : .unfavourite)
+    }
+
+    /// An archived one leaves All, and stays in its lists and under its tags. If it is open, it stays open.
+    public func setArchived(_ bookmark: Bookmark, _ archived: Bool) async {
+        await mark(bookmark, as: bookmark.with(archived: archived), BookmarkChange(archived: archived),
+                   archived ? .archive : .unarchive)
+    }
+
+    private func mark(_ old: Bookmark, as new: Bookmark, _ change: BookmarkChange, _ action: ActionFailure.Action) async {
+        guard old != new, marking.insert(old.id).inserted else { return }
+        defer { marking.remove(old.id) }
+        let client = client
+        func marked(_ bookmark: Bookmark, as other: Bookmark) -> Bookmark {
+            bookmark.with(favourited: other.favourited, archived: other.archived)
+        }
+        await edit(old, action, to: { marked($0, as: new) }, back: { marked($0, as: old) }) { () async throws(KarakeepError) in
+            try await client.updateBookmark(id: old.id, change)
+        }
+    }
+
+    // MARK: Note, tags and lists
+
+    /// An empty note takes it away. One the server refuses is kept, for `unsavedNote(of:)`.
+    public func setNote(_ bookmark: Bookmark, _ text: String) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = bookmark.id
+        let before = latest(bookmark).note ?? ""
+        unsavedNotes[id] = nil
+        guard text != before, !deleted.contains(id) else { return }
+        let client = client
+        let saved = await edit(bookmark, .note, to: { $0.with(note: text) },
+                               // Only its own words: another may have been written since.
+                               back: { $0.note == text ? $0.with(note: before) : $0 }) { () async throws(KarakeepError) in
+            try await client.updateBookmark(id: id, BookmarkChange(note: text))
+        }
+        if !saved { unsavedNotes[id] = text }
+    }
+
+    public func unsavedNote(of id: Bookmark.ID) -> String? { unsavedNotes[id] }
+
+    /// Gives the bookmark a tag; one from `TagRef(named:)` is made if there is none.
+    public func addTag(_ tag: TagRef, to bookmark: Bookmark) async {
+        // A name there is already is that tag, not a second one.
+        let tag = tags.first { $0.id == tag.id || $0.name == tag.name }.map { TagRef(id: $0.id, name: $0.name) } ?? tag
+        guard !latest(bookmark).tags.contains(where: { $0.id == tag.id }) else { return }
+        let client = client
+        var id: String?
+        let saved = await edit(bookmark, .tag(tag.name), to: { $0.with(tags: $0.tags + [tag]) },
+                               back: { $0.with(tags: $0.tags.filter { $0.id != tag.id }) }) { () async throws(KarakeepError) in
+            id = try await client.addTag(tag.choice, toBookmark: bookmark.id)
+        }
+        guard saved, tag.isUnsaved else { return }
+        if let id {
+            let now = latest(bookmark)
+            show(now.with(tags: now.tags.map { $0.id == tag.id ? TagRef(id: id, name: tag.name) : $0 }), for: now)
+        }
+        if let newTags = try? await client.tags() { tags = newTags.sorted(by: Self.precedes) }
+    }
+
+    public func removeTag(_ tag: TagRef, from bookmark: Bookmark) async {
+        guard let place = latest(bookmark).tags.firstIndex(where: { $0.id == tag.id }) else { return }
+        let client = client
+        await edit(bookmark, .untag(tag.name), to: { $0.with(tags: $0.tags.filter { $0.id != tag.id }) },
+                   back: { now in
+                       guard !now.tags.contains(where: { $0.id == tag.id }) else { return now }
+                       var tags = now.tags
+                       tags.insert(tag, at: min(place, tags.count))
+                       return now.with(tags: tags)
+                   }) { () async throws(KarakeepError) in
+            try await client.removeTag(tag.choice, fromBookmark: bookmark.id)
+        }
+    }
+
+    /// The manual lists a bookmark is in, or nil until `loadLists(of:)` has found out.
+    public func listIDs(of id: Bookmark.ID) -> Set<BookmarkList.ID>? { memberships[id] }
+
+    public func loadLists(of id: Bookmark.ID) async throws(KarakeepError) {
+        let edits = membershipEdits[id]
+        let found = try await client.lists(ofBookmark: id)
+        // Asked before a change made here, so it doesn't know of it.
+        guard edits == membershipEdits[id] else { return }
+        memberships[id] = Set(found.map(\.id))
+    }
+
+    /// Puts a bookmark in a list or takes it out. Does nothing until its lists are known.
+    public func set(_ bookmark: Bookmark, in list: BookmarkList, _ isIn: Bool) async {
+        let id = bookmark.id
+        guard let lists = memberships[id], lists.contains(list.id) != isIn else { return }
+        func put(_ isIn: Bool) {
+            membershipEdits[id, default: 0] += 1
+            if isIn { memberships[id]?.insert(list.id) } else { memberships[id]?.remove(list.id) }
+        }
+        put(isIn)
+        let client = client
+        let saved = await edit(bookmark, isIn ? .add(to: list.name) : .remove(from: list.name), to: { $0 }, back: { $0 },
+                               leaves: isIn ? nil : list.id) { () async throws(KarakeepError) in
+            if isIn {
+                try await client.addBookmark(id: id, toList: list.id)
+            } else {
+                try await client.removeBookmark(id: id, fromList: list.id)
+            }
+        }
+        if !saved { put(!isIn) }
+        // The list on screen has one more, wherever its order puts it.
+        if saved, isIn, selection == .list(list.id), listedQuery.isEmpty { await load(keepsRest: true) }
+    }
+
+    // MARK: Changing
+
+    /// Shows a change at once, then sends it, after any others to the same bookmark. If the server refuses, `back` undoes it.
+    /// - Parameter list: One it is taken out of.
+    /// - Returns: Whether it was saved.
+    @discardableResult
+    private func edit(_ bookmark: Bookmark, _ action: ActionFailure.Action, to: (Bookmark) -> Bookmark,
+                      back: (Bookmark) -> Bookmark, leaves list: BookmarkList.ID? = nil,
+                      send: @escaping () async throws(KarakeepError) -> Void) async -> Bool {
+        let id = bookmark.id
+        let old = latest(bookmark)
+        let place = listed.firstIndex { $0.id == id }
+        let current = generation
+        let new = to(old)
+        show(new, for: old, leaves: list)
+
+        let previous = writing[id]
+        var failure: KarakeepError?
+        let write = Task {
+            await previous?.value
+            do throws(KarakeepError) { try await send() } catch { failure = error }
+        }
+        writing[id] = write
+        await write.value
+        if writing[id] == write { writing[id] = nil }
+
+        if let failure {
+            let now = latest(new)
+            let undone = back(now)
+            show(undone, for: now)
+            // Its row had gone. A list loaded since has it if it should.
+            if let place, current == generation, !listed.contains(where: { $0.id == id }) {
+                listed.insert(undone, at: min(place, listed.count))
+            }
+            actionFailure = ActionFailure(action: action, title: old.displayTitle, error: failure)
+        }
+        // A list asked for before the server knew would bring the old one back.
+        if current != generation || (failure == nil && phase == .loading) { await load(keepsRest: true) }
+        return failure == nil
+    }
+
+    /// As it is now, wherever it is held.
+    private func latest(_ bookmark: Bookmark) -> Bookmark {
+        listed.first { $0.id == bookmark.id }
+            ?? [reading, added].compactMap(\.self).first { $0.id == bookmark.id }
+            ?? bookmark
+    }
+
+    /// Changes the bookmark wherever it is held, and the counts, and takes it out of a list it no longer belongs in.
+    private func show(_ new: Bookmark, for old: Bookmark, leaves list: BookmarkList.ID? = nil) {
+        let isOpen = selectedBookmarkID == new.id
+        func changed(_ rows: [Bookmark]) -> [Bookmark] {
+            rows.map { $0.id == new.id ? new : $0 }
+        }
+        func leaves(_ row: Bookmark) -> Bool {
+            guard row.id == new.id else { return false }
+            return switch selection {
+            case .all: new.archived
+            case .favourites: !new.favourited
+            case .archive: !new.archived
+            case .highlights: false
+            case .list(let id): id == list
+            case .tag(let id): old.tags.contains { $0.id == id } && !new.tags.contains { $0.id == id }
+            }
+        }
+        if added?.id == new.id { added = new }
+        if isOpen { reading = new }
+        if listedQuery.isEmpty {
+            listed = changed(listed).filter { !leaves($0) }
+        } else {
+            listed = changed(listed)
+            if let before = beforeSearch { beforeSearch = (changed(before.listed).filter { !leaves($0) }, before.nextCursor) }
+        }
+        let favourites = (new.favourited ? 1 : 0) - (old.favourited ? 1 : 0)
+        let archived = (new.archived ? 1 : 0) - (old.archived ? 1 : 0)
+        favouriteCount = favouriteCount.map { max(0, $0 + favourites) }
+        archivedCount = archivedCount.map { max(0, $0 + archived) }
+        total = total.map { max(0, $0 - archived) }
+        if new.tags != old.tags {
+            // Counted in place: the sidebar's order waits for the next load.
+            tags = tags.map { tag in
+                let change = (new.tags.contains { $0.id == tag.id } ? 1 : 0) - (old.tags.contains { $0.id == tag.id } ? 1 : 0)
+                return change == 0 ? tag : Tag(id: tag.id, name: tag.name, numBookmarks: tag.numBookmarks.map { max(0, $0 + change) })
+            }
+        }
     }
 
     /// Selects a tag the sidebar knows; any other id changes nothing.
@@ -386,15 +646,58 @@ public final class Library {
     }
 
     public func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
-        try await client.createHighlight(new)
+        let made = try await client.createHighlight(new)
+        allHighlights.made(made, on: [selectedBookmark].compactMap(\.self).first { $0.id == new.bookmarkId })
+        highlightCount = highlightCount.map { $0 + 1 }
+        return made
     }
 
     public func updateHighlight(id: Highlight.ID, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
-        try await client.updateHighlight(id: id, change)
+        let changed = try await client.updateHighlight(id: id, change)
+        allHighlights.changed(changed)
+        return changed
     }
 
     public func deleteHighlight(id: Highlight.ID) async throws(KarakeepError) {
         try await client.deleteHighlight(id: id)
+        allHighlights.removed(id)
+        if selectedHighlight?.id == id { selectedHighlight = nil }
+        highlightCount = highlightCount.map { max(0, $0 - 1) }
+    }
+
+    /// Opens the bookmark a highlight is on, there. The one that is open stays until the other has arrived. Nil closes it.
+    public func open(_ item: QuotedHighlight?) async {
+        guard let item else {
+            selectedBookmarkID = nil
+            selectedHighlight = nil
+            return
+        }
+        selectedHighlight = item
+        let id = item.highlight.bookmarkId
+        if selectedBookmarkID != id {
+            let bookmark: Bookmark
+            do throws(KarakeepError) {
+                bookmark = try await client.bookmark(id: id)
+            } catch {
+                guard selectedHighlight?.id == item.id else { return }
+                selectedHighlight = nil
+                actionFailure = ActionFailure(action: .open, title: item.source, error: error)
+                return
+            }
+            // Another may have been chosen, or its bookmark deleted.
+            guard selectedHighlight?.id == item.id, !deleted.contains(id) else { return }
+            selectedBookmarkID = id
+            reading = bookmark
+        }
+        jumps += 1
+        jump = HighlightJump(highlightID: item.id, bookmarkID: id, number: jumps)
+    }
+
+    /// The highlight to go to in this bookmark, once.
+    public func takeJump(in bookmark: Bookmark.ID) -> Highlight.ID? {
+        guard let jump, jump.bookmarkID == bookmark else { return nil }
+        self.jump = nil
+        return jump.highlightID
     }
 
     /// Loads stats, lists, tags and the selection's first page together. Any failing fails the whole
@@ -428,6 +731,7 @@ public final class Library {
         async let pageResult = Result { () async throws(KarakeepError) -> Page<Bookmark> in
             try await Self.page(of: selection, query: query, from: client)
         }
+        if selection == .highlights, query.isEmpty { await allHighlights.load() }
         let results = await (statsResult, listsResult, tagsResult, pageResult)
 
         guard current == generation else { return }
@@ -449,6 +753,9 @@ public final class Library {
                 hasTags = true
             }
             total = max(0, stats.numBookmarks - stats.numArchived)
+            favouriteCount = stats.numFavorites
+            archivedCount = stats.numArchived
+            highlightCount = stats.numHighlights
             if keepsRest, page.nextCursor != nil, let last = page.items.last?.id,
                let index = listed.firstIndex(where: { $0.id == last }), index < listed.count - 1 {
                 let first = Set(page.items.map(\.id))
@@ -501,6 +808,9 @@ public final class Library {
         guard query.isEmpty else { return try await client.search(query: query, cursor: cursor, limit: 50) }
         return switch item {
         case .all: try await client.bookmarks(cursor: cursor, limit: 50, archived: false, favourited: nil)
+        case .favourites: try await client.bookmarks(cursor: cursor, limit: 50, archived: nil, favourited: true)
+        case .archive: try await client.bookmarks(cursor: cursor, limit: 50, archived: true, favourited: nil)
+        case .highlights: Page(items: [], nextCursor: nil)
         case .list(let id): try await client.bookmarks(inList: id, cursor: cursor, limit: 50)
         case .tag(let id): try await client.bookmarks(withTag: id, cursor: cursor, limit: 50)
         }

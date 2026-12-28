@@ -23,8 +23,10 @@ struct KarakeepApp: App {
             return PreviewSession.make(signedIn: true, bookmarks: PreviewBookmarks.many(count))
         }
         #endif
-        return Session(store: KeychainCredentialStore())
+        return Session(store: store)
     }
+
+    private static let store = KeychainCredentialStore.shared(extensions: Bundle.main.builtInPlugInsURL)
 
     private static var webSource: WebSource {
         #if DEBUG
@@ -42,6 +44,10 @@ struct KarakeepApp: App {
     /// Papers' details and files. Saves them in Karakeep too, so never while testing.
     static let arxiv: (any ArxivProviding)? = isHostingTests || usesSampleLibrary ? nil : ArxivService()
 
+    /// The list's small pictures, so that they are fetched only once.
+    private static let thumbnailFolder: URL? = isHostingTests || usesSampleLibrary ? nil
+        : .cachesDirectory.appending(path: "Thumbnails", directoryHint: .isDirectory)
+
     var body: some Scene {
         #if os(macOS)
         Window("Karakeep", id: "main") { root }
@@ -49,6 +55,7 @@ struct KarakeepApp: App {
             .commands {
                 AddBookmarkCommands()
                 SearchCommands()
+                BookmarkCommands()
                 WebCommands()
                 ExpandCommands()
                 HighlightCommands()
@@ -63,6 +70,7 @@ struct KarakeepApp: App {
             .commands {
                 AddBookmarkCommands()
                 SearchCommands()
+                BookmarkCommands()
                 WebCommands()
                 ExpandCommands()
                 HighlightCommands()
@@ -75,8 +83,11 @@ struct KarakeepApp: App {
             .environment(session)
             .environment(\.linkDetails, Self.linkDetails)
             .environment(\.webSource, Self.webSource)
+            .environment(\.thumbnailFolder, Self.thumbnailFolder)
             .task {
-                if !Self.isHostingTests { await session.restore() }
+                if Self.isHostingTests { return }
+                if !Self.usesSampleLibrary { Self.store.shareSavedKeys() }
+                await session.restore()
             }
     }
 }

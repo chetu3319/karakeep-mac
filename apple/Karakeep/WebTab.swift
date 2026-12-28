@@ -45,7 +45,9 @@ struct WebTab: View {
             self.reader = reader
             page.loadBookmark()
             reader.loadHighlights()
+            reader.takeJump()
         }
+        .onChange(of: library.jump) { reader?.takeJump() }
         .onChange(of: isActive) {
             page?.isActive = $1
             if !$1 { reader?.closeNote(save: true) }
@@ -143,7 +145,7 @@ private struct WebSurface: View {
         VStack(spacing: 0) {
             GeometryReader { pane in
                 WebViewHost(page: page, reader: reader, items: reader.items, openID: reader.openID,
-                            notes: reader.marks.map(reader.cardNote), topInset: pane.safeAreaInsets.top,
+                            soughtID: reader.sought?.id, notes: reader.marks.map(reader.cardNote), topInset: pane.safeAreaInsets.top,
                             isActive: page.isActive, hasPainted: page.hasPainted)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
                     // Under the window's toolbar, as in Safari: the page has the pane to itself.
@@ -156,7 +158,7 @@ private struct WebSurface: View {
             VStack(spacing: 0) {
                 GeometryReader { pane in
                     WebViewHost(page: page, reader: reader, place: place, items: reader.items, openID: reader.openID,
-                                isBookmarkPage: page.isBookmarkPage, topInset: pane.safeAreaInsets.top,
+                                soughtID: reader.sought?.id, isBookmarkPage: page.isBookmarkPage, topInset: pane.safeAreaInsets.top,
                                 isActive: page.isActive, hasPainted: page.hasPainted)
                         // Under the toolbar, as in Safari, but not under a sidebar at the side.
                         .ignoresSafeArea(.container, edges: .vertical)
@@ -222,6 +224,7 @@ private struct WebViewHost: NSViewRepresentable {
     // Passed in so that a change to any of them updates the view.
     let items: [PageMarks.Item]
     let openID: HighlightKeeper.Mark.ID?
+    let soughtID: HighlightKeeper.Mark.ID?
     let notes: [String?]
     /// How much of the top lies under the window's toolbar. The page starts below it and scrolls beneath it.
     let topInset: CGFloat
@@ -238,6 +241,7 @@ private struct WebViewHost: NSViewRepresentable {
         // The pane shows through until there is something to see, rather than white.
         page.webView.alphaValue = hasPainted ? 1 : 0
         view.update(items)
+        page.soughtID = soughtID
     }
 }
 #else
@@ -248,6 +252,7 @@ private struct WebViewHost: UIViewRepresentable {
     // Passed in so that a change to any of them updates the view.
     let items: [PageMarks.Item]
     let openID: HighlightKeeper.Mark.ID?
+    let soughtID: HighlightKeeper.Mark.ID?
     let isBookmarkPage: Bool
     /// How much of the top lies under the toolbar. The page starts below it and scrolls beneath it.
     let topInset: CGFloat
@@ -264,7 +269,8 @@ private struct WebViewHost: UIViewRepresentable {
             },
             selected: { [weak reader] isSelected, _ in reader?.hasSelection = isSelected },
             laidOut: { [weak keeper] in keeper?.spot = $0 },
-            left: { [weak reader] in reader?.pageLeft() })
+            left: { [weak reader] in reader?.pageLeft() },
+            sought: { [weak reader] in reader?.soughtEnded($0, found: $1) })
         return page.webView
     }
 
@@ -281,6 +287,7 @@ private struct WebViewHost: UIViewRepresentable {
         } : nil
         page.items = items
         page.followedID = openID
+        page.soughtID = soughtID
     }
 
     /// The page is drawn in another process and says where the words are a little late. Kept as a place on the page, they are

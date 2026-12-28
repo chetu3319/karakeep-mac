@@ -3,35 +3,43 @@ import Foundation
 /// What to change on a bookmark; only that is sent.
 public struct BookmarkChange: Sendable, Equatable, Encodable {
     public var title: String?
-    public var note: String?
     public var summary: String?
+    /// An empty one takes the note away.
+    public var note: String?
+    public var favourited: Bool?
+    public var archived: Bool?
     // Links only: the server refuses these for a file.
     public var description: String?
     public var author: String?
     public var datePublished: Date?
 
-    public init(title: String? = nil, note: String? = nil, summary: String? = nil, description: String? = nil,
-                author: String? = nil, datePublished: Date? = nil) {
+    public init(title: String? = nil, summary: String? = nil, description: String? = nil, author: String? = nil,
+                datePublished: Date? = nil, favourited: Bool? = nil, archived: Bool? = nil,
+                note: String? = nil) {
         self.title = title
-        self.note = note
         self.summary = summary
         self.description = description
         self.author = author
         self.datePublished = datePublished
+        self.favourited = favourited
+        self.archived = archived
+        self.note = note
     }
 
     public var isEmpty: Bool { self == BookmarkChange() }
 
-    private enum CodingKeys: String, CodingKey { case title, note, summary, description, author, datePublished }
+    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished, favourited, archived, note }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(title, forKey: .title)
-        try c.encodeIfPresent(note, forKey: .note)
         try c.encodeIfPresent(summary, forKey: .summary)
         try c.encodeIfPresent(description, forKey: .description)
         try c.encodeIfPresent(author, forKey: .author)
         try c.encodeIfPresent(datePublished?.formatted(.iso8601), forKey: .datePublished)
+        try c.encodeIfPresent(favourited, forKey: .favourited)
+        try c.encodeIfPresent(archived, forKey: .archived)
+        try c.encodeIfPresent(note, forKey: .note)
     }
 
     /// What `paper` can add to `bookmark`: blanks, and a title that is only a file name or the paper's number. Anything else

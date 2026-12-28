@@ -169,6 +169,7 @@ struct HighlightStrip: View {
                         .controlSize(.small)
                 }
             }
+            if reader.isSoughtMissing { line("That highlight couldn't be found on this page. The page may have changed.") }
             // One at a time: the next appears when this one is dealt with.
             if let mark = failed.first, let failure = mark.failure {
                 HStack(spacing: Metrics.space3) {
@@ -196,7 +197,7 @@ struct HighlightStrip: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Metrics.space4)
-        .padding(.vertical, reader.hasNoText || reader.highlightsFailure != nil || !failed.isEmpty || !unplaced.isEmpty
+        .padding(.vertical, reader.hasNoText || reader.isSoughtMissing || reader.highlightsFailure != nil || !failed.isEmpty || !unplaced.isEmpty
             ? Metrics.space2 : 0)
     }
 

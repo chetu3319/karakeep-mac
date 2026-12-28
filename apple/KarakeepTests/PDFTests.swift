@@ -321,6 +321,21 @@ private extension PDFReader.Mark {
             try await Task.sleep(for: .milliseconds(20))
             try #require(reader.selectionBox != nil)
         }
+        // Told of a move or a selection that is no other, as `PDFView` does at times, it stays; really scrolled, it hides.
+        let clip = try #require(view.documentView?.enclosingScrollView?.contentView)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+        NotificationCenter.default.post(name: .PDFViewSelectionChanged, object: view)
+        for _ in 0..<5 {
+            await Task.yield()
+            try #require(reader.selectionBox != nil)
+        }
+        let before = clip.bounds.origin
+        clip.scroll(to: CGPoint(x: before.x, y: before.y + (clip.isFlipped ? 40 : -40)))
+        try await wait("hidden") { reader.selectionBox == nil }
+        try await wait("back") { reader.selectionBox != nil }
+        clip.scroll(to: before)
+        try await wait("hidden again") { reader.selectionBox == nil }
+        try await wait("back again") { reader.selectionBox != nil }
         // What floats over the pages leaves the rest of them to the mouse.
         for point in [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 400), CGPoint(x: 500, y: 700)] {
             #expect(host.hitTest(point)?.isDescendant(of: view) == true, "\(point)")
@@ -424,7 +439,7 @@ private extension PDFReader.Mark {
     }
 
     @Test func aHighlightMadeBeforeTheTextIsReadWaitsForIt() async throws {
-        let long = Array(repeating: PreviewPDF.pages[0], count: 150)
+        let long = Array(repeating: PreviewPDF.pages[0], count: 600)
         let api = PDFAPI(PreviewPDF.data(long))
         let reader = PDFReader(file: file, library: Library(client: api))
         reader.load()

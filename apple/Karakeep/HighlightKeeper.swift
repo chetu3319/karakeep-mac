@@ -87,6 +87,11 @@ class HighlightKeeper {
     /// Counts writes, so a list asked for before one is not believed.
     @ObservationIgnored private var writes = 0
 
+    /// The one to be brought into view as soon as its place is known.
+    private(set) var soughtID: Highlight.ID?
+    /// The one last looked for isn't on the page.
+    private(set) var isSoughtMissing = false
+
     init(bookmarkID: Bookmark.ID, library: Library) {
         self.bookmarkID = bookmarkID
         self.library = library
@@ -100,6 +105,28 @@ class HighlightKeeper {
     var openMark: Mark? { marks.first { $0.id == openID } }
     var hasUnsaved: Bool { all.contains { $0.isUnsettled } }
     var isSaving: Bool { !syncing.isEmpty }
+
+    // MARK: Going to one
+
+    /// Takes the reader to the highlight chosen in the list of all of them, if it is on this bookmark.
+    final func takeJump() {
+        guard let id = library.takeJump(in: bookmarkID) else { return }
+        closeNote(save: true)
+        soughtID = id
+        isSoughtMissing = false
+    }
+
+    final var sought: Mark? {
+        guard let soughtID else { return nil }
+        return marks.first { $0.id == soughtID || $0.stored?.id == soughtID }
+    }
+
+    /// It has been brought into view, or it can't be.
+    final func soughtEnded(_ id: Mark.ID, found: Bool) {
+        guard sought?.id == id else { return }
+        isSoughtMissing = !found
+        if found { soughtID = nil }
+    }
 
     // MARK: For the subclass
 
@@ -132,6 +159,8 @@ class HighlightKeeper {
     /// The view is going. Anything unsaved stays, and saving carries on.
     final func stopReading() {
         closeNote(save: true)
+        soughtID = nil
+        isSoughtMissing = false
         listing?.cancel()
         selectionBox = nil
     }

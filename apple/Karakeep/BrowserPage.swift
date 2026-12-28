@@ -22,6 +22,8 @@ extension WebSource {
             <h1>A page of the sample library</h1>
             <p>A short collection of habits for screens that stay out of the way until you need them.</p>
             \(String(repeating: "<p>Nothing here was fetched from any site. This line is only here to be scrolled past.</p>", count: 40))
+            <p>What is worth keeping is often near the end.</p>
+            \(String(repeating: "<p>And a little more after it.</p>", count: 20))
             """)
     })
 }
@@ -46,6 +48,8 @@ final class BrowserPage: NSObject {
         var laidOut: (PageMarks.Spot?) -> Void = { _ in }
         /// The bookmark's page is going from the screen, for another or for a fresh copy.
         var left: () -> Void = {}
+        /// The sought mark is in view, or has not been found.
+        var sought: (HighlightKeeper.Mark.ID, _ found: Bool) -> Void = { _, _ in }
     }
 
     let bookmarkURL: URL
@@ -76,6 +80,15 @@ final class BrowserPage: NSObject {
         didSet {
             guard followedID != oldValue, hasPage else { return }
             run(PageMarks.followBody, ["open": PageMarks.openArgument(followedID)])
+        }
+    }
+
+    /// A mark to scroll to, now or once it is there.
+    @ObservationIgnored var soughtID: HighlightKeeper.Mark.ID? {
+        didSet {
+            guard soughtID != oldValue, soughtID != nil, hasPage else { return }
+            // The reader has followed a link from it.
+            if isBookmarkPage { seek() } else { loadBookmark() }
         }
     }
 
@@ -224,6 +237,12 @@ final class BrowserPage: NSObject {
         guard isBookmarkPage, !items.isEmpty else { return run(PageMarks.clearBody, [:]) }
         // Too early for a new page fails, and is made up for when its script says it is ready.
         run(PageMarks.applyBody, PageMarks.arguments(token: token, items: items, open: followedID))
+        seek()
+    }
+
+    private func seek() {
+        guard let soughtID else { return }
+        run(PageMarks.seekBody, ["id": soughtID])
     }
 
     private func run(_ body: String, _ arguments: [String: Any]) {
@@ -251,6 +270,7 @@ final class BrowserPage: NSObject {
         case .touched: redirectsUntil = .now
         case .painted: hasPainted = true
         case .click(let token, let id): if token == self.token { events.clicked(id) }
+        case .sought(let id, let found): if id == soughtID { events.sought(id, found) }
         case .pointed(let token, let id): if token == self.token { events.pointed(id) }
         case .layout(let token, let spots):
             guard token == self.token || spots.isEmpty else { return }

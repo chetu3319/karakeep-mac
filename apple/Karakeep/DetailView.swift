@@ -40,9 +40,12 @@ struct DetailView: View {
                         }
                     }
                     if !shows {
-                        ScrollView {
-                            DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        ScrollViewReader { scroll in
+                            ScrollView {
+                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .environment(\.detailScroll, scroll)
                         }
                         // A new bookmark is a new column: it starts at the top, with nothing carried over.
                         .id(bookmark.id)
@@ -53,6 +56,8 @@ struct DetailView: View {
                 // Once opened, the page or file is kept for as long as its bookmark is chosen.
                 .onChange(of: shows ? reading : nil, initial: true) { if let new = $1 { opened = new } }
                 .onChange(of: reading) { if opened != $1 { opened = nil } }
+                // A highlight chosen in the list of all of them is on the page, not on Details.
+                .onChange(of: library.jump, initial: true) { if $1?.bookmarkID == bookmark.id, reading != nil { tab = .web } }
             } else {
                 Text("Select a bookmark")
                     .font(.kk.body)
@@ -64,7 +69,7 @@ struct DetailView: View {
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
-                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading) } }
+                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     // The picker has a container of its own, and the toolbar's would show round it.
                     .sharedBackgroundVisibility(.hidden)
@@ -107,7 +112,7 @@ struct ReadingControls: View {
                     .containerBackground(.clear, for: .navigation)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading) } }
+                        if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
                         // For the page or file. Once expanded it stays beside Details as well, as the way back.
                         if tab == .web || isExpanded {
                             ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: $isExpanded) }
@@ -123,9 +128,10 @@ struct ReadingControls: View {
     }
 }
 
-/// What the Mac has in a page's right-click menu.
+/// What the Mac has in a page's right-click menu and in its menu bar.
 private struct ReadingMenu: View {
     let reading: Reading
+    let library: Library
     @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
     private var page: BrowserPage? { onScreen?.page }
     @AppStorage(NotesBeside.key) private var notesBeside = false
@@ -144,6 +150,10 @@ private struct ReadingMenu: View {
             case .pdf:
                 Toggle(NotesBeside.title, isOn: $notesBeside)
                 Toggle(OriginalPageColors.title, isOn: $originalColors)
+            }
+            if let bookmark = library.selectedBookmark {
+                Divider()
+                MarkButtons(bookmark: bookmark, library: library)
             }
         }
     }
@@ -291,15 +301,7 @@ struct DetailColumn: View {
         }
     }
 
-    /// The saved picture of a link, or the image itself.
-    private var pictureID: String? {
-        switch bookmark.content {
-        // Every page of arXiv has the same picture, its logo.
-        case .link(let link): bookmark.arxivID == nil ? link.imageAssetId?.nonBlank : nil
-        case .asset(let asset) where bookmark.kind == .image: asset.assetId
-        default: nil
-        }
-    }
+    private var pictureID: String? { bookmark.pictureAssetID }
 
     // MARK: Words
 
@@ -345,26 +347,29 @@ struct DetailColumn: View {
 
     // MARK: Keys
 
-    @ViewBuilder private func keys(for design: DetailDesign) -> some View {
+    private func keys(for design: DetailDesign) -> some View {
+        FlowLayout(spacing: Metrics.space3) {
+            linkKeys(for: design)
+            MarkKeys(bookmark: bookmark, library: library)
+        }
+    }
+
+    @ViewBuilder private func linkKeys(for design: DetailDesign) -> some View {
         switch (design, bookmark.content) {
         case (.paper(let id), _):
-            FlowLayout(spacing: Metrics.space3) {
-                OpenKey(title: "Open on arXiv", url: id.abstractURL)
-                OpenKey(title: "Open HTML", systemImage: "doc.plaintext", url: id.htmlURL, prominent: false)
-                CopyKey(title: "Copy link", text: id.abstractURL.absoluteString)
-            }
+            OpenKey(title: "Open on arXiv", url: id.abstractURL)
+            OpenKey(title: "Open HTML", systemImage: "doc.plaintext", url: id.htmlURL, prominent: false)
+            CopyKey(title: "Copy link", text: id.abstractURL.absoluteString)
         case (_, .link(let link)):
-            FlowLayout(spacing: Metrics.space3) {
-                if LinkPolicy.isWeb(link.url) {
-                    switch design {
-                    // The play key is the one to press.
-                    case .video(let video): OpenKey(title: "Open on \(video.site.rawValue)", url: link.url, prominent: false)
-                    case .post(let post): OpenKey(title: "Open on \(post.site.rawValue)", url: link.url)
-                    default: OpenKey(url: link.url)
-                    }
+            if LinkPolicy.isWeb(link.url) {
+                switch design {
+                // The play key is the one to press.
+                case .video(let video): OpenKey(title: "Open on \(video.site.rawValue)", url: link.url, prominent: false)
+                case .post(let post): OpenKey(title: "Open on \(post.site.rawValue)", url: link.url)
+                default: OpenKey(url: link.url)
                 }
-                CopyKey(title: "Copy link", text: link.url.absoluteString)
             }
+            CopyKey(title: "Copy link", text: link.url.absoluteString)
         case (_, .text(let text)):
             CopyKey(title: "Copy text", text: text.text)
         case (_, .asset), (_, .unknown):

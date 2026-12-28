@@ -31,6 +31,9 @@ final class TouchPDFView: PDFView {
     /// Over the pages with the dots: PDFKit goes on showing an annotation that we draw after it has been taken away.
     private let colorLayers = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0, CAShapeLayer()) })
     private let pendingLayer = CAShapeLayer()
+    private let flashLayer = CAShapeLayer()
+    /// The mark just gone to.
+    private var flashing: PDFReader.Mark.ID?
     private var dotViews: [PDFReader.Mark.ID: NoteDotView] = [:]
     private var watching: [NSKeyValueObservation] = []
     private var settling: Task<Void, Never>?
@@ -53,7 +56,7 @@ final class TouchPDFView: PDFView {
         delegate = links
         dots.isUserInteractionEnabled = false
         pendingLayer.fillColor = nil
-        for layer in Array(colorLayers.values) + [pendingLayer] { dots.layer.addSublayer(layer) }
+        for layer in Array(colorLayers.values) + [flashLayer, pendingLayer] { dots.layer.addSublayer(layer) }
         dots.addSubview(beside)
         place.resized = { [weak self] in self?.arrange() }
         tap.delegate = self
@@ -109,6 +112,7 @@ final class TouchPDFView: PDFView {
             beside.frame = dots.bounds
             refit()
             arrange()
+            showSought()
         }
     }
 
@@ -147,6 +151,35 @@ final class TouchPDFView: PDFView {
         }
         refit()
         arrange()
+        showSought()
+    }
+
+    /// Scrolls to the mark the reader asked for, a little above the middle, and flashes it once.
+    private func showSought() {
+        guard let reader, let mark = reader.sought, flashing != mark.id, !isHidden, bounds.height > 0, let scroller,
+              let first = drawn[mark.id]?.lines.first, let page = first.page else { return }
+        // Or it would go back to the top.
+        settling?.cancel()
+        settling = nil
+        flashing = mark.id
+        let box = convert(first.line, from: page)
+        let inset = scroller.adjustedContentInset
+        var to = scroller.contentOffset
+        to.y = max(-inset.top, min(to.y + box.midY - bounds.height * 0.4, scroller.contentSize.height + inset.bottom - bounds.height))
+        // Zoomed in, it may be off to a side.
+        if box.minX < 0 || box.maxX > bounds.width {
+            to.x = max(-inset.left, min(to.x + box.midX - bounds.midX, scroller.contentSize.width + inset.right - bounds.width))
+        }
+        scroller.setContentOffset(to, animated: false)
+        arrange()
+        // Not in the middle of an update of the view.
+        Task { [weak self] in
+            reader.soughtEnded(mark.id, found: true)
+            try? await Task.sleep(for: DarkFill.flashTime)
+            guard let self, flashing == mark.id else { return }
+            flashing = nil
+            arrange()
+        }
     }
 
     private func remove(_ annotations: [PDFAnnotation]) {
@@ -215,11 +248,13 @@ final class TouchPDFView: PDFView {
         var open: [CGRect] = []
         let fills = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0, CGMutablePath()) })
         let dashes = CGMutablePath()
+        let flash = CGMutablePath()
         var spots: [(order: (Int, CGFloat, CGFloat), spot: TouchNoteColumns.Spot)] = []
         for mark in reader.marks {
             guard let lines = drawn[mark.id]?.lines, let end = lines.last, let page = end.page else { continue }
             let boxes = lines.compactMap { line in line.page.map { convert(line.line, from: $0) } }
             if mark.id == reader.openID { open = boxes }
+            if mark.id == flashing { flash.addRects(boxes) }
             if mark.isPending {
                 dashes.addRects(boxes.map { $0.insetBy(dx: -scaleFactor, dy: -scaleFactor) })
             } else if isOnDark {
@@ -253,6 +288,8 @@ final class TouchPDFView: PDFView {
             layer.path = fills[color]
             layer.fillColor = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
         }
+        flashLayer.path = flash
+        flashLayer.fillColor = DarkFill.flash(isOnDark: isOnDark).cgColor
         pendingLayer.path = dashes
         pendingLayer.strokeColor = MarkAnnotation.shade("ink-muted", isOnDark: isOnDark).cgColor
         pendingLayer.lineWidth = Dots.pending.dotSize * scaleFactor

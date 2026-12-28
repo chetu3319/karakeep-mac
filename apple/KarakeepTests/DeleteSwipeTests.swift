@@ -67,7 +67,8 @@ private struct Refusing: KarakeepAPI {
     }
 
     @Test func swipingShowsTheKeyAndPressingItDeletes() async throws {
-        let library = PreviewSession.makeLibrary()
+        // None with a picture, as one arriving late would be a difference too.
+        let library = PreviewSession.makeLibrary(bookmarks: PreviewBookmarks.many(20).filter { $0.thumbnail == nil })
         let window = try await show(library)
         defer { window.close() }
         let ids = library.bookmarks.map(\.id)
@@ -123,8 +124,11 @@ private struct Refusing: KarakeepAPI {
         try await click(table, row: 0)
         try await wait { window.attachedSheet != nil }
         #expect(library.bookmarks.map(\.id) == ids)
-        library.deleteFailure = nil
+        // Closed as a person closes it. Clearing the failure from here has crashed AppKit while the sheet slid away.
+        let sheet = try #require(window.attachedSheet)
+        try #require(sheet.contentView.flatMap(button(in:))).performClick(nil)
         try await wait { window.attachedSheet == nil }
+        #expect(library.actionFailure == nil)
     }
 
     private func show(_ library: Library) async throws -> NSWindow {
@@ -132,8 +136,13 @@ private struct Refusing: KarakeepAPI {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 500),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: BookmarkListView(library: library))
+        window.contentView = NSHostingView(rootView: BookmarkListView(library: library).modifier(ActionFailures(library: library)))
         window.orderBack(nil)
+        // On a busy Mac the rows can come late, and nothing can be swiped or compared before they are drawn.
+        try await wait {
+            guard let table = window.contentView.flatMap(table(in:)), table.numberOfRows > 1 else { return false }
+            return table.rowView(atRow: 1, makeIfNecessary: false) != nil
+        }
         try await Task.sleep(for: .milliseconds(400))
         return window
     }
@@ -203,6 +212,10 @@ private struct Refusing: KarakeepAPI {
         }
         guard let first = rows.first, let last = rows.last else { return nil }
         return CGFloat(first) / scale...CGFloat(last) / scale
+    }
+
+    private func button(in view: NSView) -> NSButton? {
+        (view as? NSButton) ?? view.subviews.lazy.compactMap { button(in: $0) }.first
     }
 
     private func table(in view: NSView) -> NSTableView? {

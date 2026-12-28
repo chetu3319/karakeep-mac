@@ -241,33 +241,12 @@ struct AddBookmarkSheet: View {
         page = .looking
         // Typing passes through addresses of other sites, which are not to be asked.
         if !isPasted, (try? await Task.sleep(for: .milliseconds(900))) == nil { return }
-        let found = await LinkedPage.found(url, by: linkDetails, papers: library.papers)
+        let found = await LinkedPage.found(url, by: linkDetails, paperTitle: { await library.papers.title(of: $0) })
         if !Task.isCancelled, draft.url == url { page = found }
     }
 
     private static func site(_ url: URL) -> String {
         Bookmark(id: "", createdAt: .now, content: .link(LinkContent(url: url))).domain ?? url.absoluteString
-    }
-}
-
-/// What is known of the page a link leads to.
-enum LinkedPage {
-    case none, looking
-    case found(title: String?, icon: CGImage?)
-
-    var title: String? { if case .found(let title, _) = self { title } else { nil } }
-    var icon: CGImage? { if case .found(_, let icon) = self { icon } else { nil } }
-
-    /// As the Details page finds it, so that what is found here is there at once after saving.
-    static func found(_ url: URL, by linkDetails: (any LinkDetailsProviding)?, papers: Papers) async -> LinkedPage {
-        if let paper = ArxivID(url: url) { return .found(title: await papers.title(of: paper), icon: nil) }
-        let unsaved = Bookmark(id: "", createdAt: .now, content: .link(LinkContent(url: url)))
-        let details = await linkDetails?.details(for: unsaved)
-        var icon: CGImage?
-        if let data = details?.icon { icon = await ImageCache.decode(data) }
-        // A post has words but no title.
-        let title = details?.title ?? details?.post?.text?.nonBlank ?? details?.post?.author
-        return .found(title: title, icon: icon)
     }
 }
 
@@ -305,7 +284,7 @@ private struct ListRow: View {
                 Picker("List", selection: $choice) {
                     Text("None").tag(BookmarkList.ID?.none)
                     ForEach(lists, id: \.list.id) { entry in
-                        Text(name(of: entry.list, depth: entry.depth)).tag(BookmarkList.ID?.some(entry.list.id))
+                        Text(entry.list.menuName(depth: entry.depth)).tag(BookmarkList.ID?.some(entry.list.id))
                     }
                 }
                 .pickerStyle(.inline)
@@ -324,11 +303,6 @@ private struct ListRow: View {
             .accessibilityLabel("List")
             .accessibilityValue(chosen?.name ?? "None")
         }
-    }
-
-    /// Indented as the sidebar nests it.
-    private func name(of list: BookmarkList, depth: Int) -> String {
-        String(repeating: "\u{2003}", count: depth) + (list.emoji.map { "\($0) " } ?? "") + list.name
     }
 }
 

@@ -23,6 +23,8 @@ public protocol KarakeepAPI: Sendable {
     func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark>
     func assetData(id: String) async throws(KarakeepError) -> Data
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight]
+    /// Every highlight there is, newest first.
+    func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight>
     func pdfData(id: String) async throws(KarakeepError) -> Data
     func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight
     func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight
@@ -38,6 +40,12 @@ public protocol KarakeepAPI: Sendable {
     func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark
     /// Puts a bookmark in a manual list.
     func addBookmark(id: String, toList listID: String) async throws(KarakeepError)
+    func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError)
+    /// The manual lists a bookmark is in.
+    func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList]
+    /// Gives a bookmark a tag, which is made if there is none of that name. Returns its id.
+    func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String?
+    func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError)
     /// Deletes a bookmark for good, with its highlights and files.
     func deleteBookmark(id: String) async throws(KarakeepError)
     /// Ends the key this client uses. The server lets a key end only itself.
@@ -46,6 +54,7 @@ public protocol KarakeepAPI: Sendable {
 
 /// A client that keeps no papers, searches nothing, or saves or deletes no bookmarks, refuses these.
 extension KarakeepAPI {
+    public func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight> { throw .server(status: 501) }
     public func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> { throw .server(status: 501) }
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
@@ -54,12 +63,16 @@ extension KarakeepAPI {
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
     public func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList] { throw .server(status: 501) }
+    public func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String? { throw .server(status: 501) }
+    public func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func deleteBookmark(id: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func revokeKey(id: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
-/// Karakeep client. It reads, and it writes only new links and notes and the list they go in, highlights, the details and PDF of
-/// arXiv papers, the deleting of a bookmark, and the ending of its own key.
+/// Karakeep client. It reads, and it writes only new links and notes, highlights, the details and PDF of arXiv papers, a bookmark's
+/// note, tags and lists and whether it is a favourite or archived, the deleting of a bookmark, and the ending of its own key.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
@@ -130,6 +143,12 @@ public struct KarakeepClient: KarakeepAPI {
     /// Every highlight on a bookmark; the server sends them all at once.
     public func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] {
         try await fetch(HighlightsEnvelope.self, path: "/api/v1/bookmarks/\(Self.segment(id))/highlights").highlights
+    }
+
+    public func highlights(cursor: String? = nil, limit: Int = 50) async throws(KarakeepError) -> Page<QuotedHighlight> {
+        let envelope = try await fetch(AllHighlightsEnvelope.self, path: "/api/v1/highlights",
+                                       query: pagingQuery(cursor: cursor, limit: limit))
+        return Page(items: envelope.highlights, nextCursor: envelope.nextCursor)
     }
 
     public func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight {
@@ -213,6 +232,33 @@ public struct KarakeepClient: KarakeepAPI {
         var request = request(path: "/api/v1/lists/\(Self.segment(listID))/bookmarks/\(Self.segment(id))", query: [])
         request.httpMethod = "PUT"
         _ = try await send(request)
+    }
+
+    public func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError) {
+        var request = request(path: "/api/v1/lists/\(Self.segment(listID))/bookmarks/\(Self.segment(id))", query: [])
+        request.httpMethod = "DELETE"
+        _ = try await send(request)
+    }
+
+    public func lists(ofBookmark id: String) async throws(KarakeepError) -> [BookmarkList] {
+        try await fetch(ListsEnvelope.self, path: "/api/v1/bookmarks/\(Self.segment(id))/lists").lists
+    }
+
+    public func addTag(_ tag: TagChoice, toBookmark id: String) async throws(KarakeepError) -> String? {
+        struct Reply: Decodable { let attached: [String] }
+        return try decode(Reply.self, from: try await send(try tagRequest("POST", tag, id))).attached.first
+    }
+
+    public func removeTag(_ tag: TagChoice, fromBookmark id: String) async throws(KarakeepError) {
+        _ = try await send(try tagRequest("DELETE", tag, id))
+    }
+
+    private func tagRequest(_ method: String, _ tag: TagChoice, _ id: String) throws(KarakeepError) -> URLRequest {
+        let body = switch tag {
+        case .id(let id): ["tagId": id]
+        case .name(let name): ["tagName": name]
+        }
+        return try request(method: method, path: "/api/v1/bookmarks/\(Self.segment(id))/tags", body: ["tags": [body]])
     }
 
     /// An authorised request for an asset's bytes; the caller fetches it.
