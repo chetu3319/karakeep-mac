@@ -13,7 +13,6 @@ struct AddBookmarkSheet: View {
     @State private var page = LinkedPage.none
     @State private var isPasted = true
     @FocusState private var isTyping: Bool
-    @ScaledMetric(relativeTo: .body) private var pitch: CGFloat = 24
     @State private var stubHeight: CGFloat = 56
 
     init(library: Library, text: String = "", failure: AddFailure? = nil) {
@@ -53,7 +52,8 @@ struct AddBookmarkSheet: View {
     var body: some View {
         sheet
             .background(Color.kk.paperRaised)
-            .interactiveDismissDisabled(saving)
+            // A swipe or a click elsewhere must not lose what was written. Cancel does.
+            .interactiveDismissDisabled(saving || draft.text.nonBlank != nil)
             .onAppear { isTyping = true }
             .onChange(of: draft.text) { old, new in
                 isPasted = abs(new.utf16.count - old.utf16.count) > 1
@@ -66,7 +66,7 @@ struct AddBookmarkSheet: View {
         VStack(alignment: .leading, spacing: Metrics.space4) {
             heading
             card
-            if let message = draft.lengthWarning ?? failure?.message { warning(message) }
+            if let message = draft.lengthWarning ?? failure?.message { WarningLine(message: message) }
             #if os(macOS)
             keys
             #endif
@@ -118,19 +118,10 @@ struct AddBookmarkSheet: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Metrics.space2) {
-                TextField("Title", text: title, prompt: Text("Title").foregroundStyle(Color.kk.inkMuted))
-                    .textFieldStyle(.plain)
-                    .font(.kk.title)
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .help(title.wrappedValue)
-                    .onSubmit { isTyping = true }
-                titleRule
-                editor
-            }
-            .padding(Metrics.space4)
-            .foregroundStyle(Color.kk.ink)
-            .disabled(failure?.saved != nil)
+            BookmarkFields(title: title, text: $draft.text, prompt: "Paste a link or write a note…",
+                           tint: hasLink ? .kk.signal : .kk.pink, isAddress: isLinkView, heights: 320...320, isTyping: $isTyping)
+                .padding(Metrics.space4)
+                .disabled(failure?.saved != nil)
             ListRow(lists: library.manualLists, choice: $list)
                 .padding(Metrics.space4)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { stubHeight = $0 }
@@ -140,55 +131,6 @@ struct AddBookmarkSheet: View {
         }
         .background { ObjectSurface(BookmarkPaper(ticket: TicketShape(stubWidth: stubHeight))) }
         .disabled(saving)
-    }
-
-    private var titleRule: some View {
-        Color.kk.hairline.frame(height: 1)
-            .overlay(alignment: .leading) {
-                (hasLink ? Color.kk.signal : Color.kk.pink)
-                    .frame(width: Metrics.space12, height: 3)
-            }
-    }
-
-    private var editor: some View {
-        let font = isLinkView ? Font.kk.readingTitle : Font.kk.reading
-        let lineHeight = isLinkView ? pitch * 1.5 : pitch
-        return TextEditor(text: $draft.text)
-            .font(font)
-            .lineHeight(.exact(points: lineHeight))
-            .scrollContentBackground(.hidden)
-            .focused($isTyping)
-            .accessibilityLabel("Bookmark text")
-            .background {
-                if !isLinkView { EditorRules(pitch: pitch) }
-            }
-            .overlay(alignment: .topLeading) {
-                if draft.text.isEmpty {
-                    Text("Paste a link or write a note…")
-                        .font(font)
-                        .lineHeight(.exact(points: lineHeight))
-                        .foregroundStyle(Color.kk.inkMuted)
-                        // The text container insets its first glyph by 5 points.
-                        .padding(.horizontal, 5)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.top, pitch / 4)
-            .frame(height: 320)
-    }
-
-    private func warning(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-            Text(message)
-                .foregroundStyle(Color.kk.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.kk.callout)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     private var keys: some View {

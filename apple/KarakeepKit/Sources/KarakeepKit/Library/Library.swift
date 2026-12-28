@@ -35,7 +35,7 @@ public enum AddFailure: Error, Sendable, Equatable {
 /// Something that could not be done to a bookmark, which is as it was again.
 public struct ActionFailure: Sendable, Equatable {
     public enum Action: Sendable, Equatable {
-        case delete, favourite, unfavourite, archive, unarchive, note, open
+        case delete, favourite, unfavourite, archive, unarchive, note, text, open
         /// By the name of the tag or list.
         case add(to: String), remove(from: String), tag(String), untag(String)
     }
@@ -52,6 +52,7 @@ public struct ActionFailure: Sendable, Equatable {
         case .archive: "“\(title)” wasn't archived."
         case .unarchive: "“\(title)” wasn't taken out of the Archive."
         case .note: "The note on “\(title)” wasn't saved."
+        case .text: "The changes to “\(title)” weren't saved."
         case .open: "“\(title)” couldn't be opened."
         case .add(let list): "“\(title)” wasn't added to “\(list)”."
         case .remove(let list): "“\(title)” wasn't removed from “\(list)”."
@@ -109,6 +110,7 @@ public final class Library {
     @ObservationIgnored private var membershipEdits: [Bookmark.ID: Int] = [:]
     /// Notes the server refused, to be tried again.
     private var unsavedNotes: [Bookmark.ID: String] = [:]
+    private var unsavedTexts: [Bookmark.ID: NoteText] = [:]
     /// Set when a delete or a mark fails; whoever shows it sets it back to nil.
     public var actionFailure: ActionFailure?
     /// All but the archived ones.
@@ -472,6 +474,29 @@ public final class Library {
     }
 
     public func unsavedNote(of id: Bookmark.ID) -> String? { unsavedNotes[id] }
+
+    /// Changes a bookmark that is a note. The words are kept as written, and there have to be some; the title may be taken away.
+    /// What the server refuses is kept, for `unsavedText(of:)`.
+    public func setText(_ bookmark: Bookmark, _ written: NoteText) async {
+        let id = bookmark.id
+        unsavedTexts[id] = nil
+        guard let before = NoteText(latest(bookmark)), !deleted.contains(id), Bookmark.clean(written.text) != nil else { return }
+        let new = NoteText(title: Bookmark.clean(written.title) ?? "", text: written.text)
+        guard new != before else { return }
+        let change = BookmarkChange(title: new.title == before.title ? nil : new.title, text: new.text == before.text ? nil : new.text)
+        let client = client
+        let saved = await edit(bookmark, .text, to: { $0.with(new) },
+                               // Only its own words: others may have been written since.
+                               back: { NoteText($0) == new ? $0.with(before) : $0 }) { () async throws(KarakeepError) in
+            try await client.updateBookmark(id: id, change)
+        }
+        if !saved { unsavedTexts[id] = new }
+    }
+
+    public func unsavedText(of id: Bookmark.ID) -> NoteText? { unsavedTexts[id] }
+
+    /// Leaves the note as it was before the change the server refused.
+    public func discardUnsavedText(of id: Bookmark.ID) { unsavedTexts[id] = nil }
 
     /// Gives the bookmark a tag; one from `TagRef(named:)` is made if there is none.
     public func addTag(_ tag: TagRef, to bookmark: Bookmark) async {

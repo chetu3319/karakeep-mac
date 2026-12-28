@@ -87,6 +87,15 @@ second link switches the editor to body text.
 Karakeep reads the page after saving, so the app asks for the bookmark again for about two
 minutes, until its title, picture and tags have arrived.
 
+## Editing a note
+
+**Edit** over a note on its Details page turns its card into the same title and ruled paper as the sheet
+(`NoteCardEditor`, `BookmarkFields`). ⌘Return saves and Escape gives up the change. Going to another bookmark saves too, as
+with a bookmark's own note, unless all the words were taken out: a note cannot be empty. The change shows at once
+(`Library.setText`); if Karakeep refuses it, the old note is back and the editor is open with what was written.
+Karakeep keeps a separate note for every bookmark, which for a note would be a note on a note, so that section shows only
+when there is something in it.
+
 ## Saving from other apps
 
 Share ▸ Karakeep in Safari, or in any app that shares a web link, shows a form for that one link and saves it without opening
@@ -213,7 +222,7 @@ on the server too, if it can be reached; a key the person typed in is left alone
 
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`), where the app and its Share button can read it.
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
-or screenshots. The only things the app writes to Karakeep are new bookmarks, bookmarks' titles, notes, tags and lists,
+or screenshots. The only things the app writes to Karakeep are new bookmarks, bookmarks' titles, text, notes, tags and lists,
 whether one is a favourite or archived, highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into

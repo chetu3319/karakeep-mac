@@ -27,14 +27,21 @@ public struct BookmarkDraft: Sendable {
     }
 
     public var lengthWarning: String? {
-        if let title, title.utf16.count > 1_000 { return "Keep the title within 1,000 characters." }
         switch content {
         case .note, .multipleLinks:
-            if text.utf16.count > 100_000 { return "Keep the note within 100,000 characters." }
+            return Self.lengthWarning(title: title, text: text)
         case .link(let url, let note):
+            if let warning = Self.lengthWarning(title: title, text: "") { return warning }
             if url.absoluteString.utf16.count > 50_000 { return "Keep the link within 50,000 characters." }
             if let note, note.utf16.count > 50_000 { return "Keep the link’s note within 50,000 characters." }
         }
+        return nil
+    }
+
+    /// The server's limits for a note, whatever is in it.
+    public static func lengthWarning(title: String?, text: String) -> String? {
+        if let title, title.utf16.count > 1_000 { return "Keep the title within 1,000 characters." }
+        if text.utf16.count > 100_000 { return "Keep the note within 100,000 characters." }
         return nil
     }
 

@@ -10,9 +10,9 @@ struct PreviewAPI: KarakeepAPI {
     var bookmarks: [Bookmark] = PreviewBookmarks.all
     private let saved = OSAllocatedUnfairLock(initialState: [Bookmark]())
     private var allBookmarks: [Bookmark] {
-        let recent = saved.withLock { $0 }
-        let ids = Set(recent.map(\.id))
-        return recent + bookmarks.filter { !ids.contains($0.id) }
+        let saved = saved.withLock { $0 }
+        return saved.filter { new in !bookmarks.contains { $0.id == new.id } }
+            + bookmarks.map { old in saved.first { $0.id == old.id } ?? old }
     }
     var libraryError: KarakeepError?
     /// Fails every page but the first.
@@ -129,10 +129,10 @@ struct PreviewAPI: KarakeepAPI {
         if let libraryError { throw libraryError }
         guard var bookmark = allBookmarks.first(where: { $0.id == id }) else { throw .server(status: 404) }
         bookmark.title = change.title ?? bookmark.title
+        if let text = change.text { bookmark.content = .text(TextContent(text: text)) }
         bookmark.note = change.note ?? bookmark.note
         saved.withLock { [bookmark] in
-            $0.removeAll { $0.id == id }
-            $0.insert(bookmark, at: 0)
+            if let place = $0.firstIndex(where: { $0.id == id }) { $0[place] = bookmark } else { $0.append(bookmark) }
         }
     }
 

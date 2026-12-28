@@ -36,7 +36,7 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
     public let summary: String?
     public let source: String?
     public let tags: [TagRef]
-    public let content: BookmarkContent
+    public var content: BookmarkContent
     public let assets: [AssetRef]
     /// "pending" until Karakeep has given it its tags.
     public let taggingStatus: String?

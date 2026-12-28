@@ -13,8 +13,7 @@ struct BookmarkNote: View {
     /// What is being written, while it is.
     @State private var draft: String?
     @FocusState private var isTyping: Bool
-    @Environment(\.detailScroll) private var scroll
-    private static let keys = "note keys"
+    @State private var height: CGFloat = 0
     #if os(macOS)
     private static let heights: ClosedRange<CGFloat> = 96...420
     #else
@@ -31,24 +30,8 @@ struct BookmarkNote: View {
                 NoteField(text: Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } }), font: .kk.reading, heights: Self.heights,
                           inset: (Metrics.space3, Metrics.space3), isTyping: $isTyping)
                     .onAppear { isTyping = true }
-                    #if os(iOS)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in showKeys() }
-                    #endif
-                HStack(spacing: Metrics.space2) {
-                    Button("Cancel", role: .cancel) { draft = nil }
-                        .keyboardShortcut(.cancelAction)
-                        .buttonStyle(KeyButtonStyle())
-                    Button("Save", action: save)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .buttonStyle(KeyButtonStyle(prominent: true))
-                }
-                .id(Self.keys)
-                #if os(iOS)
-                // The system keeps the line being typed above the keyboard, but not the keys under it.
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                    withAnimation { showKeys() }
-                }
-                #endif
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+                EditKeys(isTyping: isTyping, fieldHeight: height, cancel: { draft = nil }, save: save)
             } else {
                 if let note { ReadingText(text: note) }
                 Button(note == nil ? "Add a note" : "Edit note", systemImage: note == nil ? "plus" : "pencil") {
@@ -65,16 +48,109 @@ struct BookmarkNote: View {
         .onDisappear(perform: save)
     }
 
-    #if os(iOS)
-    private func showKeys() {
-        if isTyping { scroll?.scrollTo(Self.keys, anchor: .bottom) }
-    }
-    #endif
-
     private func save() {
         guard let draft else { return }
         self.draft = nil
         Task { await library.setNote(bookmark, draft) }
+    }
+}
+
+/// Cancel and Save, under what is being written on the Details page.
+struct EditKeys: View {
+    let isTyping: Bool
+    /// How tall what is over them has grown.
+    let fieldHeight: CGFloat
+    var canSave = true
+    let cancel: () -> Void
+    let save: () -> Void
+    @Environment(\.detailScroll) private var scroll
+    private static let id = "edit keys"
+
+    var body: some View {
+        HStack(spacing: Metrics.space2) {
+            Button("Cancel", role: .cancel, action: cancel)
+                .keyboardShortcut(.cancelAction)
+                .buttonStyle(KeyButtonStyle())
+            Button("Save", action: save)
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(KeyButtonStyle(prominent: true))
+                .disabled(!canSave)
+        }
+        .controlSize(.small)
+        .id(Self.id)
+        #if os(iOS)
+        // The system keeps the line being typed above the keyboard, but not the keys under it.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            withAnimation { show() }
+        }
+        .onChange(of: fieldHeight) { show() }
+        #endif
+    }
+
+    #if os(iOS)
+    private func show() {
+        if isTyping { scroll?.scrollTo(Self.id, anchor: .bottom) }
+    }
+    #endif
+}
+
+/// A note's card while it is being changed: its title and text, on the same ruled paper.
+struct NoteCardEditor: View {
+    let bookmark: Bookmark
+    let library: Library
+    @Binding var isEditing: Bool
+    /// What is being written, until it is saved or given up.
+    @State private var draft: NoteText?
+    @State private var height: CGFloat = 0
+    @FocusState private var isTyping: Bool
+    #if os(macOS)
+    private static let heights: ClosedRange<CGFloat> = 144...480
+    #else
+    /// So that it and its keys fit above the keyboard in landscape.
+    private static let heights: ClosedRange<CGFloat> = 96...240
+    #endif
+
+    init(bookmark: Bookmark, library: Library, isEditing: Binding<Bool>) {
+        self.bookmark = bookmark
+        self.library = library
+        _isEditing = isEditing
+        // One the server refused is as it was written.
+        _draft = State(initialValue: library.unsavedText(of: bookmark.id) ?? NoteText(bookmark))
+    }
+
+    var body: some View {
+        let warning = draft.flatMap { BookmarkDraft.lengthWarning(title: $0.title, text: $0.text) }
+        VStack(alignment: .leading, spacing: Metrics.space3) {
+            BookmarkFields(title: field(\.title), text: field(\.text), prompt: "Write a note…", heights: Self.heights, isTyping: $isTyping)
+                .padding(Metrics.space4)
+                .background { ObjectSurface(RoundedRectangle(cornerRadius: Metrics.radiusMd)) }
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+            if let warning { WarningLine(message: warning) }
+            EditKeys(isTyping: isTyping, fieldHeight: height, canSave: warning == nil && draft?.text.nonBlank != nil, cancel: cancel) {
+                save()
+                isEditing = false
+            }
+        }
+        .onAppear { isTyping = true }
+        // Going to another bookmark keeps what was written, as a bookmark's note does.
+        .onDisappear(perform: save)
+    }
+
+    /// Read afresh each time: a copy would be a keystroke behind, and put it back over what is typed.
+    private func field(_ part: WritableKeyPath<NoteText, String>) -> Binding<String> {
+        Binding(get: { draft?[keyPath: part] ?? "" }, set: { draft?[keyPath: part] = $0 })
+    }
+
+    private func cancel() {
+        draft = nil
+        library.discardUnsavedText(of: bookmark.id)
+        isEditing = false
+    }
+
+    private func save() {
+        guard let draft else { return }
+        self.draft = nil
+        Task { await library.setText(bookmark, draft) }
     }
 }
 

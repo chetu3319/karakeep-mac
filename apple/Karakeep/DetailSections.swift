@@ -20,8 +20,14 @@ struct DetailSections: View {
         }
     }
 
+    /// A bookmark that is a note is written on itself. One put on it elsewhere still shows.
+    private var needsNote: Bool {
+        if case .text = bookmark.content { return bookmark.note?.nonBlank != nil }
+        return true
+    }
+
     private var parts: [Part] {
-        (showsSummary && bookmark.summary?.nonBlank != nil ? [.summary] : []) + [.note, .tags]
+        (showsSummary && bookmark.summary?.nonBlank != nil ? [.summary] : []) + (needsNote ? [.note] : []) + [.tags]
             // Lists are made in Karakeep itself, so without any there is nothing to choose.
             + (library.manualLists.isEmpty ? [] : [.lists])
     }

@@ -221,9 +221,19 @@ struct DetailColumn: View {
     let bookmark: Bookmark
     let library: Library
     let images: ImageCache
-    var fills = LinkFills()
+    let fills: LinkFills
     @State private var pictureFailed = false
     @State private var found: LinkFill?
+    /// The words of a note.
+    @State private var isEditing = false
+
+    init(bookmark: Bookmark, library: Library, images: ImageCache, fills: LinkFills = LinkFills(), isEditing: Bool = false) {
+        self.bookmark = bookmark
+        self.library = library
+        self.images = images
+        self.fills = fills
+        _isEditing = State(initialValue: isEditing)
+    }
 
     var body: some View {
         let design = DetailDesign(bookmark, paper: paper)
@@ -254,6 +264,8 @@ struct DetailColumn: View {
         .frame(maxWidth: 680, alignment: .leading)
         .padding(Metrics.space8)
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
+        // One the server refused is open again.
+        .onChange(of: library.unsavedText(of: bookmark.id), initial: true) { if $1 != nil { isEditing = true } }
     }
 
     @ViewBuilder private func content(for design: DetailDesign) -> some View {
@@ -262,7 +274,11 @@ struct DetailColumn: View {
             PaperSheet(paper: paper!, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
         case .general, .paper:
             if bookmark.kind == .image { picture(maxHeight: 640) }
-            BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
+            if isEditing {
+                NoteCardEditor(bookmark: bookmark, library: library, isEditing: $isEditing)
+            } else {
+                BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
+            }
         case .video(let video):
             VideoStage(video: video) { poster }
             BookmarkObject(bookmark: bookmark) {}
@@ -326,7 +342,8 @@ struct DetailColumn: View {
         // The reader's own title, or arXiv's in place of a file name or "[1706.03762] …".
         if let paper { return BookmarkChange(filling: bookmark, from: paper).title ?? bookmark.displayTitle }
         // A text or a post with no title of the reader's own would only repeat the card below.
-        if case .text = bookmark.content { return bookmark.title?.nonBlank }
+        // While it is written, its title is on the card too.
+        if case .text = bookmark.content { return isEditing ? nil : bookmark.title?.nonBlank }
         if case .post = design { return bookmark.title?.nonBlank }
         return bookmark.displayTitle(filledFrom: fill?.details)
     }
@@ -371,6 +388,9 @@ struct DetailColumn: View {
             }
             CopyKey(title: "Copy link", text: link.url.absoluteString)
         case (_, .text(let text)):
+            Button("Edit", systemImage: "pencil") { isEditing = true }
+                .buttonStyle(KeyButtonStyle())
+                .disabled(isEditing)
             CopyKey(title: "Copy text", text: text.text)
         case (_, .asset), (_, .unknown):
             EmptyView()

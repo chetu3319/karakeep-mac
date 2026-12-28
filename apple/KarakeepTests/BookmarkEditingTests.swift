@@ -64,6 +64,56 @@ import Testing
         #expect(library.unsavedNote(of: PreviewBookmarks.everything.id) == "What I had written.\n\nAll of it. And more")
     }
 
+    /// Edit opens the card, ⌘Return saves it, and leaving the page saves too.
+    @Test(arguments: [true, false])
+    func aSavedNoteIsRewrittenOnItsCard(byLeaving: Bool) async throws {
+        let library = PreviewSession.makeLibrary()
+        await library.load()
+        library.selectedBookmarkID = PreviewBookmarks.note.id
+        let window = show(NotePage(library: library))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(400))
+        try picture(window, "note read")
+        #expect(textView(in: window.contentView!) == nil)
+        window.contentView = hosting(NotePage(library: library, editing: true))
+        for _ in 0..<60 where window.contentView.flatMap(textView(in:)) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        let editor = try #require(textView(in: window.contentView!))
+        #expect(editor.string == "Ask about the reading list export\nand the shelf order")
+        editor.insertText("\n\nAnd the labels", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(300))
+            try picture(window, "note edited \(appearance.rawValue)")
+        }
+        if byLeaving {
+            window.contentView = nil
+        } else {
+            let save = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
+            #expect(window.performKeyEquivalent(with: save))
+        }
+        let text = "Ask about the reading list export\nand the shelf order\n\nAnd the labels"
+        for _ in 0..<100 where library.selectedBookmark?.content != .text(TextContent(text: text)) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(library.selectedBookmark?.content == .text(TextContent(text: text)))
+        #expect(library.actionFailure == nil)
+    }
+
+    /// The whole column, with its card open if asked.
+    private struct NotePage: View {
+        let library: Library
+        var editing = false
+
+        var body: some View {
+            if let bookmark = library.selectedBookmark {
+                DetailColumn(bookmark: bookmark, library: library, images: ImageCache(), isEditing: editing)
+            }
+        }
+    }
+
     @Test func theChooserListsTheTags() async throws {
         let library = PreviewSession.makeLibrary()
         await library.load()
@@ -90,13 +140,17 @@ import Testing
     private func show(_ view: some View) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.kk.paperRaised))
-        hosting.sizingOptions = []
-        window.contentView = hosting
+        window.contentView = hosting(view)
         window.setContentSize(NSSize(width: 560, height: 640))
         window.orderBack(nil)
         return window
+    }
+
+    private func hosting(_ view: some View) -> NSView {
+        let hosting = NSHostingView(rootView: view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.kk.paperRaised))
+        hosting.sizingOptions = []
+        return hosting
     }
 
     private func picture(_ window: NSWindow, _ name: String) throws {
