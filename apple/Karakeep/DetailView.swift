@@ -16,7 +16,7 @@ struct DetailView: View {
     /// The page or file has the whole window.
     var isExpanded = Binding.constant(false)
     #endif
-    var addLink: () -> Void = {}
+    var addBookmark: () -> Void = {}
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
@@ -65,7 +65,7 @@ struct DetailView: View {
                 // A highlight chosen in the list of all of them is on the page, not on Details.
                 .onChange(of: library.jump, initial: true) { if $1?.bookmarkID == bookmark.id, reading != nil { tab = .web } }
             } else {
-                NothingChosen(addLink: addLink)
+                NothingChosen(addBookmark: addBookmark)
             }
         }
         #if os(macOS)
@@ -229,7 +229,7 @@ enum Reading: Hashable {
 
 /// The page before a bookmark is chosen.
 private struct NothingChosen: View {
-    let addLink: () -> Void
+    let addBookmark: () -> Void
 
     var body: some View {
         VStack(spacing: Metrics.space4) {
@@ -238,7 +238,7 @@ private struct NothingChosen: View {
             Text("Select a bookmark")
                 .font(.kk.body)
                 .foregroundStyle(Color.kk.inkMuted)
-            Button("Add a link", systemImage: "plus", action: addLink)
+            Button("Add a bookmark", systemImage: "plus", action: addBookmark)
                 .buttonStyle(KeyButtonStyle())
         }
         .padding(Metrics.space4)

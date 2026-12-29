@@ -45,11 +45,11 @@ struct LibraryView: View {
                 }
         } detail: {
             #if os(iOS)
-            DetailView(library: library, hasControlsOver: !isNarrow, addLink: { isAddingLink = true })
+            DetailView(library: library, hasControlsOver: !isNarrow, addBookmark: { addingBookmark = true })
                 .background(NoColumnLine())
                 .navigationBarTitleDisplayMode(.inline)
             #else
-            DetailView(library: library, isExpanded: isExpanded, addLink: { isAddingLink = true })
+            DetailView(library: library, isExpanded: isExpanded, addBookmark: { addingBookmark = true })
                 .background(PaneFolder(isExpanded: isExpanded))
             #endif
         }
