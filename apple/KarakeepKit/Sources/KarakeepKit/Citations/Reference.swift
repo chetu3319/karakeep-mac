@@ -117,26 +117,27 @@ public struct Reference: Sendable, Hashable {
 
     // MARK: Whether a paper is the one meant
 
-    /// For a paper found by its title: all of the title is printed here, not as part of a longer one, and the years are at most
-    /// one apart. A short title is shared by many papers, so one of the authors has to be printed too.
+    /// For a paper found by its title: all of the title is printed here, not as part of a longer one, with its first author's
+    /// name before it, as different papers share a title. The years are at most one apart.
     func prints(title: String, year: Int?, authors: [String]) -> Bool {
         if let year, let printed = self.year, abs(year - printed) > 1 { return false }
-        guard isPrinted(title, whole: true) else { return false }
-        return title.split(separator: " ").count > 4 || printsOne(of: authors)
+        guard let first = authors.first else { return false }
+        return places(of: title).contains { place in
+            begins(place.lowerBound) && ends(place.upperBound) && Self.names([first], in: String(text[..<place.lowerBound]))
+        }
     }
 
     /// For a paper found by its number, which may be misprinted: its title or one of its authors is here.
-    func names(title: String, authors: [String]) -> Bool { isPrinted(title, whole: false) || printsOne(of: authors) }
+    func names(title: String, authors: [String]) -> Bool { !places(of: title).isEmpty || Self.names(authors, in: text) }
 
-    private func isPrinted(_ title: String, whole: Bool) -> Bool {
+    private func places(of title: String) -> [Range<String.Index>] {
         let title = Self.folded(title).map(\.letter)
         let printed = Self.folded(text)
-        guard !title.isEmpty, title.count <= printed.count else { return false }
-        for start in 0...(printed.count - title.count) where printed[start].letter == title[0] {
-            guard (0..<title.count).allSatisfy({ printed[start + $0].letter == title[$0] }) else { continue }
-            if !whole || (begins(printed[start].index) && ends(text.index(after: printed[start + title.count - 1].index))) { return true }
+        guard !title.isEmpty, title.count <= printed.count else { return [] }
+        return (0...(printed.count - title.count)).compactMap { start in
+            guard (0..<title.count).allSatisfy({ printed[start + $0].letter == title[$0] }) else { return nil }
+            return printed[start].index..<text.index(after: printed[start + title.count - 1].index)
         }
-        return false
     }
 
     private func begins(_ index: String.Index) -> Bool {
@@ -150,18 +151,22 @@ public struct Reference: Sendable, Hashable {
         return ".,;([?!".contains(next) || after.firstMatch(of: /^(?:[Ii]n|arXiv|CoRR)\b/) != nil
     }
 
-    private func printsOne(of authors: [String]) -> Bool {
+    /// Whether the family name of one of the authors is there.
+    private static func names(_ authors: [String], in text: String) -> Bool {
         func words(_ text: String) -> [String] {
-            text.split { $0.isWhitespace || ",;.()[]&-‐".contains($0) }.map { String(Self.folded(String($0)).map(\.letter)) }
+            text.split { $0.isWhitespace || ",;.()[]&-‐".contains($0) }.map { String(folded(String($0)).map(\.letter)) }
         }
-        let printed = Set(words(Self.mended(text)))
-        return authors.contains { author in words(author).last { $0.count > 1 }.map(printed.contains) ?? false }
+        let printed = Set(words(mended(text)))
+        return authors.contains { author in
+            words(author).last { $0.count > 1 && !["jr", "sr", "ii", "iii"].contains($0) }.map(printed.contains) ?? false
+        }
     }
 
     /// Letters and digits alone, small and without accents, each with its place. Some PDFs have an accent beside its letter.
     private static func folded(_ text: String) -> [(letter: Character, index: String.Index)] {
         text.indices.flatMap { index -> [(letter: Character, index: String.Index)] in
-            String(text[index]).precomposedStringWithCompatibilityMapping
+            // These have no accent to take off.
+            (["ł": "l", "Ł": "l", "ø": "o", "Ø": "o", "đ": "d", "Đ": "d", "ı": "i"][text[index]] ?? String(text[index])).precomposedStringWithCompatibilityMapping
                 .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
                 .filter { $0.isLetter || $0.isNumber }.map { ($0, index) }
         }

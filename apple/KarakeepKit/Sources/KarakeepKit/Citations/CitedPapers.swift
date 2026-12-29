@@ -6,8 +6,12 @@ public enum LookupError: Error, Equatable {
 }
 
 public protocol CitedPaperFinding: Sendable {
-    /// Nil if the paper isn't found.
-    func paper(for reference: Reference) async throws(LookupError) -> CitedPaper?
+    /// Nil if the paper isn't found. `meanwhile` is given one whose summary is still looked for.
+    func paper(for reference: Reference, meanwhile: @escaping @Sendable (CitedPaper) async -> Void) async throws(LookupError) -> CitedPaper?
+}
+
+extension CitedPaperFinding {
+    public func paper(for reference: Reference) async throws(LookupError) -> CitedPaper? { try await paper(for: reference) { _ in } }
 }
 
 /// Asks arXiv and Semantic Scholar, neither with a key or a name. Only the cited paper's number, DOI or title is sent.
@@ -35,32 +39,22 @@ public actor CitedPapers: CitedPaperFinding {
         return URLSession(configuration: configuration)
     }()
 
-    public func paper(for reference: Reference) async throws(LookupError) -> CitedPaper? {
+    public func paper(for reference: Reference,
+                      meanwhile: @escaping @Sendable (CitedPaper) async -> Void) async throws(LookupError) -> CitedPaper? {
         if let answer = known[reference] { return answer }
-        let answer = try await find(reference)
+        let answer = try await find(reference, meanwhile)
         known[reference] = .some(answer)
         return answer
     }
 
-    private func find(_ reference: Reference) async throws(LookupError) -> CitedPaper? {
+    private func find(_ reference: Reference, _ meanwhile: @Sendable (CitedPaper) async -> Void) async throws(LookupError) -> CitedPaper? {
         var arxivIsDown = false
         if let id = reference.arxiv {
-            async let asked = scholar("ARXIV:" + Self.escaped(id.name))
-            let details: ArxivPaper?
-            do { details = try await arxiv.paper(id) } catch {
-                details = nil
-                arxivIsDown = true
+            switch await numbered(id, reference, meanwhile) {
+            case .found(let paper): return paper
+            case .refused: throw .unavailable
+            case .unknown(let isDown): arxivIsDown = isDown
             }
-            let scholar: ScholarPaper?, refusal: LookupError?
-            do { (scholar, refusal) = (try await asked, nil) } catch { (scholar, refusal) = (nil, .unavailable) }
-            if let details, reference.names(title: details.title, authors: details.authors) {
-                return CitedPaper(title: details.title, authors: details.authors,
-                                  year: details.published.map { Calendar(identifier: .gregorian).component(.year, from: $0) },
-                                  summary: scholar?.sentence ?? .init(abstract: details.abstract),
-                                  address: id.abstractURL, semanticScholar: scholar?.page)
-            }
-            if let scholar, reference.names(title: scholar.title, authors: scholar.names) { return scholar.paper(at: id.abstractURL) }
-            if let refusal { throw refusal }
         }
         if let doi = reference.doi, let scholar = try await scholar("DOI:" + Self.escaped(doi)),
            reference.names(title: scholar.title, authors: scholar.names), let paper = scholar.paper() { return paper }
@@ -73,12 +67,62 @@ public actor CitedPapers: CitedPaperFinding {
         return nil
     }
 
+    // MARK: By its arXiv number
+
+    private enum Numbered { case found(CitedPaper), refused, unknown(arxivIsDown: Bool) }
+    private enum Answer: Sendable {
+        case arxiv(Result<ArxivPaper?, KarakeepError>), scholar(Result<ScholarPaper?, LookupError>)
+    }
+
+    /// Asks both at once and takes the first that has the paper, as arXiv can take ten seconds. Then it waits only for a summary.
+    private func numbered(_ id: ArxivID, _ reference: Reference, _ meanwhile: @Sendable (CitedPaper) async -> Void) async -> Numbered {
+        let (answers, reply) = AsyncStream.makeStream(of: Answer.self)
+        let arxiv = arxiv
+        // Not cancelled when the other is enough: arXiv's answers are kept on the disk.
+        Task {
+            do throws(KarakeepError) { reply.yield(.arxiv(.success(try await arxiv.paper(id)))) } catch { reply.yield(.arxiv(.failure(error))) }
+        }
+        let asking = Task {
+            do throws(LookupError) {
+                reply.yield(.scholar(.success(try await scholar("ARXIV:" + Self.escaped(id.name)))))
+            } catch { reply.yield(.scholar(.failure(error))) }
+        }
+        defer { asking.cancel() }
+
+        var details: ArxivPaper?, scholar: ScholarPaper?
+        var arxivIsDown = false, isRefused = false, count = 0
+        for await answer in answers {
+            count += 1
+            switch answer {
+            case .arxiv(.success(let paper)): details = paper.flatMap { reference.names(title: $0.title, authors: $0.authors) ? $0 : nil }
+            case .arxiv(.failure): arxivIsDown = true
+            case .scholar(.success(let paper)): scholar = paper.flatMap { reference.names(title: $0.title, authors: $0.names) ? $0 : nil }
+            case .scholar(.failure): isRefused = true
+            }
+            let isLast = count == 2
+            if let details {
+                let paper = CitedPaper(title: details.title, authors: details.authors,
+                                       year: details.published.map { Calendar(identifier: .gregorian).component(.year, from: $0) },
+                                       summary: isLast ? scholar?.sentence ?? .init(abstract: details.abstract) : nil,
+                                       address: id.abstractURL, semanticScholar: scholar?.page)
+                if isLast { return .found(paper) }
+                await meanwhile(paper)
+            } else if let paper = scholar?.paper(at: id.abstractURL) {
+                if isLast || paper.summary != nil { return .found(paper) }
+                await meanwhile(paper)
+            }
+            if isLast { return isRefused ? .refused : .unknown(arxivIsDown: arxivIsDown) }
+        }
+        // Nobody waits for it any more.
+        return .refused
+    }
+
     // MARK: Semantic Scholar
 
-    private struct ScholarPaper: Decodable {
-        struct Author: Decodable { let name: String? }
-        struct Short: Decodable { let text: String? }
-        struct Numbers: Decodable {
+    private struct ScholarPaper: Decodable, Sendable {
+        struct Author: Decodable, Sendable { let name: String? }
+        struct Short: Decodable, Sendable { let text: String? }
+        struct Numbers: Decodable, Sendable {
             let arxiv: String?, doi: String?
             enum CodingKeys: String, CodingKey { case arxiv = "ArXiv", doi = "DOI" }
         }
@@ -106,7 +150,7 @@ public actor CitedPapers: CitedPaperFinding {
 
     private func scholar(_ path: String, query: String = "") async throws(LookupError) -> ScholarPaper? {
         guard let url = URL(string: "\(Self.api)\(path)?\(query)\(Self.fields)") else { return nil }
-        for isLast in [false, true] {
+        for wait in [Duration.seconds(1), .seconds(3), nil] {
             guard let (data, response) = try? await session.data(from: url), let status = (response as? HTTPURLResponse)?.statusCode else {
                 throw .unavailable
             }
@@ -115,7 +159,7 @@ public actor CitedPapers: CitedPaperFinding {
                 let decoder = JSONDecoder()
                 return (try? decoder.decode(Matches.self, from: data))?.data.first ?? (try? decoder.decode(ScholarPaper.self, from: data))
             case 400, 404: return nil
-            default: if !isLast { await pause(.seconds(1)) }
+            default: if let wait { await pause(wait) }
             }
         }
         throw .unavailable

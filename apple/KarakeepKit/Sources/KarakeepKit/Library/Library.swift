@@ -365,6 +365,57 @@ public final class Library {
         follow(bookmark)
     }
 
+    /// Saves an address for someone who is reading something else: it is listed where it belongs, but what is chosen, searched
+    /// for and open stays.
+    @discardableResult
+    public func addQuietly(_ url: URL) async throws(AddFailure) -> Bookmark {
+        let result: AddedBookmark
+        do throws(KarakeepError) { result = try await client.addLink(url) } catch { throw .link(error) }
+        let bookmark = result.bookmark
+        if result.alreadyExisted {
+            replace(bookmark)
+        } else {
+            total = total.map { $0 + 1 }
+            if selection == .all {
+                func with(_ rows: [Bookmark]) -> [Bookmark] { [bookmark] + rows.filter { $0.id != bookmark.id } }
+                if let before = beforeSearch { beforeSearch = (with(before.listed), before.nextCursor) }
+                if listedQuery.isEmpty { listed = with(listed) }
+            }
+        }
+        follow(bookmark)
+        // A list asked for before it was saved would come without it.
+        if phase == .loading { await load(keepsRest: true) }
+        return bookmark
+    }
+
+    /// The bookmark of an address, or nil if there is none or that can't be told. An arXiv paper may have been saved in
+    /// another form.
+    public func savedID(of url: URL) async -> Bookmark.ID? {
+        let paper = ArxivID(url: url)
+        if let paper, let listed = bookmarks.first(where: { $0.arxivID?.number == paper.number }) { return listed.id }
+        for address in paper.map({ [$0.abstractURL, $0.pdfURL] }) ?? [url] {
+            if let id = try? await client.savedBookmark(at: address), !deleted.contains(id) { return id }
+        }
+        return nil
+    }
+
+    /// Opens a bookmark, listed or not. The one that is open stays until the other has arrived.
+    public func open(_ id: Bookmark.ID, title: String) async {
+        if !bookmarks.contains(where: { $0.id == id }) {
+            let before = selectedBookmarkID
+            let bookmark: Bookmark
+            do throws(KarakeepError) { bookmark = try await client.bookmark(id: id) } catch {
+                actionFailure = ActionFailure(action: .open, title: title, error: error)
+                return
+            }
+            // Another may have been chosen meanwhile.
+            guard selectedBookmarkID == before, !deleted.contains(id) else { return }
+            selectedBookmarkID = id
+            reading = bookmark
+        }
+        selectedBookmarkID = id
+    }
+
     /// Brings in what the Share button saved. Neither the choice nor the place in the list moves.
     public func loadSavedElsewhere() async {
         let known = Set(listed.map(\.id))

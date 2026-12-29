@@ -6,14 +6,28 @@ import Testing
 /// arXiv, as far as a citation asks it.
 private struct StandInArxiv: ArxivProviding {
     var answer: Result<ArxivPaper?, KarakeepError> = .success(nil)
+    var wait: @Sendable () async -> Void = {}
     let asked = OSAllocatedUnfairLock(initialState: [String]())
 
     func paper(_ id: ArxivID) async throws(KarakeepError) -> ArxivPaper? {
         asked.withLock { $0.append(id.name) }
+        await wait()
         return try answer.get()
     }
     func pdf(_ id: ArxivID) async throws(KarakeepError) -> ArxivPDF { throw .paperUnavailable }
     func dropPDF(_ id: ArxivID) async {}
+}
+
+/// Holds whoever waits at it until it is opened.
+private actor Gate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    func wait() async { if !isOpen { await withCheckedContinuation { waiting.append($0) } } }
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
 }
 
 private func reply(_ title: String, year: Int = 2017, authors: [String] = ["Ada One"], abstract: String? = nil, tldr: String? = nil,
@@ -58,15 +72,49 @@ extension ClientTests {
         private var addresses: [String] { StubURLProtocol.requests.compactMap { $0.url?.absoluteString } }
         private let fields = "fields=title,year,authors,abstract,tldr,url,externalIds"
 
-        @Test func aNumberIsAskedOfArxivAndOfSemanticScholarForItsSummary() async throws {
-            let arxiv = StandInArxiv(answer: .success(attention))
-            answer((200, reply("Attention is All you Need", authors: ["Somebody Wrong"], abstract: "x", tldr: "A new network.")))
-            let paper = try #require(try await papers(arxiv).paper(for: withNumber))
+        private func papers(_ arxiv: StandInArxiv, pause: @escaping @Sendable () async -> Void) -> CitedPapers {
+            CitedPapers(arxiv: arxiv, session: .stubbed()) { _ in await pause() }
+        }
+
+        @Test func arxivFirstAndTheSummaryLater() async throws {
+            let arxiv = StandInArxiv(answer: .success(attention)), gate = Gate()
+            answer((429, Data()), (200, reply("Attention is All you Need", authors: ["A. Vaswani"], abstract: "x", tldr: "A new network.")))
+            let early = OSAllocatedUnfairLock(initialState: [CitedPaper]())
+            // Semantic Scholar is asked again only once arXiv's answer is shown.
+            let paper = try await papers(arxiv) { await gate.wait() }.paper(for: withNumber) { paper in
+                early.withLock { $0.append(paper) }
+                await gate.open()
+            }
+            let address = URL(string: "https://arxiv.org/abs/1706.03762")!
+            #expect(early.withLock { $0 } == [CitedPaper(title: "Attention Is All You Need", authors: ["Ashish Vaswani", "Noam Shazeer"], year: 2017,
+                                                         summary: nil, address: address, semanticScholar: nil)])
             #expect(paper == CitedPaper(title: "Attention Is All You Need", authors: ["Ashish Vaswani", "Noam Shazeer"], year: 2017,
-                                        summary: .semanticScholar("A new network."), address: URL(string: "https://arxiv.org/abs/1706.03762")!,
+                                        summary: .semanticScholar("A new network."), address: address,
                                         semanticScholar: URL(string: "https://www.semanticscholar.org/paper/p1")))
             #expect(arxiv.asked.withLock { $0 } == ["1706.03762"])
-            #expect(addresses == ["https://api.semanticscholar.org/graph/v1/paper/ARXIV:1706.03762?\(fields)"])
+            #expect(addresses.first == "https://api.semanticscholar.org/graph/v1/paper/ARXIV:1706.03762?\(fields)")
+        }
+
+        @Test func semanticScholarFirstIsNotKeptWaiting() async throws {
+            let gate = Gate()
+            answer((200, reply("Attention is All you Need", authors: ["A. Vaswani"], tldr: "A new network.")))
+            let paper = try await papers(StandInArxiv(answer: .success(attention), wait: { await gate.wait() })).paper(for: withNumber)
+            #expect(paper?.authors == ["A. Vaswani"] && paper?.summary == .semanticScholar("A new network."))
+            #expect(paper?.address.absoluteString == "https://arxiv.org/abs/1706.03762")
+            await gate.open()
+        }
+
+        @Test func semanticScholarFirstWithoutASummaryWaitsForTheAbstract() async throws {
+            let gate = Gate()
+            answer((200, reply("Attention is All you Need", authors: ["A. Vaswani"])))
+            let papers = papers(StandInArxiv(answer: .success(attention), wait: { await gate.wait() }))
+            let early = OSAllocatedUnfairLock(initialState: [CitedPaper]())
+            let paper = try await papers.paper(for: withNumber) { paper in
+                early.withLock { $0.append(paper) }
+                await gate.open()
+            }
+            #expect(early.withLock { $0.map(\.authors) } == [["A. Vaswani"]])
+            #expect(paper?.summary == .abstract("The first sentence. The second one."))
         }
 
         @Test func anOldNumberKeepsItsSlash() async throws {
@@ -136,13 +184,13 @@ extension ClientTests {
             #expect(addresses.isEmpty)
         }
 
-        @Test func refusedItIsTriedOnceMoreAfterASecond() async throws {
-            answer((429, Data()), (200, matched(reply("A Good Title of a Paper"))))
+        @Test func refusedItIsTriedTwiceMore() async throws {
+            answer((429, Data()), (429, Data()), (200, matched(reply("A Good Title of a Paper"))))
             #expect(try await papers().paper(for: withTitle) != nil)
-            #expect(pauses.withLock { $0 } == [.seconds(1)])
+            #expect(pauses.withLock { $0 } == [.seconds(1), .seconds(3)])
             answer((429, Data()))
             await #expect(throws: LookupError.unavailable) { try await papers().paper(for: withTitle) }
-            #expect(addresses.count == 2)
+            #expect(addresses.count == 3)
         }
 
         @Test func offlineIsUnavailable() async {

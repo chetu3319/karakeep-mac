@@ -95,6 +95,15 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
         try lock.withLock { _links.append(url); return linkResult }.get()
     }
 
+    private var savedAt: [String: Result<String?, KarakeepError>] = [:]
+    private var _checked: [String] = []
+    func setSaved(_ r: Result<String?, KarakeepError>, at url: String) { lock.withLock { savedAt[url] = r } }
+    var checked: [String] { lock.withLock { _checked } }
+
+    func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID? {
+        try lock.withLock { _checked.append(url.absoluteString); return savedAt[url.absoluteString] ?? .success(nil) }.get()
+    }
+
     func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark {
         let note = Bookmark(id: "note", createdAt: .now, title: title, content: .text(TextContent(text: text)))
         lock.withLock { _notes.append(note) }
@@ -545,6 +554,100 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async {
         #expect(library.added == nil)
         await waitUntil { stub.reads > 0 }
         #expect(stub.reads > 0)
+    }
+
+    // MARK: Without leaving what is read
+
+    @Test(arguments: [SidebarItem.all, .list("l1"), .tag("t1"), .favourites])
+    func addedQuietlyNothingMoves(_ item: SidebarItem) async throws {
+        let (stub, library) = await setUp(delays: [.milliseconds(1)])
+        stub.setReadings([saved()])
+        library.selection = item
+        await library.load()
+        library.selectedBookmarkID = "b"
+        let bookmark = try await library.addQuietly(address)
+        #expect(bookmark.id == "new" && stub.links == [address])
+        #expect(library.selection == item && library.selectedBookmarkID == "b" && library.query.isEmpty)
+        // It is in no list, under no tag and no favourite yet.
+        #expect(library.bookmarks.map(\.id) == (item == .all ? ["new", "a", "b", "c"] : ["a", "b", "c"]))
+        #expect(library.total == 106 && library.added == nil)
+        // Followed until its page has been read.
+        await waitUntil { stub.reads > 0 }
+        #expect(stub.reads > 0)
+    }
+
+    @Test func addedQuietlyASearchGoesOn() async throws {
+        let (stub, library) = await setUp()
+        stub.setPage(Page(items: [bookmark("b"), bookmark("s")], nextCursor: nil), for: "search fox")
+        await library.search("fox")
+        library.selectedBookmarkID = "s"
+        try await library.addQuietly(address)
+        #expect(library.query == "fox" && library.listedQuery == "fox")
+        #expect(library.bookmarks.map(\.id) == ["b", "s"] && library.selectedBookmarkID == "s")
+    }
+
+    @Test func addedQuietlyWhileTheListIsLoading() async throws {
+        let (stub, library) = await setUp()
+        library.selectedBookmarkID = "b"
+        stub.holdNextCall()
+        let loading = Task { await library.load() }
+        await stub.waitUntilCalled()
+        stub.setPage(.success(Page(items: [saved()] + threePage.items, nextCursor: nil)))
+        try await library.addQuietly(address)
+        stub.release()
+        await loading.value
+        #expect(library.bookmarks.map(\.id) == ["new", "a", "b", "c"] && library.phase == .loaded)
+        #expect(library.selectedBookmarkID == "b")
+    }
+
+    @Test func addedQuietlyAnOldOneStaysWhereItIs() async throws {
+        let (_, library) = await setUp(existed: true, bookmark: bookmark("c", title: "Newer title"))
+        try await library.addQuietly(address)
+        #expect(library.bookmarks.map(\.id) == ["a", "b", "c"] && library.total == 105)
+        #expect(library.bookmarks.last?.title == "Newer title")
+    }
+
+    @Test func aRefusalQuietlyChangesNothing() async throws {
+        let (stub, library) = await setUp()
+        stub.setLink(.failure(.unreachable))
+        await #expect(throws: AddFailure.link(.unreachable)) { try await library.addQuietly(address) }
+        #expect(library.bookmarks.count == 3 && library.total == 105 && library.actionFailure == nil)
+    }
+
+    @Test func whetherItIsSavedIsAsked() async {
+        let (stub, library) = await setUp()
+        let abstract = URL(string: "https://arxiv.org/abs/1706.03762")!
+        #expect(await library.savedID(of: address) == nil)
+        #expect(stub.checked == [address.absoluteString])
+        #expect(await library.savedID(of: abstract) == nil)
+        #expect(stub.checked.dropFirst() == ["https://arxiv.org/abs/1706.03762", "https://arxiv.org/pdf/1706.03762"])
+        // One refusal doesn't hide the other's answer.
+        stub.setSaved(.failure(.unreachable), at: "https://arxiv.org/abs/1706.03762")
+        #expect(await library.savedID(of: abstract) == nil)
+        stub.setSaved(.success("p"), at: "https://arxiv.org/pdf/1706.03762")
+        #expect(await library.savedID(of: abstract) == "p")
+    }
+
+    @Test func aListedPaperIsKnownInAnyForm() async {
+        let (stub, library) = await setUp()
+        let paper = bookmark("v", content: .link(LinkContent(url: URL(string: "https://arxiv.org/html/1706.03762v7")!)))
+        stub.setPage(.success(Page(items: [paper], nextCursor: nil)))
+        await library.load()
+        #expect(await library.savedID(of: URL(string: "https://arxiv.org/abs/1706.03762")!) == "v" && stub.checked.isEmpty)
+    }
+
+    @Test func opensOneThatIsNotListed() async {
+        let (stub, library) = await setUp()
+        stub.setReadings([saved()])
+        library.selectedBookmarkID = "a"
+        await library.open("b", title: "B")
+        #expect(library.selectedBookmarkID == "b" && stub.reads == 0)
+        await library.open("new", title: "New")
+        #expect(library.selectedBookmark?.id == "new" && library.selection == .all)
+        stub.setReadings([])
+        await library.open("gone", title: "Gone")
+        #expect(library.selectedBookmarkID == "new")
+        #expect(library.actionFailure?.heading == "“Gone” couldn't be opened.")
     }
 
     @Test func fromATagItGoesToAll() async throws {

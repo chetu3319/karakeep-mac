@@ -36,6 +36,8 @@ public protocol KarakeepAPI: Sendable {
     func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError)
     /// Saves a link. One that is already there is not saved twice.
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark
+    /// The bookmark of that address, if it is saved.
+    func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID?
     /// Saves a standalone text bookmark.
     func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark
     /// Puts a bookmark in a manual list.
@@ -61,6 +63,7 @@ extension KarakeepAPI {
     public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String { throw .server(status: 501) }
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
+    public func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID? { throw .server(status: 501) }
     public func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
     public func addBookmark(id: String, toList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
     public func removeBookmark(id: String, fromList listID: String) async throws(KarakeepError) { throw .server(status: 501) }
@@ -216,6 +219,11 @@ public struct KarakeepClient: KarakeepAPI {
         let data = try await createBookmark(body)
         return AddedBookmark(bookmark: try decode(Bookmark.self, from: data),
                              alreadyExisted: try decode(Reply.self, from: data).alreadyExists ?? false)
+    }
+
+    public func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID? {
+        struct Reply: Decodable { let bookmarkId: String? }
+        return try await fetch(Reply.self, path: "/api/v1/bookmarks/check-url", query: [("url", url.absoluteString)]).bookmarkId
     }
 
     public func addNote(text: String, title: String? = nil) async throws(KarakeepError) -> Bookmark {

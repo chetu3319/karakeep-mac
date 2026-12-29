@@ -113,13 +113,30 @@ import Testing
         #expect(reference.prints(title: title, year: nil, authors: ["S. Hochreiter"]))
     }
 
-    @Test func aShortTitleNeedsAnAuthorToo() {
-        let short = Reference("Y. LeCun, Y. Bengio, and G. Hinton. Deep learning. Nature, 2015.")
-        #expect(short.prints(title: "Deep Learning", year: 2015, authors: ["Yann LeCun"]))
-        #expect(!short.prints(title: "Deep Learning", year: 2016, authors: ["Somebody Else"]))
-        // Accents as a PDF has them.
-        let accent = Reference("O. T¨ackstr¨om. A model. 2016.")
-        #expect(accent.prints(title: "A model", year: 2016, authors: ["Oscar Täckström"]))
+    @Test func theFirstAuthorHasToBeThereToo() {
+        // A book, and an article of the same title a year earlier.
+        let book = Reference("[34] B. D. Ripley. Pattern recognition and neural networks. Cambridge university press, 1996.")
+        let title = "Pattern Recognition and Neural Networks"
+        #expect(!book.prints(title: title, year: 1995, authors: ["Yann LeCun", "Yoshua Bengio"]))
+        #expect(book.prints(title: title, year: 1996, authors: ["Brian D. Ripley", "N. Hjort"]))
+        #expect(!book.prints(title: title, year: 1996, authors: ["N. Hjort", "Brian D. Ripley"]))
+        #expect(!book.prints(title: title, year: 1996, authors: []))
+        // Before the title, not in it or after it.
+        #expect(!Reference("A. One. The life of Bayes. In B. Two, editor, Lives, 1999.").prints(title: "The life of Bayes", year: 1999, authors: ["T. Bayes"]))
+        #expect(!Reference("A. One. The life of Bayes. In B. Two, editor, Lives, 1999.").prints(title: "The life of Bayes", year: 1999, authors: ["B. Two"]))
+    }
+
+    @Test(arguments: [
+        ("O. T¨ackstr¨om. A model. 2016.", "Oscar Täckström"),
+        ("Łukasz Kaiser. A model. 2016.", "Lukasz Kaiser"),
+        ("J. Søgaard. A model. 2016.", "Jan Sogaard"),
+        ("T. San- dler. A model. 2016.", "Tuomas Sandler"),
+        ("Erik F Tjong Kim Sang. A model. 2016.", "E. F. Tjong-Kim-Sang"),
+        ("A. Kirillov, Jr. A model. 2016.", "Alexander Kirillov Jr."),
+        ("van der Maaten, L. A model. 2016.", "L. van der Maaten"),
+    ])
+    func namesArePrintedInManyWays(text: String, author: String) {
+        #expect(Reference(text).prints(title: "A model", year: 2016, authors: [author]))
     }
 
     @Test func aNumberMayBeMisprinted() {
