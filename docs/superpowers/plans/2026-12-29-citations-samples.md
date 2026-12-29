@@ -21,3 +21,18 @@ The same code on 30 more papers: 22 have links that it reads, and 3,862 of those
 - *Power-law distributions* (0706.1062): one link without words of its own opens only the end of a reference ("2nd edition."). The links in that file lead a line or more beside their references; the number in the link puts the others right.
 - *Observation of a new particle*, ATLAS (1207.7214): 20 links have no words of their own, and still open a reference.
 - No cards in 8, whose files have no citation links that can be told. Among them are GANs (1406.2661), Adam (1412.6980) and the LIGO discovery (1602.03837), whose list has no heading.
+
+## 2. From a reference to the paper
+
+20 references, four from each of the five papers, looked up for real on 2026-12-29.
+
+| Right | Wrong | Not found |
+|---|---|---|
+| 18 | 1 | 1 |
+
+- **Wrong:** B. D. Ripley, *Pattern recognition and neural networks*, a book of 1996, was taken for an article of the same title by LeCun, Bengio and others, 1995. The whole title is printed and the years are one apart, so it passed. An author has to be printed too only for titles under five words, and this one has five.
+- **Not found:** LeCun and others, *Efficient backprop*, 1998.
+- Semantic Scholar refused 2 of the 20 at first, even after the second try. One was answered when asked again; the other, Ripley's, only at the third time.
+- arXiv took up to 10 seconds for a reference with an arXiv number.
+
+The plan allows no wrong one, so work stopped here. Not yet changed: asking for a printed author for every title.
