@@ -24,6 +24,8 @@ struct LibraryView: View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(library: library)
                 #if os(macOS)
+                // Always open, see `PaneFolder`. An iPad held upright has no room for that.
+                .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
                 #else
                 // Text is larger here and the rows deeper set, and "All bookmarks" must fit.
@@ -50,7 +52,7 @@ struct LibraryView: View {
                 .navigationBarTitleDisplayMode(.inline)
             #else
             DetailView(library: library, isExpanded: isExpanded, addBookmark: { addingBookmark = true })
-                .background(PaneFolder(isExpanded: isExpanded))
+                .background(PaneFolder(isExpanded: isPageExpanded))
             #endif
         }
         #if os(iOS)
@@ -67,6 +69,10 @@ struct LibraryView: View {
         }
         .environment(onScreen)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
+        #endif
+        #if os(macOS)
+        // Any narrower, and the page's buttons push + away from the list's edge.
+        .frame(minWidth: 800, minHeight: 400)
         #endif
         // The system reopens the app as it was left, but with no bookmark chosen: an empty window.
         .onChange(of: isExpanded.wrappedValue && library.selectedBookmark == nil, initial: true) {

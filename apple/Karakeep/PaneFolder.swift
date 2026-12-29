@@ -2,40 +2,36 @@
 import AppKit
 import SwiftUI
 
-/// Closes the sidebar and the list for an expanded page, and opens them again. A `NavigationSplitView` of three columns takes no
-/// notice of `detailOnly` on the Mac, so this asks the split view under it.
+/// Closes the sidebar and the list for an expanded page, and opens them again. Nothing else closes them. A `NavigationSplitView` of
+/// three columns takes no notice of `detailOnly` on the Mac, so this asks the split view under it.
 struct PaneFolder: NSViewRepresentable {
-    @Binding var isExpanded: Bool
+    let isExpanded: Bool
 
     func makeNSView(context: Context) -> FolderView { FolderView() }
 
     func updateNSView(_ view: FolderView, context: Context) {
-        view.ended = { isExpanded = false }
         view.isExpanded = isExpanded
     }
 
     final class FolderView: NSView {
-        var ended: () -> Void = {}
         var isExpanded = false {
             didSet { if isExpanded != oldValue { fold(animated: true) } }
         }
-        /// Whether the sidebar was open when the page was expanded, to go back to.
-        private var hadSidebar = true
         /// Where the sidebar and the list ended when the page was expanded.
         private var dividers: [CGFloat] = []
         private var isOpening = false
         private var sidebarLater: Task<Void, Never>?
         private weak var narrowed: NSSearchField?
         private var toolbarWatch: NSKeyValueObservation?
-        private var sidebarWatch: NSKeyValueObservation?
+        private var sidebarWatch: [NSKeyValueObservation] = []
         private weak var panes: NSSplitViewController?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            sidebarWatch = nil
             toolbarWatch = nil
+            sidebarWatch = []
             panes = nil
             guard window != nil else { return }
             var view = superview
@@ -52,23 +48,21 @@ struct PaneFolder: NSViewRepresentable {
             toolbarWatch = window?.observe(\.toolbar?.items, options: .initial) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.closeUpToSearch() }
             }
-            // The system's own sidebar button, or a drag from the edge, brings the list back as well.
-            sidebarWatch = panes?.splitViewItems[0].observe(\.isCollapsed, options: .new) { [weak self] _, change in
-                let isOpen = change.newValue == false
+            // No drag on its edge closes the sidebar, as none closes the list: the toolbar's buttons wouldn't fit over the list alone.
+            // SwiftUI allows it again with every update.
+            guard let sidebar = panes?.splitViewItems[0] else { return }
+            sidebarWatch.append(sidebar.observe(\.canCollapse, options: .initial) { [weak self] _, _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.isExpanded, isOpen else { return }
-                    self.hadSidebar = true
-                    // Closed again before it has moved, as the list has to come first. Not from in here, where it is still opening.
-                    Task {
-                        // By the animator, which also stops the slide that has begun.
-                        NSAnimationContext.runAnimationGroup {
-                            $0.duration = 0
-                            self.panes?.splitViewItems[0].animator().isCollapsed = true
-                        }
-                        self.ended()
-                    }
+                    if let sidebar = self?.panes?.splitViewItems[0], sidebar.canCollapse { sidebar.canCollapse = false }
                 }
-            }
+            })
+            // Left closed in an earlier version, or by a small window.
+            sidebarWatch.append(sidebar.observe(\.isCollapsed) { [weak self] _, _ in
+                Task { @MainActor in
+                    guard let self, !self.isExpanded, !self.isOpening, let sidebar = self.panes?.splitViewItems[0] else { return }
+                    if sidebar.isCollapsed { sidebar.isCollapsed = false }
+                }
+            })
         }
 
         /// The system stretches the space before its search field. Between that and the one before Details/Web, the buttons would
@@ -97,7 +91,6 @@ struct PaneFolder: NSViewRepresentable {
             if isExpanded {
                 // Pressed again while they were still opening, it goes back to what they were opening to.
                 if !isOpening {
-                    hadSidebar = !sidebar.isCollapsed
                     dividers = panes?.splitView.arrangedSubviews.prefix(2).map(\.frame.maxX) ?? []
                 }
                 isOpening = false
@@ -105,16 +98,17 @@ struct PaneFolder: NSViewRepresentable {
                 set(sidebar, collapsed: true)
             } else {
                 set(list, collapsed: false)
-                guard animated else { return }
+                guard animated else {
+                    set(sidebar, collapsed: false)
+                    return
+                }
                 isOpening = true
                 // The list reaches under the sidebar. Opened together, it slides out short by the sidebar's width, then jumps.
                 sidebarLater = Task { [weak self] in
                     await self?.settled(list)
                     guard let self, !Task.isCancelled else { return }
-                    if hadSidebar {
-                        set(sidebar, collapsed: false)
-                        await settled(list)
-                    }
+                    set(sidebar, collapsed: false)
+                    await settled(list)
                     if !Task.isCancelled { await glide() }
                     if !Task.isCancelled { isOpening = false }
                 }
@@ -125,12 +119,11 @@ struct PaneFolder: NSViewRepresentable {
         private func glide() async {
             guard let split = panes?.splitView, dividers.count == 2 else { return }
             let from = split.arrangedSubviews.prefix(2).map(\.frame.maxX)
-            // The list's end is set each time too, as the sidebar's pushes it along.
-            let edges = hadSidebar ? [0, 1] : [1]
-            guard edges.contains(where: { abs(from[$0] - dividers[$0]) > 1 }) else { return }
+            guard zip(from, dividers).contains(where: { abs($0 - $1) > 1 }) else { return }
             for step in 1...12 where !Task.isCancelled {
                 let done = CGFloat(step) / 12, eased = done * done * (3 - 2 * done)
-                for index in edges {
+                // The list's end is set each time too, as the sidebar's pushes it along.
+                for index in 0...1 {
                     split.setPosition((from[index] + (dividers[index] - from[index]) * eased).rounded(), ofDividerAt: index)
                 }
                 try? await Task.sleep(for: .milliseconds(12))
