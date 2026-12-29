@@ -16,6 +16,7 @@ struct DetailView: View {
     /// The page or file has the whole window.
     var isExpanded = Binding.constant(false)
     #endif
+    var addLink: () -> Void = {}
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
@@ -64,10 +65,7 @@ struct DetailView: View {
                 // A highlight chosen in the list of all of them is on the page, not on Details.
                 .onChange(of: library.jump, initial: true) { if $1?.bookmarkID == bookmark.id, reading != nil { tab = .web } }
             } else {
-                Text("Select a bookmark")
-                    .font(.kk.body)
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NothingChosen(addLink: addLink)
             }
         }
         #if os(macOS)
@@ -226,6 +224,46 @@ enum Reading: Hashable {
         } else {
             return nil
         }
+    }
+}
+
+/// The page before a bookmark is chosen.
+private struct NothingChosen: View {
+    let addLink: () -> Void
+
+    var body: some View {
+        VStack(spacing: Metrics.space4) {
+            DotGrille()
+                .padding(.bottom, Metrics.space2)
+            Text("Select a bookmark")
+                .font(.kk.body)
+                .foregroundStyle(Color.kk.inkMuted)
+            Button("Add a link", systemImage: "plus", action: addLink)
+                .buttonStyle(KeyButtonStyle())
+        }
+        .padding(Metrics.space4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The round loudspeaker of a T3 radio.
+private struct DotGrille: View {
+    private static let across = 9
+
+    var body: some View {
+        Canvas { context, size in
+            let middle = CGFloat(Self.across - 1) / 2
+            for row in 0..<Self.across {
+                for column in 0..<Self.across {
+                    let (x, y) = (CGFloat(column) - middle, CGFloat(row) - middle)
+                    guard hypot(x, y) <= middle + 0.3 else { continue }
+                    let centre = CGPoint(x: size.width / 2 + x * Metrics.space4, y: size.height / 2 + y * Metrics.space4)
+                    context.fill(Path(ellipseIn: CGRect(x: centre.x - 2, y: centre.y - 2, width: 4, height: 4)), with: .color(.kk.inkMuted))
+                }
+            }
+        }
+        .frame(width: CGFloat(Self.across) * Metrics.space4, height: CGFloat(Self.across) * Metrics.space4)
+        .accessibilityHidden(true)
     }
 }
 

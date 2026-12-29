@@ -53,7 +53,7 @@ Rams' ten principles, as rules for this app.
 - The page is a solid sheet on the ground: `paper-raised`, `radius-page` corners. It mirrors the sidebar: on the iPad both float with the same top and bottom edge, on the Mac both fill the window's edge. Everything you read is on it.
 - One line of buttons across the window: the sidebar's, the list's (search and +) and the page's are centred on it. On a panel they lie bare; on the ground they are the system's glass. What scrolls on the iPad's page fades out before it reaches them.
 - Under it, the first line of all three columns is level: the sidebar's first row, the list's title, the page's source.
-- Frosted: the chosen bookmark row is a pane the ground shows through, out of focus and without its grain.
+- Frosted: the chosen row is a pane the ground shows through, out of focus and without its grain. On the iPad the sidebar's chosen row is the same pane, with `ink` words; the Mac's sidebar keeps the system's. In the dark the pane is lifted by light (`ink` at 12%) and has an `ink` edge at 45%, as paper there is as dark as the ground.
 - `paper` for cards and Settings; `paper-raised` for the detail and reader content; `paper-sunk` for wells we draw ourselves. The sidebar and toolbar keep the system material.
 - Text inside system controls uses the system's label colours. `ink` and `ink-muted` are for text on our paper surfaces.
 - Text: `ink` for everything you read; `ink-muted` for metadata and placeholders. Both hold at least 4.5:1 on all three papers in both themes, and on the three ground colours.
@@ -83,7 +83,7 @@ Applies only to pieces we draw ourselves (Native first, step 3). System controls
 - **Pressed** (it's on): no lip, moved down 2px.
 - **Sunk** (type or choose here): `paper-sunk` with the inset `well` shadow, only for inputs we draw on the reading surface. Search and segmented choices are the system's.
 - **Floating** (over the content): `float`, the only soft shadow. Only the Mac selection toolbar; menus and popovers are the system's.
-- The motifs are Braun's: keys like the ET66 calculator, the dot grille of the T3 radio, a round dial. Use the dot grille (dots at `space-4` pitch) on empty states and the sign-in screen. Never put it behind text.
+- The motifs are Braun's: keys like the ET66 calculator, the dot grille of the T3 radio, a round dial. Use the dot grille (dots at `space-4` pitch) on empty states and the sign-in screen. Never put it behind text. The empty page has it as a round loudspeaker, over its words and a key.
 
 ## Objects
 
@@ -108,10 +108,13 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 - `dash-pending`: a dashed outline around a highlight or bookmark that is still saving. It turns solid when the server confirms, so the screen never claims a save that hasn't happened.
 - `dots-ai`: a dotted `violet` border around anything AI suggested (tags, a summary) until you confirm it.
 - `dash-drop`: a dashed `signal` border on `signal-soft` while something is dragged over a drop target.
+- Round dots start and end exactly on the edges of what is above them: the pitch gives a little.
 - The dots echo the Braun speaker grille. Never use them as pure decoration.
 
 ## Space, radius and layout
 
+- Every row in the bookmark list says under its title where it is from (its site) or what it is (NOTE, IMAGE, PDF, or a file's type).
+- With the largest text (the accessibility sizes) counts go under their names, rows drop their pictures, and marks grow with the words.
 - Spacing steps: `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16, `space-6` 24, `space-8` 32, `space-12` 48. Use nothing in between.
 - Radius: `radius-sm` 6 for keys, wells, tiles and thumbnails; `radius-md` 10 for rows and the toolbar; `radius-lg` 14 for sheets and panels; `radius-page` 20 for the page on the ground; `radius-pill` only for dots and swatches.
 - Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on the ground, detail fills the rest as the page on it. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.

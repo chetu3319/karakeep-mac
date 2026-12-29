@@ -32,9 +32,24 @@ struct Ground: View {
             }
             .overlay { Image(.grain).resizable(resizingMode: .tile) }
             .clipped()
+            #if os(iOS)
+            .background { if !isWhole { runOn } }
+            #endif
             .accessibilityHidden(true)
         }
     }
+
+    #if os(iOS)
+    /// A pane that slides is given its new width at once, and is still wider on screen, where the system's white would show. The
+    /// column cuts off what is too much.
+    private var runOn: some View {
+        LinearGradient(stops: [.init(color: .kk.ground3, location: 0), .init(color: .kk.ground1, location: 0.24),
+                               .init(color: .kk.ground1, location: 0.6), .init(color: .kk.ground2, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .overlay { Image(.grain).resizable(resizingMode: .tile) }
+            .padding(.trailing, -windowSize.width)
+    }
+    #endif
 
     private var gradient: some View {
         let (mint, lime, teal) = (Color.kk.ground1, Color.kk.ground2, Color.kk.ground3)
@@ -54,10 +69,12 @@ struct Ground: View {
 /// A frosted pane: the ground shows through it, out of focus and without its grain.
 struct Frost<S: Shape>: View {
     let shape: S
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         shape.fill(.ultraThinMaterial)
-            .overlay { shape.fill(Color.kk.paperRaised.opacity(0.5)) }
+            // Paper is lighter than the ground only in the light. In the dark, light itself is what lifts the pane.
+            .overlay { shape.fill(scheme == .dark ? Color.kk.ink.opacity(0.12) : Color.kk.paperRaised.opacity(0.5)) }
     }
 }
 

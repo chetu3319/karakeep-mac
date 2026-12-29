@@ -1,7 +1,7 @@
 import KarakeepKit
 import SwiftUI
 
-/// Title over domain, and a small picture if there is one, in a rounded box that lifts when selected. Every row is the same height. The dotted rule between rows is
+/// Title over where it is from or what it is, and a small picture if there is one, in a rounded box that lifts when selected. Every row is the same height. The dotted rule between rows is
 /// drawn by the list, outside the box.
 struct BookmarkRow: View {
     let bookmark: Bookmark
@@ -9,11 +9,13 @@ struct BookmarkRow: View {
     /// Without these the row is words only.
     var library: Library?
     var thumbnails: Thumbnails?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         WordsAndPicture {
             words
-            if let library, let thumbnails, let thumbnail = bookmark.thumbnail {
+            // The largest text needs the width.
+            if !textSize.isAccessibilitySize, let library, let thumbnails, let thumbnail = bookmark.thumbnail {
                 RowThumbnail(thumbnail: thumbnail, library: library, thumbnails: thumbnails)
             }
         }
@@ -24,37 +26,33 @@ struct BookmarkRow: View {
 
     private var words: some View {
         ZStack(alignment: .leading) {
-            // Sizes every row alike: two title lines and a domain, at the current text size.
-            lines(title: " ", domain: " ", isFavourite: true, reservesSpace: true)
+            // Sizes every row alike: two title lines and one below, at the current text size.
+            lines(title: " ", origin: " ", isFavourite: true, reservesSpace: true)
                 .hidden()
-            lines(title: bookmark.displayTitle, domain: bookmark.domain, isFavourite: bookmark.favourited, reservesSpace: false)
+            lines(title: bookmark.displayTitle, origin: bookmark.origin, isFavourite: bookmark.favourited, reservesSpace: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func lines(title: String, domain: String?, isFavourite: Bool, reservesSpace: Bool) -> some View {
+    private func lines(title: String, origin: String, isFavourite: Bool, reservesSpace: Bool) -> some View {
         VStack(alignment: .leading, spacing: Metrics.space1) {
             Text(title)
                 .font(.kk.headline)
                 .foregroundStyle(Color.kk.ink)
                 .lineLimit(2, reservesSpace: reservesSpace)
-            if domain != nil || isFavourite {
-                HStack(spacing: Metrics.space1) {
-                    if isFavourite {
-                        Image(systemName: MarkSymbol.favourite(true))
-                            .foregroundStyle(Color.kk.yellowInk)
-                            .accessibilityLabel("Favourite")
-                    }
-                    if let domain {
-                        Text(domain)
-                            .textCase(.uppercase)
-                            .tracking(0.88)
-                            .foregroundStyle(Color.kk.inkMuted)
-                            .lineLimit(1)
-                    }
+            HStack(spacing: Metrics.space1) {
+                if isFavourite {
+                    Image(systemName: MarkSymbol.favourite(true))
+                        .foregroundStyle(Color.kk.yellowInk)
+                        .accessibilityLabel("Favourite")
                 }
-                .font(.kk.kicker)
+                Text(origin)
+                    .textCase(.uppercase)
+                    .tracking(0.88)
+                    .foregroundStyle(Color.kk.inkMuted)
+                    .lineLimit(1)
             }
+            .font(.kk.kicker)
         }
     }
 }
@@ -82,13 +80,16 @@ private struct WordsAndPicture: Layout {
 
 /// The chosen row: a frosted pane with a hairline edge and a solid 2 pt lip.
 struct LiftedBox: View {
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radiusMd, style: .continuous)
         ZStack {
             // Only the part that shows, or it would darken the pane from behind.
             shape.offset(y: 2).subtracting(shape).fill(Color.kk.keyEdge)
             Frost(shape: shape)
-            shape.strokeBorder(Color.kk.hairline, lineWidth: 1)
+            // In the dark the hairline is as dark as the ground.
+            shape.strokeBorder(scheme == .dark ? Color.kk.ink.opacity(0.45) : Color.kk.hairline, lineWidth: 1)
         }
     }
 }

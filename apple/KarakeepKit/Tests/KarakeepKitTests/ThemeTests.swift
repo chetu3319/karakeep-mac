@@ -197,4 +197,11 @@ private func loadTokens() throws -> TokensFile {
         #expect(rgb(.darkAqua) == [Int(dark.red), Int(dark.green), Int(dark.blue)])
     }
     #endif
+
+    /// The last dot is on the edge, whatever the width.
+    @Test(arguments: [311.0, 312.5, 314, 400, 5]) func dotsEndOnTheEdge(_ width: Double) {
+        let bounds = DotLine(size: 1.5, pitch: 4).path(in: CGRect(x: 10, y: 0, width: width, height: 1.5)).boundingRect
+        #expect(abs(bounds.minX - 10) < 0.01)
+        #expect(abs(bounds.maxX - (10 + width)) < 0.01)
+    }
 }

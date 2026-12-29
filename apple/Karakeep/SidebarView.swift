@@ -33,30 +33,33 @@ struct SidebarView: View {
             SidebarRow(name: "All bookmarks", count: library.total) {
                 tile("tray.full", ink: .kk.onSignal, fill: .kk.signal)
             }
-            .tag(SidebarItem.all)
+            .modifier(Choice(item: .all, chosen: library.selection))
 
             SidebarRow(name: "Favourites", count: library.favouriteCount) {
                 tile(MarkSymbol.favourite(true), ink: .kk.onYellow, fill: .kk.yellow)
             }
-            .tag(SidebarItem.favourites)
+            .modifier(Choice(item: .favourites, chosen: library.selection))
 
             SidebarRow(name: "Archive", count: library.archivedCount) {
                 tile(MarkSymbol.archive(true), ink: .kk.paper, fill: .kk.inkMuted)
             }
-            .tag(SidebarItem.archive)
+            .modifier(Choice(item: .archive, chosen: library.selection))
 
             SidebarRow(name: "Highlights", count: library.highlightCount) {
                 tile("highlighter", ink: .kk.onYellow, fill: .kk.yellow)
             }
-            .tag(SidebarItem.highlights)
+            .modifier(Choice(item: .highlights, chosen: library.selection))
 
+            // On iPad it would take a whole row, and the next kicker already says that something else begins.
+            #if os(macOS)
             DottedRule(.sub)
                 .selectionDisabled()
                 .listRowSeparator(.hidden)
+            #endif
 
             if !library.lists.isEmpty {
                 Section(isExpanded: $listsOpen) {
-                    ForEach(library.lists) { ListTreeRow(node: $0, folded: folded) }
+                    ForEach(library.lists) { ListTreeRow(node: $0, chosen: library.selection, folded: folded) }
                 } header: {
                     kicker("01 · Lists", color: .kk.greenInk)
                 }
@@ -70,7 +73,7 @@ struct SidebarView: View {
                                 .fill(TagColor.forTag(id: tag.id).color)
                                 .frame(width: 6, height: 6)
                         }
-                        .tag(SidebarItem.tag(tag.id))
+                        .modifier(Choice(item: .tag(tag.id), chosen: library.selection))
                     }
                 } header: {
                     kicker("02 · Tags", color: .kk.pinkInk)
@@ -89,13 +92,7 @@ struct SidebarView: View {
         #endif
     }
 
-    private func tile(_ symbol: String, ink: Color, fill: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.kk.caption)
-            .foregroundStyle(ink)
-            .frame(width: 20, height: 20)
-            .background(fill, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
-    }
+    private func tile(_ symbol: String, ink: Color, fill: Color) -> some View { SidebarTile(symbol: symbol, ink: ink, fill: fill) }
 
     private func kicker(_ text: String, color: Color) -> some View {
         Text(text)
@@ -121,31 +118,74 @@ private struct AccountSheet: View {
 }
 #endif
 
-/// A 20 pt mark, a name and, where known, a count.
+/// The chosen row. The Mac's is the system's; on iPad it is the pane that the chosen bookmark is on, too.
+private struct Choice: ViewModifier {
+    let item: SidebarItem
+    let chosen: SidebarItem
+
+    func body(content: Content) -> some View {
+        content
+            .tag(item)
+            #if os(iOS)
+            .listRowBackground(item == chosen ? LiftedBox().padding(.bottom, 2) : nil)
+            #endif
+    }
+}
+
+private struct SidebarTile: View {
+    let symbol: String
+    let ink: Color
+    let fill: Color
+    @ScaledMetric(relativeTo: .body) private var side = 20
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.kk.caption)
+            .foregroundStyle(ink)
+            .frame(width: side, height: side)
+            .background(fill, in: RoundedRectangle(cornerRadius: Metrics.radiusSm))
+    }
+}
+
+/// A 20 pt mark, which grows with the text, a name and, where known, a count.
 private struct SidebarRow<Mark: View>: View {
     let name: String
     var count: Int?
     @ViewBuilder let mark: Mark
+    @ScaledMetric(relativeTo: .body) private var side = 20
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// The count is at the row's end, or below the name when the text is very large.
+    private var words: AnyLayout {
+        textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Metrics.space2))
+    }
 
     var body: some View {
         HStack(spacing: Metrics.space2) {
             mark
-                .frame(width: 20, height: 20)
+                .frame(width: side, height: side)
                 .accessibilityHidden(true)
-            Text(name)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(name)
-            Spacer(minLength: 0)
-            if let count {
-                Text(count.formatted())
-                    .font(.kk.numeral)
+            words {
+                Text(name)
                     #if os(macOS)
-                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                     #else
-                    // On the chosen row that would be a pale green, too faint to read.
-                    .foregroundStyle(Color.kk.inkMuted)
+                    // There is no pointer to rest on it for the whole name.
+                    .lineLimit(2)
+                    .foregroundStyle(Color.kk.ink)
                     #endif
+                    .truncationMode(.tail)
+                    .help(name)
+                if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if let count {
+                    Text(count.formatted())
+                        .font(.kk.numeral)
+                        #if os(macOS)
+                        .foregroundStyle(.secondary)
+                        #else
+                        .foregroundStyle(Color.kk.inkMuted)
+                        #endif
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -155,6 +195,7 @@ private struct SidebarRow<Mark: View>: View {
 /// One list and, under a disclosure triangle, the lists inside it.
 private struct ListTreeRow: View {
     let node: ListNode
+    let chosen: SidebarItem
     @Binding var folded: Set<String>
 
     var body: some View {
@@ -162,7 +203,7 @@ private struct ListTreeRow: View {
             row
         } else {
             DisclosureGroup(isExpanded: isExpanded) {
-                ForEach(node.children) { ListTreeRow(node: $0, folded: $folded) }
+                ForEach(node.children) { ListTreeRow(node: $0, chosen: chosen, folded: $folded) }
             } label: {
                 row
             }
@@ -186,7 +227,7 @@ private struct ListTreeRow: View {
                 Image(systemName: "list.bullet")
             }
         }
-        .tag(SidebarItem.list(node.id))
+        .modifier(Choice(item: .list(node.id), chosen: chosen))
     }
 }
 

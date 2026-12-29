@@ -2,6 +2,7 @@ import KarakeepKit
 import SwiftUI
 
 struct BookmarkListView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @Bindable var library: Library
     /// Brings the list back when a page has the whole window.
     var showList: () -> Void = {}
@@ -42,13 +43,21 @@ struct BookmarkListView: View {
 
     private static let alreadySaved = "Already in your library."
 
+    /// The count is beside the title, or below it when the text is very large.
+    private var heading: AnyLayout {
+        textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Metrics.space1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Metrics.space2))
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: Metrics.space1) {
-            HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
+            heading {
                 Text(library.title)
                     .font(.kk.display)
                     .foregroundStyle(Color.kk.ink)
                     .lineLimit(2)
+                    // One long word of the largest text is wider than the column.
+                    .minimumScaleFactor(textSize.isAccessibilitySize ? 0.6 : 1)
                 if let count = library.count {
                     Text(count.formatted())
                         .font(.kk.numeral)
