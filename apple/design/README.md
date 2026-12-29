@@ -30,7 +30,7 @@ Rams' ten principles, as rules for this app.
 
 1. **Innovative.** Use what the platform already does well: system controls and materials, PDFKit, WebKit, SF Symbols, system text. Build only what Apple doesn't provide (see Native first).
 2. **Useful.** Every screen serves reading, marking or finding. Settings and admin stay in the Karakeep web app.
-3. **Aesthetic.** Warm `paper`, crisp `ink`, one `signal`. Bright colours only on small things: tiles, dots, kickers.
+3. **Aesthetic.** Soft green `ground`, plain `paper`, crisp `ink`, one `signal`. Bright colours only on small things: tiles, dots, kickers.
 4. **Understandable.** Controls look and behave the way people already know from every other Apple app. Our own pieces follow the same logic: raised means press it.
 5. **Unobtrusive.** The bookmark's content is the loudest thing on screen. System chrome stays system; our own chrome uses `ink-muted` and `hairline`.
 6. **Honest.** Show real state: sync progress, a failed save, a highlight that couldn't be placed. Never fake progress or hide an error.
@@ -49,16 +49,19 @@ Rams' ten principles, as rules for this app.
 
 ## Colour
 
-- Ground: `paper` behind the bookmark list; `paper-raised` for the detail and reader content; `paper-sunk` for wells we draw ourselves. The sidebar and toolbar keep the system material.
+- Ground: a soft gradient of `ground-1` (mint), `ground-2` (lime) and `ground-3` (teal) with a light film grain, one for the whole window. It is behind the bookmark list and shows round the page (`Ground` in the app). It belongs behind lists and round things, never behind long reading. With Increase Contrast it is plain `paper`.
+- The page is a solid sheet on the ground: `paper-raised`, `radius-page` corners, set 8pt in. Everything you read is on it.
+- Frosted: the chosen bookmark row is a pane the ground shows through, out of focus and without its grain.
+- `paper` for cards and Settings; `paper-raised` for the detail and reader content; `paper-sunk` for wells we draw ourselves. The sidebar and toolbar keep the system material.
 - Text inside system controls uses the system's label colours. `ink` and `ink-muted` are for text on our paper surfaces.
-- Text: `ink` for everything you read; `ink-muted` for metadata and placeholders. Both hold at least 4.5:1 on all three papers in both themes.
-- `signal` is the one orange and the app's accent colour, so the system tints selection, prominent buttons and focus rings with it. Beyond that, use it for at most one prominent button per view and the period after a display title. Text on it is `on-signal`.
+- Text: `ink` for everything you read; `ink-muted` for metadata and placeholders. Both hold at least 4.5:1 on all three papers in both themes, and on the three ground colours.
+- `signal` is the one deep green and the app's accent colour, so the system tints selection, prominent buttons and focus rings with it. Beyond that, use it for at most one prominent button per view and the period after a display title. Text on it is `on-signal`.
 - The bright set (`blue`, `green`, `yellow`, `pink`, `violet`) fills tiles, tag dots and the cover. Glyphs on them use `on-tile`, except yellow, which uses `on-yellow`. As text, use the matching `*-ink` token, which holds 4.5:1 on paper.
 - Each colour has a job, kept the same everywhere: `blue` summaries and info, `yellow` highlights and favourites, `green` lists, `pink` tags, `violet` AI.
 - Highlights use only `mark-yellow`, `mark-red`, `mark-green`, `mark-blue`: Karakeep stores exactly these four.
 - `red` fills only the key that deletes a bookmark for good.
-- Dark theme is warm graphite, not black. `signal` brightens and its text turns dark (`on-signal`).
-- Focus rings are the system's, tinted by the accent (`signal`: 4.2:1 on `paper` light, 6.7:1 dark).
+- Dark theme is deep green graphite, not black. `signal` brightens and its text turns dark (`on-signal`).
+- Focus rings are the system's, tinted by the accent (`signal`: 5.7:1 on `paper` light, 8.4:1 dark).
 
 ## Type and sections
 
@@ -74,7 +77,7 @@ Rams' ten principles, as rules for this app.
 
 Applies only to pieces we draw ourselves (Native first, step 3). System controls keep the system's look.
 
-- **Raised** (press it): `paper-raised`, `hairline` border, a solid 2px lip (`key-lip`). The selected bookmark row, tag keys, and `Key` buttons inside the reading surface and empty states.
+- **Raised** (press it): `paper-raised`, `hairline` border, a solid 2px lip (`key-lip`). Tag keys, and `Key` buttons inside the reading surface and empty states.
 - **Pressed** (it's on): no lip, moved down 2px.
 - **Sunk** (type or choose here): `paper-sunk` with the inset `well` shadow, only for inputs we draw on the reading surface. Search and segmented choices are the system's.
 - **Floating** (over the content): `float`, the only soft shadow. Only the Mac selection toolbar; menus and popovers are the system's.
@@ -90,7 +93,7 @@ Your library is a collection of tangible things. Each bookmark is drawn as the o
 - **Image → print.** A thick `paper-raised` border, wider at the bottom, with a mono caption.
 - The facts on an object read like a printed form: mono uppercase labels (URL, SOURCE, SAVED, LIST), values beside them, `dots-sub` between rows. Values you can change open system controls.
 - A kicker with the kind's SF Symbol sits above each object: LINK, PDF, NOTE, IMAGE.
-- Objects are flat: `paper` fill, `hairline` edge, `key-lip`. No tilt, texture or blur. Every detail on them is a real fact.
+- Objects are flat: `paper-raised` tinted by the ground and its grain, `hairline` edge, `key-lip`. No tilt or blur. Every detail on them is a real fact.
 
 ## Dotted lines
 
@@ -108,8 +111,8 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 ## Space, radius and layout
 
 - Spacing steps: `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16, `space-6` 24, `space-8` 32, `space-12` 48. Use nothing in between.
-- Radius: `radius-sm` 6 for keys, wells, tiles and thumbnails; `radius-md` 10 for rows and the toolbar; `radius-lg` 14 for sheets and panels; `radius-pill` only for dots and swatches.
-- Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on `paper`, detail fills the rest on `paper-raised`. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.
+- Radius: `radius-sm` 6 for keys, wells, tiles and thumbnails; `radius-md` 10 for rows and the toolbar; `radius-lg` 14 for sheets and panels; `radius-page` 20 for the page on the ground; `radius-pill` only for dots and swatches.
+- Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on the ground, detail fills the rest as the page on it. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.
 - Detail and reader text never runs wider than 680pt.
 - A bookmark with a picture (a link's own, an image, or a PDF's first page) shows it in the list as a square at the end of its row, as tall as the row's words, with `radius-sm` corners and a `hairline` edge. `paper-sunk` holds its place while it loads. Without a picture the words have the whole row; nothing is drawn in its stead.
 - A highlight in the list of all of them is its quote in `reading`, beside a 4pt bar of its `mark-*` colour, then its note, then where it is from and when.

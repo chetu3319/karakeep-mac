@@ -30,14 +30,18 @@ struct DetailView: View {
                 let shows = tab == .web && reading != nil
                 ZStack {
                     if let reading, shows || opened == reading {
-                        switch reading {
-                        case .web(let link):
-                            WebTab(link: link, library: library, shelf: shelf, isActive: shows)
-                                .id(link)
-                        case .pdf(let file):
-                            PDFTab(file: file, library: library, shelf: shelf, isActive: shows)
-                                .id(file)
+                        Group {
+                            switch reading {
+                            case .web(let link):
+                                WebTab(link: link, library: library, shelf: shelf, isActive: shows)
+                                    .id(link)
+                            case .pdf(let file):
+                                PDFTab(file: file, library: library, shelf: shelf, isActive: shows)
+                                    .id(file)
+                            }
                         }
+                        .padding(.leading, EdgeInsets.page.leading)
+                        .padding(.trailing, EdgeInsets.page.trailing)
                     }
                     if !shows {
                         ScrollViewReader { scroll in
@@ -45,6 +49,7 @@ struct DetailView: View {
                                 DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .contentMargins(.trailing, EdgeInsets.page.trailing, for: .scrollIndicators)
                             .environment(\.detailScroll, scroll)
                         }
                         // A new bookmark is a new column: it starts at the top, with nothing carried over.
@@ -65,7 +70,7 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color.kk.paperRaised)
+        .pageOnGround()
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {

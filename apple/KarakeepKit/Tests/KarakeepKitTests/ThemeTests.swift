@@ -64,6 +64,27 @@ private func loadTokens() throws -> TokensFile {
         #expect(Palette.parse("nonsense") == nil)
     }
 
+    @Test func wordsAreReadableOnTheGround() throws {
+        func light(_ text: String) throws -> Double {
+            let c = try #require(Palette.parse(text))
+            let parts = [c.red, c.green, c.blue].map { v -> Double in
+                let v = Double(v) / 255
+                return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+        }
+        for words in ["ink", "ink-muted"] {
+            for ground in ["ground-1", "ground-2", "ground-3", "paper", "paper-raised", "paper-sunk"] {
+                let (a, b) = (try #require(Palette.tokens[words]), try #require(Palette.tokens[ground]))
+                for (one, other) in [(a.light, b.light), (a.dark, b.dark)] {
+                    let both = [try light(one), try light(other)].sorted()
+                    // A little over 4.5, for the grain.
+                    #expect((both[1] + 0.05) / (both[0] + 0.05) >= 5, "\(words) on \(ground)")
+                }
+            }
+        }
+    }
+
     @Test func dotsMatchTokensJSON() throws {
         let file = try loadTokens()
         let byName = Dictionary(uniqueKeysWithValues: file.dots.tokens.map { ($0.name, $0.value) })

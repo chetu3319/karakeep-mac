@@ -7,10 +7,11 @@ struct RootView: View {
     /// True once the sign-in form has been on screen, so a `.signingIn` that follows keeps the form
     /// instead of showing the launch-time restore spinner.
     @State private var formWasShown = false
+    @State private var windowSize = CGSize.zero
 
     var body: some View {
         ZStack {
-            Color.kk.paper.ignoresSafeArea()
+            Ground().ignoresSafeArea()
             switch session.state {
             case .signedIn:
                 SignedInLibrary(client: session.client)
@@ -25,6 +26,11 @@ struct RootView: View {
                     .onAppear { formWasShown = true }
             }
         }
+        .environment(\.windowSize, windowSize)
+        .onGeometryChange(for: CGSize.self) { shown in
+            let edges = shown.safeAreaInsets
+            return CGSize(width: shown.size.width + edges.leading + edges.trailing, height: shown.size.height + edges.top + edges.bottom)
+        } action: { windowSize = $0 }
         // No pictures outlive their account either.
         .onChange(of: session.state) { if $1 == .signedOut { Thumbnails.empty(thumbnailFolder) } }
     }

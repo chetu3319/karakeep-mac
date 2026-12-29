@@ -17,7 +17,7 @@ struct BookmarkListView: View {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.kk.paper)
+        .background { Ground().ignoresSafeArea() }
         .searchable(text: $searchText, prompt: "Search")
         .searchFocused($isSearching)
         // What it finds is in this list, which an expanded page has put away.

@@ -80,13 +80,14 @@ private struct WordsAndPicture: Layout {
     }
 }
 
-/// The guide's "raised" surface: `paper-raised`, a hairline edge and a solid 2 pt lip.
+/// The chosen row: a frosted pane with a hairline edge and a solid 2 pt lip.
 struct LiftedBox: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radiusMd, style: .continuous)
         ZStack {
-            shape.fill(Color.kk.keyEdge).offset(y: 2)
-            shape.fill(Color.kk.paperRaised)
+            // Only the part that shows, or it would darken the pane from behind.
+            shape.offset(y: 2).subtracting(shape).fill(Color.kk.keyEdge)
+            Frost(shape: shape)
             shape.strokeBorder(Color.kk.hairline, lineWidth: 1)
         }
     }

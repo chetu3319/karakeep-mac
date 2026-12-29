@@ -1,7 +1,7 @@
 import KarakeepKit
 import SwiftUI
 
-/// What every object is made of: `paper`, a hairline edge and a flat 2 pt lip.
+/// What every object is made of: `paper` tinted by the ground, a hairline edge and a flat 2 pt lip.
 struct ObjectSurface<S: InsettableShape>: View {
     let shape: S
 
@@ -10,7 +10,8 @@ struct ObjectSurface<S: InsettableShape>: View {
     var body: some View {
         ZStack {
             shape.fill(Color.kk.keyEdge).offset(y: 2)
-            shape.fill(Color.kk.paper)
+            shape.fill(Color.kk.paperRaised)
+            Ground(isWhole: true).opacity(0.4).clipShape(shape)
             shape.inset(by: 0.5).stroke(Color.kk.hairline, lineWidth: 1)
         }
     }

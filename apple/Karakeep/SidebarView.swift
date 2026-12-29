@@ -143,7 +143,7 @@ private struct SidebarRow<Mark: View>: View {
                     #if os(macOS)
                     .foregroundStyle(.secondary)
                     #else
-                    // On the chosen row that would be a pale orange, too faint to read.
+                    // On the chosen row that would be a pale green, too faint to read.
                     .foregroundStyle(Color.kk.inkMuted)
                     #endif
             }

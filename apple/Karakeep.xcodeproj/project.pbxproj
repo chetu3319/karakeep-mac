@@ -54,6 +54,8 @@
 		A1000000000000000000003F /* Files of the app that the Share button uses too */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Assets.xcassets,
+				Ground.swift,
 				ImageCache.swift,
 				LinkForm.swift,
 				ObjectSurface.swift,
