@@ -162,7 +162,7 @@ private struct Signed: View {
         try await Task.sleep(for: .milliseconds(400))
         #expect(pages.asked == ["https://example.com/new"])
         let title = try #require(window.contentView.flatMap(titleField(in:)))
-        #expect(title.stringValue == "Page title")
+        try await wait { title.stringValue == "Page title" }
         window.makeFirstResponder(title)
         let fieldEditor = try #require(title.currentEditor() as? NSTextView)
         fieldEditor.insertText("My title", replacementRange: NSRange(location: 0, length: fieldEditor.string.utf16.count))

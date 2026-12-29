@@ -31,7 +31,7 @@ struct BookmarkNote: View {
                           inset: (Metrics.space3, Metrics.space3), isTyping: $isTyping)
                     .onAppear { isTyping = true }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-                EditKeys(id: "note keys", isTyping: isTyping, fieldHeight: height, cancel: { draft = nil }, save: save)
+                EditKeys(id: "note keys", isTyping: isTyping, fieldHeight: height, takesKeys: isTyping, cancel: { draft = nil }, save: save)
             } else {
                 if let note { ReadingText(text: note) }
                 Button(note == nil ? "Add a note" : "Edit note", systemImage: note == nil ? "plus" : "pencil") {
@@ -63,6 +63,8 @@ struct EditKeys: View {
     /// How tall what is over them has grown.
     let fieldHeight: CGFloat
     var canSave = true
+    /// Escape and ⌘Return are for the one being typed in, when others can be open too.
+    var takesKeys = true
     let cancel: () -> Void
     let save: () -> Void
     @Environment(\.detailScroll) private var scroll
@@ -70,10 +72,10 @@ struct EditKeys: View {
     var body: some View {
         HStack(spacing: Metrics.space2) {
             Button("Cancel", role: .cancel, action: cancel)
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(takesKeys ? .cancelAction : nil)
                 .buttonStyle(KeyButtonStyle())
             Button("Save", action: save)
-                .keyboardShortcut(.return, modifiers: .command)
+                .keyboardShortcut(takesKeys ? KeyboardShortcut(.return, modifiers: .command) : nil)
                 .buttonStyle(KeyButtonStyle(prominent: true))
                 .disabled(!canSave)
         }
@@ -201,7 +203,7 @@ private struct HighlightNote: View {
                 NoteField(text: Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } }), isTyping: $isTyping)
                     .onAppear { isTyping = true }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-                EditKeys(id: mark.id, isTyping: isTyping, fieldHeight: height, cancel: { draft = nil }, save: save)
+                EditKeys(id: mark.id, isTyping: isTyping, fieldHeight: height, takesKeys: isTyping, cancel: { draft = nil }, save: save)
             } else {
                 if let note {
                     Text(verbatim: note)
