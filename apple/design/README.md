@@ -16,7 +16,7 @@ For every piece of interface, take the first of these that works:
 | Search | `.searchable` | Nothing |
 | Buttons | System button styles, tinted `signal` | `Key` for every button in content we draw: the reading surface, notes, empty and error states, sign-in, and our own sheets |
 | Choices | `Picker` (segmented, menu), `Toggle` | Nothing |
-| Menus, popovers, sheets, alerts | System | Nothing, except that a sheet about a bookmark (Add a link) is laid out as its Details page, from the same parts |
+| Menus, popovers, sheets, alerts | System | Nothing, except that a sheet about a bookmark (Add a bookmark) is laid out as its Details page, from the same parts |
 | PDFs | PDFKit `PDFView` and highlight annotations | `mark-*` colours |
 | Selection actions | iPad and iPhone: the system edit menu with our actions added. Mac: our selection toolbar (macOS has no system one) | Highlight colours, Note, Explain, Ask… |
 | Text | System text styles with Dynamic Type | New York for reading, SF Mono for kickers |
@@ -63,7 +63,7 @@ Rams' ten principles, as rules for this app.
 ## Type and sections
 
 - Three families, all Apple's own: SF Pro (`sans`) for the interface, New York (`serif`) for what you read, SF Mono (`mono`) for labels and numbers. In SwiftUI: `.default`, `.serif` and `.monospaced` font designs. Never ship a web font.
-- What the reader adds to a bookmark (note, tags, and lists if there are any) always has its section on the Details page, with a small `Key` to change it. Other sections show only when there is something in them.
+- What the reader adds to a bookmark (note, tags, and lists if there are any) always has its section on the Details page, with a small `Key` to change it. A bookmark that is a note is edited on its own card, so it has a note section only if it came with one. Other sections show only when there is something in them.
 - A section is a dotted rule (`dots-section`), then a `kicker` ("01 · SUMMARY"), then a `title` or the content itself. This is the poster grid from Rams' ten principles: the type does the dividing.
 - Number sections in reading order within a column. Colour the kicker by its job (see Colour).
 - One `display` title per window, ending in a `signal` period: "Library.", "All.", "Research.".
@@ -112,6 +112,7 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 - Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on `paper`, detail fills the rest on `paper-raised`. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.
 - Detail and reader text never runs wider than 680pt.
 - A bookmark with a picture (a link's own, an image, or a PDF's first page) shows it in the list as a square at the end of its row, as tall as the row's words, with `radius-sm` corners and a `hairline` edge. `paper-sunk` holds its place while it loads. Without a picture the words have the whole row; nothing is drawn in its stead.
+- Highlights have the last section on a bookmark's Details page, in `yellow-ink`: the quote in `reading` beside its bar, then its note in `callout` with a small `Key` to change it.
 - A highlight in the list of all of them is its quote in `reading`, beside a 4pt bar of its `mark-*` colour, then its note, then where it is from and when.
 
 ## Motion

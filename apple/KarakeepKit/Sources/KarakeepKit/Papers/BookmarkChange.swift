@@ -2,7 +2,10 @@ import Foundation
 
 /// What to change on a bookmark; only that is sent.
 public struct BookmarkChange: Sendable, Equatable, Encodable {
+    /// An empty one takes the title away.
     public var title: String?
+    /// Notes only, and never empty: the server passes over one that is.
+    public var text: String?
     public var summary: String?
     /// An empty one takes the note away.
     public var note: String?
@@ -15,7 +18,7 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
 
     public init(title: String? = nil, summary: String? = nil, description: String? = nil, author: String? = nil,
                 datePublished: Date? = nil, favourited: Bool? = nil, archived: Bool? = nil,
-                note: String? = nil) {
+                note: String? = nil, text: String? = nil) {
         self.title = title
         self.summary = summary
         self.description = description
@@ -24,15 +27,17 @@ public struct BookmarkChange: Sendable, Equatable, Encodable {
         self.favourited = favourited
         self.archived = archived
         self.note = note
+        self.text = text
     }
 
     public var isEmpty: Bool { self == BookmarkChange() }
 
-    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished, favourited, archived, note }
+    private enum CodingKeys: String, CodingKey { case title, summary, description, author, datePublished, favourited, archived, note, text }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(title, forKey: .title)
+        if title == "" { try c.encodeNil(forKey: .title) } else { try c.encodeIfPresent(title, forKey: .title) }
+        try c.encodeIfPresent(text, forKey: .text)
         try c.encodeIfPresent(summary, forKey: .summary)
         try c.encodeIfPresent(description, forKey: .description)
         try c.encodeIfPresent(author, forKey: .author)

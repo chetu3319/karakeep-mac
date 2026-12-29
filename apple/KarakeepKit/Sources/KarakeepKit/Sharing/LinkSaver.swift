@@ -23,10 +23,10 @@ public final class LinkSaver {
     }
 
     public func add(_ url: URL, to list: BookmarkList.ID?) async throws(AddFailure) {
-        let id: Bookmark.ID
-        do throws(KarakeepError) { id = try await client.addLink(url).bookmark.id } catch { throw .link(error) }
+        let result: AddedBookmark
+        do throws(KarakeepError) { result = try await client.addLink(url) } catch { throw .link(error) }
         defer { saved() }
         guard let list else { return }
-        do throws(KarakeepError) { try await client.addBookmark(id: id, toList: list) } catch { throw .list(error) }
+        do throws(KarakeepError) { try await client.addBookmark(id: result.bookmark.id, toList: list) } catch { throw .list(result, error) }
     }
 }

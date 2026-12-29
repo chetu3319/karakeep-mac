@@ -79,45 +79,102 @@ private struct Signed: View {
 }
 
 @MainActor @Suite struct AddLinkAppTests {
+    @Test(arguments: [false, true])
+    func oneEditorSavesTheCurrentInterpretation(multiple: Bool) async throws {
+        let library = PreviewSession.makeLibrary()
+        await library.load()
+        let pages = Pages(LinkDetails(title: "A paper"))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 576, height: 620),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let sheet = AddBookmarkSheet(library: library).environment(\.linkDetails, pages)
+        window.contentView = NSHostingView(rootView: sheet)
+        window.orderBack(nil)
+        defer { window.close() }
+
+        try await wait { window.contentView.flatMap(editor(in:)) != nil }
+        let body = try #require(window.contentView.flatMap(editor(in:)))
+        window.makeFirstResponder(body)
+        let linkSize = try #require(body.font?.pointSize)
+        let end = NSRange(location: NSNotFound, length: 0)
+        body.insertText("A note", replacementRange: end)
+        try await wait { (body.font?.pointSize ?? 0) < linkSize }
+        let noteSize = try #require(body.font?.pointSize)
+        body.insertText("", replacementRange: NSRange(location: 0, length: body.string.utf16.count))
+        try await wait { body.font?.pointSize == linkSize }
+        body.insertText("https://example.com", replacementRange: end)
+        try await wait { window.contentView.flatMap(titleField(in:))?.stringValue == "A paper" }
+        #expect(body.font?.pointSize == linkSize)
+        body.insertNewline(nil)
+        body.insertText("Read this paper", replacementRange: end)
+        if multiple {
+            body.insertNewline(nil)
+            body.insertText("https://example.org", replacementRange: end)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(body.font?.pointSize == noteSize)
+        #expect(window.contentView.flatMap(titleField(in:))?.stringValue == (multiple ? "" : "A paper"))
+        #expect(library.added == nil)
+        #expect(pages.asked == ["https://example.com"])
+        let save = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+            isARepeat: false, keyCode: 36))
+        #expect(window.performKeyEquivalent(with: save))
+        try await wait { library.added != nil }
+        if multiple {
+            let text = "https://example.com\nRead this paper\nhttps://example.org"
+            #expect(library.selectedBookmark?.content == .text(TextContent(text: text)))
+        } else {
+            #expect(library.selectedBookmark?.webURL?.absoluteString == "https://example.com")
+            #expect(library.selectedBookmark?.note == "Read this paper")
+        }
+    }
+
     @Test func theSheetRenders() async throws {
         let library = PreviewSession.makeLibrary()
         await library.load()
         for failure in [nil, AddFailure.link(.unauthorized)] {
-            let host = NSHostingView(rootView: AddLinkSheet(library: library, text: "example.com", failure: failure))
+            let host = NSHostingView(rootView: AddBookmarkSheet(library: library, text: "example.com", failure: failure))
             let size = host.fittingSize
-            #expect(size.width == 420 && size.height > size.width && size.height < 620)
+            #expect(size.width == 576 && size.height > 500 && size.height < 660)
         }
     }
 
-    /// A pasted link's page is asked at once, one being typed only after a pause, and Return saves.
-    @Test func pastingLooksUpThePageAndReturnSaves() async throws {
+    /// A pasted link's page is asked at once, one being typed only after a pause.
+    @Test func typingAnAddressDebouncesTheLookup() async throws {
         let library = Library(client: SavingAPI())
         await library.load()
-        let pages = Pages()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 500),
+        let pages = Pages(LinkDetails(title: "Page title"))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 576, height: 620),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: AddLinkSheet(library: library).environment(\.linkDetails, pages))
+        window.contentView = NSHostingView(rootView: AddBookmarkSheet(library: library).environment(\.linkDetails, pages))
         window.orderBack(nil)
         defer { window.close() }
         // Focus is only given by itself in a window in use, which a test must not take from the person at the Mac.
-        try await wait {
-            if !(window.firstResponder is NSTextView) { window.makeFirstResponder(window.contentView.flatMap(field(in:))) }
-            return window.firstResponder is NSTextView
-        }
-        let editor = try #require(window.firstResponder as? NSTextView)
+        try await wait { window.contentView.flatMap(editor(in:)) != nil }
+        let editor = try #require(window.contentView.flatMap(editor(in:)))
+        window.makeFirstResponder(editor)
         func type(_ text: String) { editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
 
         type("https://example.com/new")
         try await Task.sleep(for: .milliseconds(400))
         #expect(pages.asked == ["https://example.com/new"])
+        let title = try #require(window.contentView.flatMap(titleField(in:)))
+        try await wait { title.stringValue == "Page title" }
+        window.makeFirstResponder(title)
+        let fieldEditor = try #require(title.currentEditor() as? NSTextView)
+        fieldEditor.insertText("My title", replacementRange: NSRange(location: 0, length: fieldEditor.string.utf16.count))
+        window.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         type("s")
         try await Task.sleep(for: .milliseconds(300))
         #expect(pages.asked.count == 1)
         try await wait { pages.asked.last == "https://example.com/news" }
 
-        editor.insertNewline(nil)
-        try await wait { library.added?.id == "new" }
+        #expect(library.added == nil)
+        #expect(title.stringValue == "My title")
         #expect(editor.string == "https://example.com/news")
     }
 
@@ -183,9 +240,14 @@ private struct Signed: View {
         return try #require(window.contentView.map { tables(in: $0) }?.first { $0.numberOfRows == rows })
     }
 
-    private func field(in view: NSView) -> NSTextField? {
+    private func editor(in view: NSView) -> NSTextView? {
+        if let field = view as? NSTextView, field.isEditable { return field }
+        return view.subviews.lazy.compactMap { editor(in: $0) }.first
+    }
+
+    private func titleField(in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, field.isEditable { return field }
-        return view.subviews.lazy.compactMap { field(in: $0) }.first
+        return view.subviews.lazy.compactMap { titleField(in: $0) }.first
     }
 
     private func wait(_ condition: () -> Bool) async throws {
