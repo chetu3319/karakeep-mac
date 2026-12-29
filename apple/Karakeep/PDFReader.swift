@@ -39,13 +39,21 @@ final class PDFReader: HighlightKeeper {
     private(set) var text: PDFText?
 
     /// The selected text, as the view reports it.
-    var selection: [PageSpan] = []
+    var selection: [PageSpan] = [] {
+        didSet {
+            // Others than those explained: those the view may tell of once more before it drops them.
+            if explainer.isOpen, !selection.isEmpty, selection != explainer.spans { explainer.close() }
+        }
+    }
+    @ObservationIgnored private(set) lazy var explainer = Explainer(reader: self, model: model)
 
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var index: Task<PDFText, Never>?
+    @ObservationIgnored private let model: any ExplainModel
 
-    init(file: PDFFile, library: Library) {
+    init(file: PDFFile, library: Library, explaining model: any ExplainModel = Explaining.model) {
         self.file = file
+        self.model = model
         super.init(bookmarkID: file.bookmarkID, library: library)
     }
 
@@ -117,6 +125,7 @@ final class PDFReader: HighlightKeeper {
     /// The view is going. The file is let go; anything unsaved stays, and saving carries on.
     func close() {
         stopReading()
+        explainer.close()
         loading?.cancel()
         phase = .idle
         document = nil
@@ -141,6 +150,52 @@ final class PDFReader: HighlightKeeper {
             add(mark)
         }
         if note { openNote(id) }
+    }
+
+    override func openNote(_ id: Mark.ID) {
+        explainer.close()
+        super.openNote(id)
+    }
+
+    // MARK: Explaining
+
+    var canExplain: Bool { document != nil && canHighlight }
+
+    func explainSelection() {
+        let spans = selection
+        guard canExplain else { return }
+        closeNote(save: true)
+        selection = []
+        dropSelection()
+        explainer.open(spans)
+    }
+
+    /// Once it has been read.
+    func wholeText() async -> PDFText? { await index?.value }
+
+    /// The words, what is around them, and the paper's title and abstract. Nothing else leaves the app.
+    func explainRequest(for spans: [PageSpan], in text: PDFText) -> ExplainRequest? {
+        guard let selection = text.quote(spans)?.text else { return nil }
+        let around = text.surroundings(of: spans, characters: 6000)
+        var picture: Data?
+        if Explainer.isMathematics(selection), spans.count == 1, let page = document?.page(at: spans[0].page),
+           let area = page.selection(for: NSRange(spans[0].range))?.bounds(for: page) {
+            picture = Explainer.picture(of: area, on: page)
+        }
+        return ExplainRequest(selection: selection, before: around.before, after: around.after,
+                              title: library.bookmarks.first { $0.id == bookmarkID }?.displayTitle,
+                              abstract: text.abstract, picture: picture)
+    }
+
+    /// Keeps the note there may be, with the new one under it.
+    func addNote(_ note: String, to spans: [PageSpan]) {
+        if let same = marks.first(where: { $0.place == .at(spans) }) {
+            setNote([cardNote(of: same)?.nonBlank, note].compactMap(\.self).joined(separator: "\n\n"), of: same.id)
+        } else {
+            var mark = Mark(spans: spans, color: .yellow)
+            mark.note = note
+            add(mark)
+        }
     }
 
     override func quote(of mark: Mark) async -> Quote? {
