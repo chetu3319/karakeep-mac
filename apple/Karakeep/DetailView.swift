@@ -70,7 +70,11 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        #if os(macOS)
         .pageOnGround()
+        #else
+        .pageOnGround(hasHead: hasControlsOver)
+        #endif
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
@@ -103,8 +107,8 @@ struct DetailView: View {
 }
 
 #if os(iOS)
-/// Details/Web and the expand button, in a bar of their own that is fixed to the window's corner. In the pane's bar they would be
-/// carried along, off the edge and back, whenever the pane slides or widens.
+/// Details/Web and the expand button, fixed to the page's corner. In the pane's bar they would be carried along, off the edge and
+/// back, whenever the pane slides or widens. Like the sidebar's, they lie bare on their panel, in line with every bar's buttons.
 struct ReadingControls: View {
     let library: Library
     @Binding var isExpanded: Bool
@@ -112,24 +116,35 @@ struct ReadingControls: View {
 
     var body: some View {
         if let reading = library.selectedBookmark.flatMap(Reading.init) {
-            NavigationStack {
-                Color.clear
-                    .containerBackground(.clear, for: .navigation)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
-                        // For the page or file. Once expanded it stays beside Details as well, as the way back.
-                        if tab == .web || isExpanded {
-                            ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: $isExpanded) }
-                        }
-                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
-                            .sharedBackgroundVisibility(.hidden)
-                    }
+            HStack(spacing: Metrics.space2) {
+                Group {
+                    if tab == .web { ReadingMenu(reading: reading, library: library) }
+                    // For the page or file. Once expanded it stays beside Details as well, as the way back.
+                    if tab == .web || isExpanded { ExpandButton(isExpanded: $isExpanded) }
+                }
+                .buttonStyle(BareBarButton())
+                DetailTabPicker(tab: $tab, reading: reading)
             }
-            // Room for the glass's shadow, which would be cut off at the bar's own edges. Only the bar takes touches.
-            .frame(width: 360, height: 130)
-            .contentShape(.interaction, CornerBar())
+            // As tall as a system bar's buttons, so all are centred on one line.
+            .frame(height: BareBarButton.side)
+            .padding(.trailing, EdgeInsets.page.trailing + Metrics.space3)
         }
+    }
+}
+
+/// A bar's symbol without the glass.
+private struct BareBarButton: ButtonStyle {
+    static let side: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.system(size: 19))
+            .foregroundStyle(Color.kk.ink)
+            .opacity(configuration.isPressed ? 0.4 : 1)
+            .frame(width: Self.side, height: Self.side)
+            .contentShape(.rect)
+            .hoverEffect(.highlight)
     }
 }
 
@@ -163,13 +178,6 @@ private struct ReadingMenu: View {
         }
     }
 }
-
-private struct CornerBar: Shape {
-    nonisolated func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 60))
-    }
-}
-
 #endif
 
 private struct ExpandButton: View {
@@ -223,6 +231,11 @@ enum Reading: Hashable {
 
 /// Source, title, author, keys, then what `DetailDesign` chose and the sections; each only if the bookmark has it.
 struct DetailColumn: View {
+    #if os(macOS)
+    private static let top: CGFloat = 2
+    #else
+    private static let top = Metrics.space2
+    #endif
     let bookmark: Bookmark
     let library: Library
     let images: ImageCache
@@ -257,7 +270,9 @@ struct DetailColumn: View {
             DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary)
         }
         .frame(maxWidth: 680, alignment: .leading)
-        .padding(Metrics.space8)
+        .padding([.horizontal, .bottom], Metrics.space8)
+        // Level with the first lines of the other columns.
+        .padding(.top, Self.top)
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
     }
 

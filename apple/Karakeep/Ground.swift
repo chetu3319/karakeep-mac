@@ -4,6 +4,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// The size of the window, which one gradient spans, whatever the panes over it.
     @Entry var windowSize = CGSize.zero
+    /// How far down the window its panels start: below the iPad's status bar, as the system's sidebar does.
+    @Entry var panelTop: CGFloat = 0
 }
 
 /// What the app rests on: mint, lime and teal melting into each other, with a light film grain. Each pane shows its own part of
@@ -25,7 +27,8 @@ struct Ground: View {
                 let size = own ? pane.size : windowSize
                 gradient
                     .frame(width: size.width, height: size.height)
-                    .offset(x: -origin.x, y: -origin.y)
+                    // A pane that is sliding out is already said to be past the window's edge, where there is no gradient.
+                    .offset(x: -min(max(origin.x, 0), max(size.width - pane.size.width, 0)), y: -origin.y)
             }
             .overlay { Image(.grain).resizable(resizingMode: .tile) }
             .clipped()
@@ -59,28 +62,80 @@ struct Frost<S: Shape>: View {
 }
 
 extension EdgeInsets {
-    /// How far the page is set in from its pane.
-    static let page = EdgeInsets(top: Metrics.space2, leading: Metrics.space1, bottom: Metrics.space2, trailing: Metrics.space2)
+    /// How far the page is set in from its pane: as far as the system sets in its sidebar, which on the Mac fills the window's edge.
+    /// Its top is `panelTop`.
+    #if os(macOS)
+    static let page = EdgeInsets()
+    #else
+    static let page = EdgeInsets(top: 0, leading: Metrics.space1, bottom: 10, trailing: 10)
+    #endif
 }
 
 extension View {
-    /// Makes this the page: a solid sheet with round corners, set a little in from the window's edges, on the ground. What runs to
-    /// the pane's sides is cut there, so it needs margins of its own.
-    func pageOnGround() -> some View {
-        let sheet = RoundedRectangle(cornerRadius: Metrics.radiusPage, style: .continuous)
-        let inset = EdgeInsets.page
-        // The page goes on under the bars, so the sheet does too.
-        return mask { sheet.padding(inset).ignoresSafeArea() }
-            .background {
-                ZStack {
-                    Ground()
-                    sheet.fill(Color.kk.paperRaised)
-                        .shadow(color: .black.opacity(0.16), radius: 10, y: 2)
-                        .padding(inset)
+    /// Makes this the page: a solid sheet on the ground, the sidebar's mirror image. What runs to the pane's sides is cut there, so
+    /// it needs margins of its own. With a head, what scrolls fades out before it reaches the buttons that lie bare at the top.
+    func pageOnGround(hasHead: Bool = false) -> some View { modifier(PageOnGround(hasHead: hasHead)) }
+}
+
+private struct PageOnGround: ViewModifier {
+    let hasHead: Bool
+    @Environment(\.panelTop) private var top
+
+    #if os(macOS)
+    // The window rounds the other corners.
+    private let sheet = UnevenRoundedRectangle(topLeadingRadius: Metrics.radiusPage, bottomLeadingRadius: Metrics.radiusPage, style: .continuous)
+    #else
+    private let sheet = RoundedRectangle(cornerRadius: Metrics.radiusPage, style: .continuous)
+    #endif
+
+    func body(content: Content) -> some View {
+        let inset = EdgeInsets(top: top, leading: EdgeInsets.page.leading, bottom: EdgeInsets.page.bottom, trailing: EdgeInsets.page.trailing)
+        content
+            // A cover, not a fading mask: in one of those a PDF is not told of the bar, and starts under it.
+            .overlay(alignment: .top) {
+                if hasHead {
+                    VStack(spacing: 0) {
+                        Color.kk.paperRaised.frame(height: top + Self.head)
+                        LinearGradient(colors: [Color.kk.paperRaised, Color.kk.paperRaised.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Metrics.space2)
+                    }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                 }
-                .ignoresSafeArea()
             }
+            // The page goes on under the bars, so the sheet does too. It is cut only at the pane's top: a PDF counts the bar's height
+            // from where it is cut. The ground is laid over what is above the sheet instead.
+            .mask {
+                sheet.padding(EdgeInsets(top: 0, leading: inset.leading, bottom: inset.bottom, trailing: inset.trailing)).ignoresSafeArea()
+            }
+            .overlay {
+                if top > 0 {
+                    backdrop(inset)
+                        .mask(alignment: .top) {
+                            Rectangle()
+                                .overlay { sheet.padding(inset).blendMode(.destinationOut) }
+                                .compositingGroup()
+                                .mask(alignment: .top) { Rectangle().frame(height: top + Metrics.radiusPage * 2) }
+                        }
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .background { backdrop(inset).ignoresSafeArea() }
     }
+
+    private func backdrop(_ inset: EdgeInsets) -> some View {
+        ZStack {
+            Ground()
+            sheet.fill(Color.kk.paperRaised)
+                .shadow(color: .black.opacity(0.16), radius: 10, y: 2)
+                .padding(inset)
+        }
+    }
+
+    /// A bar's buttons.
+    private static let head: CGFloat = 44
 }
 
 #Preview("Ground, light") { Ground().frame(width: 640, height: 480) }

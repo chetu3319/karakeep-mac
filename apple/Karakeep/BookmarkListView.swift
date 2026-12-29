@@ -18,7 +18,14 @@ struct BookmarkListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background { Ground().ignoresSafeArea() }
+        #if os(macOS)
         .searchable(text: $searchText, prompt: "Search")
+        #else
+        // A button in the bar, not a row of its own that the other columns don't have.
+        .searchable(text: $searchText, prompt: "Search")
+        .searchToolbarBehavior(.minimize)
+        .toolbar { DefaultToolbarItem(kind: .search, placement: .topBarTrailing) }
+        #endif
         .searchFocused($isSearching)
         // What it finds is in this list, which an expanded page has put away.
         .onChange(of: isSearching) { if $1 { showList() } }
@@ -68,7 +75,8 @@ struct BookmarkListView: View {
             if $1 != nil { AccessibilityNotification.Announcement(Self.alreadySaved).post() }
         }
         .padding(.horizontal, Metrics.space4)
-        .padding(.top, Metrics.space4)
+        // Level with the sidebar's first row and the page's first line.
+        .padding(.top, Metrics.space1)
         .padding(.bottom, Metrics.space3)
     }
 

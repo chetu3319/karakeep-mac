@@ -8,6 +8,9 @@ struct RootView: View {
     /// instead of showing the launch-time restore spinner.
     @State private var formWasShown = false
     @State private var windowSize = CGSize.zero
+    #if os(iOS)
+    @State private var statusBar: CGFloat = 0
+    #endif
 
     var body: some View {
         ZStack {
@@ -31,6 +34,10 @@ struct RootView: View {
             let edges = shown.safeAreaInsets
             return CGSize(width: shown.size.width + edges.leading + edges.trailing, height: shown.size.height + edges.top + edges.bottom)
         } action: { windowSize = $0 }
+        #if os(iOS)
+        .environment(\.panelTop, statusBar)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBar = $0 }
+        #endif
         // No pictures outlive their account either.
         .onChange(of: session.state) { if $1 == .signedOut { Thumbnails.empty(thumbnailFolder) } }
     }

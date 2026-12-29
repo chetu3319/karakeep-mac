@@ -50,7 +50,9 @@ Rams' ten principles, as rules for this app.
 ## Colour
 
 - Ground: a soft gradient of `ground-1` (mint), `ground-2` (lime) and `ground-3` (teal) with a light film grain, one for the whole window. It is behind the bookmark list and shows round the page (`Ground` in the app). It belongs behind lists and round things, never behind long reading. With Increase Contrast it is plain `paper`.
-- The page is a solid sheet on the ground: `paper-raised`, `radius-page` corners, set 8pt in. Everything you read is on it.
+- The page is a solid sheet on the ground: `paper-raised`, `radius-page` corners. It mirrors the sidebar: on the iPad both float with the same top and bottom edge, on the Mac both fill the window's edge. Everything you read is on it.
+- One line of buttons across the window: the sidebar's, the list's (search and +) and the page's are centred on it. On a panel they lie bare; on the ground they are the system's glass. What scrolls on the iPad's page fades out before it reaches them.
+- Under it, the first line of all three columns is level: the sidebar's first row, the list's title, the page's source.
 - Frosted: the chosen bookmark row is a pane the ground shows through, out of focus and without its grain.
 - `paper` for cards and Settings; `paper-raised` for the detail and reader content; `paper-sunk` for wells we draw ourselves. The sidebar and toolbar keep the system material.
 - Text inside system controls uses the system's label colours. `ink` and `ink-muted` are for text on our paper surfaces.
