@@ -25,7 +25,8 @@ Run. To check that it compiles without a simulator:
 A debug build started with `-sampleLibrary` (Edit Scheme ▸ Run ▸ Arguments) shows the invented
 preview bookmarks, signed in to a stand-in: no server, Keychain or saved address is used, no link
 details or arXiv are asked for, and the Web tab shows a page of the app's own. Pressing Play on a
-video still contacts its site, as does opening a link in the browser.
+video still contacts its site, as does opening a link in the browser. Explain gives a sample answer, and says so;
+with `-sampleNoKey YES` as well it asks for a key first, and any will do.
 
 ## Reading in the whole window
 
@@ -37,8 +38,8 @@ split view has to be asked directly, which is `PaneFolder.swift`.
 
 The same library, Details, add a link, swipe to delete and keyboard shortcuts as on the Mac. Keys are
 larger. Pull the list down to refresh it, and the person button in the sidebar opens the account.
-Select text on a web page or in a PDF, and the system's own menu starts with the four colours and Note
-(`HighlightEditMenu`). A tap on a dot, or on highlighted words, opens the note over the page
+Select text on a web page or in a PDF, and the system's own menu starts with the four colours and Note,
+and in a PDF Explain (`HighlightEditMenu`). A tap on a dot, or on highlighted words, opens the note over the page
 (`TouchNotes.swift`); a tap elsewhere saves and closes it. The keyboard comes up by itself only for an
 empty note. The page stays where it is, unless the keyboard would cover the words. PDFs are shown in
 `TouchPDFView.swift`, with dark pages in dark mode as on the Mac.
@@ -173,6 +174,26 @@ tests can't show how PDFKit draws on screen):
       -resultBundlePath shots.xcresult
     xcrun xcresulttool export attachments --path shots.xcresult --output-path shots
 
+## Explain
+
+Select words in a PDF and choose Explain (in the toolbar, the right-click menu, Edit ▸ Explain, ⌃⌘X, or the system's
+menu on iPad). A card by the words says what they mean in this paper, with a link to the sentence it rests on
+(`ExplainCard.swift`; `Explainer.swift` holds what is open). Simpler and Example answer another way, and Save as note keeps the
+answer on a yellow highlight. Nothing else is kept, and nothing is asked before Explain is chosen.
+
+Google's Gemini writes the answers, with your own key: get one at https://aistudio.google.com/apikey and enter it in
+Settings on the Mac, or under the person button on iPad. It is checked once and kept in that device's Keychain (service
+`com.chetu3319.karakeep.gemini`), apart from Karakeep's, and sent only to Google, in a header (`GeminiExplainModel`).
+Each explanation sends the selected words, the text around them, the title and the abstract, and for a formula a
+picture of it. Nothing of your notes, highlights or library is sent. On Google's free tier what is sent may be used to improve its products.
+
+The model says which sentence it used by its number, and `PDFText` finds it, so a source is always words of the paper.
+The instructions are in `ExplainPrompt.swift`. To use another model, write another `ExplainModel` and give it to
+`Explaining` in `GeminiKey.swift`.
+
+Pictures of the card, as for the PDF tab above, with `PDFSnapshotTests/explained(appearance:)`. The tests ask nothing of
+Gemini, except `LiveExplainTests`, which is skipped unless `GEMINI_LIVE_KEY` is set and sends one published sentence.
+
 ## arXiv papers
 
 A paper has the tabs Details and PDF however it was saved: its abstract page, HTML page, PDF
@@ -194,6 +215,8 @@ a field cleared later stays clear. An attached PDF that isn't the paper is left 
     cd KarakeepKit && PAPER_SERVER_PORT=59443 swift test --filter LivePaperTests
 
 ## API key handling
+
+This is about Karakeep's key; the Gemini key is under Explain.
 
 Signing in with an email and password sends them once, to the server's `apiKeys.exchange` (as Karakeep's
 own mobile app does), which makes an API key called "Karakeep for Mac" or "Karakeep for iPad" with a few
