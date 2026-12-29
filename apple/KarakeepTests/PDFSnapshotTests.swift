@@ -246,7 +246,7 @@ struct PDFSnapshotTests {
             context.setBlendMode(.normal)
         }
         let overlay = NSHostingView(rootView: SelectionOverlay(reader: reader, topInset: 0)
-            .overlay { ExplainOverlay(reader: reader, topInset: 0) })
+            .overlay { WordsCardOverlay(reader: reader, topInset: 0) })
         overlay.sizingOptions = []
         let window = window(overlay, size: frame.size, appearance: host.effectiveAppearance.name)
         defer { window.close() }

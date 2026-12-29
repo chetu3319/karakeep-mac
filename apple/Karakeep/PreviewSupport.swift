@@ -82,7 +82,7 @@ struct PreviewAPI: KarakeepAPI {
 
     func bookmark(id: String) async throws(KarakeepError) -> Bookmark {
         if let libraryError { throw libraryError }
-        guard let bookmark = bookmarks.first(where: { $0.id == id }) else { throw .server(status: 404) }
+        guard let bookmark = allBookmarks.first(where: { $0.id == id }) else { throw .server(status: 404) }
         return bookmark
     }
 
@@ -123,6 +123,11 @@ struct PreviewAPI: KarakeepAPI {
         let new = Bookmark(id: UUID().uuidString, createdAt: .now, content: .link(LinkContent(url: url)))
         saved.withLock { $0.insert(new, at: 0) }
         return AddedBookmark(bookmark: new, alreadyExisted: false)
+    }
+
+    func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID? {
+        if let libraryError { throw libraryError }
+        return allBookmarks.first { $0.webURL == url }?.id
     }
 
     func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark {
@@ -331,6 +336,19 @@ enum PreviewBookmarks {
     static let all = [link, note, pdf, article, image, file, everything, long, video, post]
 }
 
+/// The papers of the sample PDF's citations: one that is among the bookmarks, one that isn't. The third isn't found.
+enum PreviewCitations {
+    static let saved = CitedPaper(
+        title: "Ten ways to fold a map, and why the eleventh matters", authors: ["Rowan Teague"], year: 2026,
+        summary: .abstract("This is a sample summary of an invented paper. It compares ten map folds."),
+        address: URL(string: "https://www.example.net/folding/maps")!, semanticScholar: nil)
+    static let new = CitedPaper(
+        title: "The grain of handmade sheets", authors: ["Ines Marlowe", "Tomas Reed", "Ada Quill", "Bo Lind"], year: 2019,
+        summary: .semanticScholar("This is a sample summary of an invented paper. The way a sheet is shaken sets its grain."),
+        address: URL(string: "https://www.example.org/papers/grain")!, semanticScholar: URL(string: "https://www.semanticscholar.org"))
+    static let papers = [saved, new]
+}
+
 /// A small PDF with real text, drawn here.
 enum PreviewPDF {
     static let pages = [
@@ -339,7 +357,12 @@ enum PreviewPDF {
             + "the straight tear shows the grain.\n\nWeight is given in grams per square metre. Office paper is near "
             + "80 gsm; a postcard is three or four times that.",
         "Keeping paper\n\nStore sheets flat, out of the sun and away from damp walls. Paper takes up water from the air "
-            + "and grows across the grain more than along it, which is why a poster ripples on a wet day.",
+            + "and grows across the grain more than along it, which is why a poster ripples on a wet day.\n\nMaps are folded "
+            + "along the grain first [1]. How a sheet was made shows in its grain for good [2], and old papermakers knew it by "
+            + "ear [3].",
+        "References\n\n[1] Rowan Teague. \(PreviewCitations.saved.title). Field Notes Quarterly, 2026.\n"
+            + "[2] Ines Marlowe, Tomas Reed, Ada Quill and Bo Lind. \(PreviewCitations.new.title). Sample Press, 2019.\n"
+            + "[3] Cy Harrow. What paper sounds like, an invented reference that nobody has online. 1987.",
     ]
 
     static func data(_ pages: [String]) -> Data {
@@ -353,11 +376,35 @@ enum PreviewPDF {
             let text = NSAttributedString(string: page, attributes: [.init(kCTFontAttributeName as String): font])
             let setter = CTFramesetterCreateWithAttributedString(text)
             let path = CGPath(rect: box.insetBy(dx: 48, dy: 56), transform: nil)
-            CTFrameDraw(CTFramesetterCreateFrame(setter, CFRange(), path, nil), context)
+            let frame = CTFramesetterCreateFrame(setter, CFRange(), path, nil)
+            CTFrameDraw(frame, context)
+            cite(page, frame, in: context, isList: page.hasPrefix("References"))
             context.endPDFPage()
         }
         context.closePDF()
         return data as Data
+    }
+
+    /// Makes a link of each "[1]", or the place it leads to in the list.
+    private static func cite(_ page: String, _ frame: CTFrame, in context: CGContext, isList: Bool) {
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        var origins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(), &origins)
+        for match in page.matches(of: /\[\d\]/) {
+            let range = NSRange(match.range, in: page)
+            guard let index = lines.firstIndex(where: { NSRange(location: CTLineGetStringRange($0).location, length: CTLineGetStringRange($0).length).contains(range.location) })
+            else { continue }
+            // The frame's origins are within its path.
+            let (left, base) = (48 + origins[index].x, 56 + origins[index].y)
+            let name = String(match.output) as CFString
+            if isList {
+                context.addDestination(name, at: CGPoint(x: left, y: base + 17))
+            } else {
+                let from = CTLineGetOffsetForStringIndex(lines[index], range.location, nil)
+                let to = CTLineGetOffsetForStringIndex(lines[index], range.upperBound, nil)
+                context.setDestination(name, for: CGRect(x: left + from, y: base - 4, width: to - from, height: 17))
+            }
+        }
     }
 }
 

@@ -73,20 +73,23 @@ struct PDFReaderView: View {
         #if os(macOS)
         VStack(spacing: 0) {
             GeometryReader { pane in
-                PDFSurface(reader: reader, document: document, marks: reader.marks, explained: reader.explainer.spans, sight: reader.sight,
+                PDFSurface(reader: reader, document: document, marks: reader.marks, held: reader.openCard?.spans ?? [],
+                           isAI: reader.explainer.isOpen, sight: reader.sight,
                            selectionsUsed: reader.selectionsUsed, openID: reader.openID, soughtID: reader.sought?.id, isActive: isActive, notesBeside: notesBeside,
                            originalColors: originalColors)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
-                    .overlay { ExplainOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
+                    .overlay { WordsCardOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
                     // Under the window's toolbar, as the web page is.
                     .ignoresSafeArea()
+                    .overlay(alignment: .bottom) { WayBackKey(reader: reader) }
             }
             HighlightStrip(reader: reader)
         }
         #else
         ZStack {
             VStack(spacing: 0) {
-                PDFSurface(reader: reader, place: place, document: document, marks: reader.marks, explained: reader.explainer.spans,
+                PDFSurface(reader: reader, place: place, document: document, marks: reader.marks, held: reader.openCard?.spans ?? [],
+                           isAI: reader.explainer.isOpen,
                            sight: reader.sight,
                            selectionsUsed: reader.selectionsUsed, openID: reader.openID, soughtID: reader.sought?.id, isActive: isActive,
                            notesBeside: notesBeside.wrappedValue, originalColors: originalColors.wrappedValue)
@@ -96,12 +99,13 @@ struct PDFReaderView: View {
                     .background(alignment: .leading) {
                         Color.kk.paperSunk.frame(width: 2000).ignoresSafeArea().opacity(isActive ? 1 : 0)
                     }
+                    .overlay(alignment: .bottom) { WayBackKey(reader: reader) }
                 HighlightStrip(reader: reader)
             }
             .ignoresSafeArea(.keyboard)
             TouchNote(reader: reader, place: place)
             GeometryReader { pane in
-                ExplainOverlay(reader: reader, topInset: pane.safeAreaInsets.top)
+                WordsCardOverlay(reader: reader, topInset: pane.safeAreaInsets.top)
                     // The page ends before the window does, and cuts what goes past it.
                     .padding(.bottom, EdgeInsets.page.bottom)
                     .ignoresSafeArea(.container, edges: .vertical)
@@ -148,7 +152,8 @@ private struct PDFSurface: NSViewRepresentable {
     let document: PDFDocument
     // Passed in so that a change to any of them updates the view.
     let marks: [PDFReader.Mark]
-    let explained: [PageSpan]
+    let held: [PageSpan]
+    let isAI: Bool
     let sight: PDFReader.Sight?
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
@@ -168,7 +173,7 @@ private struct PDFSurface: NSViewRepresentable {
         view.originalColors = originalColors
         view.show(document)
         view.update(marks)
-        view.explain(explained)
+        view.hold(held, isAI: isAI)
         view.look(at: sight)
         view.follow(selectionsUsed: selectionsUsed)
     }
@@ -180,7 +185,8 @@ private struct PDFSurface: UIViewRepresentable {
     let document: PDFDocument
     // Passed in so that a change to any of them updates the view.
     let marks: [PDFReader.Mark]
-    let explained: [PageSpan]
+    let held: [PageSpan]
+    let isAI: Bool
     let sight: PDFReader.Sight?
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
@@ -197,7 +203,7 @@ private struct PDFSurface: UIViewRepresentable {
         view.show(document)
         view.notesBeside = notesBeside
         view.update(marks)
-        view.explain(explained)
+        view.hold(held, isAI: isAI)
         view.look(at: sight)
         view.follow(selectionsUsed: selectionsUsed)
     }

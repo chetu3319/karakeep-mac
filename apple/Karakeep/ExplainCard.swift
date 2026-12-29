@@ -1,89 +1,6 @@
 import KarakeepKit
 import SwiftUI
 
-/// Where the card goes: under the words, or over them where there is more room, so that they stay in sight.
-struct ExplainPlace {
-    enum Side { case below, above, pinned }
-
-    let first: CGRect
-    let last: CGRect
-    let height: CGFloat
-    let pane: CGSize
-    let topInset: CGFloat
-
-    static let gap: CGFloat = 8
-    /// About an answer's height, so that it doesn't have to change sides when it comes.
-    private static let usual: CGFloat = 260
-
-    private var below: CGFloat { pane.height - last.maxY }
-    private var above: CGFloat { first.minY - topInset }
-
-    var side: Side {
-        let wanted = max(height, Self.usual) + 2 * Self.gap
-        if below >= wanted { return .below }
-        if above >= wanted { return .above }
-        let better = below >= above ? Side.below : .above
-        return fits(better) ? better : .pinned
-    }
-
-    func fits(_ side: Side) -> Bool {
-        switch side {
-        case .below: below >= height + 2 * Self.gap
-        case .above: above >= height + 2 * Self.gap
-        case .pinned: true
-        }
-    }
-
-    func origin(side: Side, width: CGFloat) -> CGPoint {
-        let x = max(Self.gap, min(last.maxX - width / 2, pane.width - width - Self.gap))
-        let y = switch side {
-        case .below: last.maxY + Self.gap
-        case .above: first.minY - Self.gap - height
-        // The words fill the pane: at its foot, for as long as they are there.
-        case .pinned: max(min(pane.height - height - Self.gap, last.maxY + Self.gap), first.minY)
-        }
-        return CGPoint(x: x.rounded(), y: y.rounded())
-    }
-}
-
-/// The open explanation over the pages. It goes where its words go.
-struct ExplainOverlay: View {
-    let reader: PDFReader
-    let topInset: CGFloat
-    var key = Explaining.key
-    @State private var height: CGFloat = 0
-    /// Kept for as long as it is open, however the pages are scrolled.
-    @State private var side: ExplainPlace.Side?
-
-    private static let width: CGFloat = 340
-
-    var body: some View {
-        let explainer = reader.explainer
-        GeometryReader { pane in
-            if explainer.isOpen, let first = explainer.lines.first, let last = explainer.lines.last {
-                let place = ExplainPlace(first: first, last: last, height: height, pane: pane.size, topInset: topInset)
-                let side = side ?? place.side
-                let width = min(Self.width, pane.size.width - 2 * ExplainPlace.gap)
-                let origin = place.origin(side: side, width: width)
-                ExplainCard(reader: reader, width: width)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-                    .modifier(Arriving(from: UnitPoint(x: min(max((last.maxX - origin.x) / width, 0), 1), y: side == .below ? 0 : 1)))
-                    .id(explainer.opened)
-                    .offset(x: origin.x, y: origin.y)
-                    .onChange(of: height, initial: true) {
-                        if $1 > 0, self.side.map({ !place.fits($0) }) ?? true { self.side = place.side }
-                    }
-                    .onChange(of: CGRect(origin: origin, size: CGSize(width: width, height: height)), initial: true) { explainer.card = $1 }
-            }
-        }
-        .onChange(of: explainer.opened) { side = nil }
-        .onChange(of: key.saves) {
-            // What there was no key for, or not a good one.
-            if [.failed(.noKey), .failed(.keyRefused)].contains(explainer.phase) { explainer.retry() }
-        }
-    }
-}
-
 struct ExplainCard: View {
     let reader: PDFReader
     let width: CGFloat
@@ -96,7 +13,6 @@ struct ExplainCard: View {
     private var explainer: Explainer { reader.explainer }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Metrics.radiusMd)
         VStack(alignment: .leading, spacing: Metrics.space3) {
             AIKicker()
             switch explainer.phase {
@@ -141,26 +57,7 @@ struct ExplainCard: View {
                 }
             }
         }
-        .buttonStyle(KeyButtonStyle())
-        .controlSize(.small)
-        .padding(Metrics.space4)
-        .frame(width: width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        // The guide's `float`, of the card alone: around it all it would be the keys' too.
-        .background { shape.fill(Color.kk.paperRaised).shadow(color: .black.opacity(0.16), radius: 14, y: 10) }
-        .overlay { shape.strokeBorder(Color.kk.violet, style: Dots.ai.style) }
-        .contentShape(shape)
-        // What the keys don't use must not reach the page underneath.
-        .onTapGesture {}
-        .background {
-            Button("Close") { explainer.close() }
-                .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Explanation")
-        .accessibilityAction(.escape) { explainer.close() }
+        .modifier(WordsCardFrame(label: "Explanation", width: width, edge: .kk.violet, dots: .ai) { explainer.close() })
         .onChange(of: explainer.phase) { announce($1) }
         #if os(iOS)
         .sheet(isPresented: $showsKey) { AccountSheet() }
@@ -259,6 +156,12 @@ extension ExplainError {
 /// For `-sampleLibrary`, which contacts nothing. With `-sampleNoKey YES` it first wants a key; any will do.
 struct SampleExplainModel: ExplainModel {
     let hasKey: @Sendable () -> Bool
+
+    func reason(for citation: CitationRequest) async throws(ExplainError) -> String? {
+        if UserDefaults.standard.bool(forKey: "sampleNoKey"), !hasKey() { throw .noKey }
+        try? await Task.sleep(for: .milliseconds(1100))
+        return "This is a sample line, not written by a model. Cited as a source of what the sentence says about paper."
+    }
 
     func explain(_ request: ExplainRequest, style: ExplainStyle) async throws(ExplainError) -> Explanation {
         if UserDefaults.standard.bool(forKey: "sampleNoKey"), !hasKey() { throw .noKey }

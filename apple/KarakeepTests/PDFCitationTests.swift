@@ -78,7 +78,7 @@ struct LinkedPDF {
 }
 
 @MainActor @Suite struct PDFCitationTests {
-    private static let numbered = [
+    static let numbered = [
         LinkedPDF.Line(page: 0, x: 50, y: 700, text: "Paper folds along its grain [1], as others say [2, 3]. See Section 2 and"),
         LinkedPDF.Line(page: 0, x: 50, y: 688, text: "the site of the mill. Later work agrees [1]."),
         LinkedPDF.Line(page: 1, x: 50, y: 700, text: "References", size: 14),
@@ -87,7 +87,7 @@ struct LinkedPDF {
         LinkedPDF.Line(page: 1, x: 50, y: 656, text: "[2] Bo Two. On tearing. 2002."),
         LinkedPDF.Line(page: 1, x: 50, y: 644, text: "[3] Cy Three. On rain. 2003."),
     ]
-    private static let names: [String: (page: Int, x: Double?, y: Double)] = [
+    static let names: [String: (page: Int, x: Double?, y: Double)] = [
         "cite.one": (1, 45, 692), "cite.two": (1, 45, 668), "cite.three": (1, 45, 656), "section.2": (1, 45, 716),
     ]
 

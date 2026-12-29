@@ -9,7 +9,7 @@ final class MarkedPDFView: PDFView {
     private weak var reader: PDFReader?
     private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PDFAnnotation])] = [:]
     private var selectionsUsed = 0
-    private var explained: (spans: [PageSpan], tints: [ExplainedWords]) = ([], [])
+    private var held: (spans: [PageSpan], isAI: Bool, tints: [CardWords]) = ([], false, [])
     private var seen = 0
     private var downAt: CGPoint?
     private var laidOut = CGSize.zero
@@ -89,7 +89,7 @@ final class MarkedPDFView: PDFView {
         notes.isOnDark = isOnDark
         guard let reader else { return }
         update(reader.marks)
-        drawExplained()
+        drawHeld()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -157,11 +157,14 @@ final class MarkedPDFView: PDFView {
         Task { reader.soughtEnded(mark.id, found: true) }
     }
 
-    /// Scrolls to an explanation's source, once each time it is asked for.
+    /// Goes to a place, once each time it is asked for.
     func look(at sight: PDFReader.Sight?) {
         guard let sight, sight.number > seen else { return }
         seen = sight.number
-        _ = reveal(lines(of: sight.spans))
+        switch sight.place {
+        case .words(let spans): _ = reveal(lines(of: spans))
+        case .destination(let destination): go(to: destination)
+        }
     }
 
     /// Puts the first of these a little above the middle, and flashes them once.
@@ -187,30 +190,30 @@ final class MarkedPDFView: PDFView {
         return true
     }
 
-    // MARK: The words explained
+    // MARK: The words of the open card
 
-    func explain(_ spans: [PageSpan]) {
-        guard spans != explained.spans else { return }
-        explained.spans = spans
-        drawExplained()
-        placeExplained()
+    func hold(_ spans: [PageSpan], isAI: Bool) {
+        guard spans != held.spans || isAI != held.isAI else { return }
+        (held.spans, held.isAI) = (spans, isAI)
+        drawHeld()
+        placeHeld()
         watchClicks()
     }
 
-    private func drawExplained() {
-        remove(explained.tints)
-        explained.tints = lines(of: explained.spans).map { page, line in
-            let tint = ExplainedWords(line: line, isOnDark: notes.isOnDark)
+    private func drawHeld() {
+        remove(held.tints)
+        held.tints = lines(of: held.spans).map { page, line in
+            let tint = CardWords(line: line, isAI: held.isAI, isOnDark: notes.isOnDark)
             page.addAnnotation(tint)
             return tint
         }
     }
 
     /// Tells the card where its words are now.
-    private func placeExplained() {
-        guard let explainer = reader?.explainer, explainer.isOpen else { return }
-        let lines = explained.tints.compactMap { tint in tint.page.map { fromTop(convert(tint.bounds, from: $0)) } }
-        if explainer.lines != lines { explainer.lines = lines }
+    private func placeHeld() {
+        guard let card = reader?.openCard else { return }
+        let lines = held.tints.compactMap { tint in tint.page.map { fromTop(convert(tint.bounds, from: $0)) } }
+        if card.lines != lines { card.lines = lines }
     }
 
     private func remove(_ annotations: [PDFAnnotation]) {
@@ -327,17 +330,17 @@ final class MarkedPDFView: PDFView {
                                                                      })))
         }
         notes.arrange(spots.sorted { $0.order < $1.order }.map(\.spot))
-        placeExplained()
+        placeHeld()
     }
 
     private func fromTop(_ rect: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
     }
 
-    /// While a note or an explanation is open, a press anywhere else in the window saves and closes it. Presses on the pages
-    /// are seen to by their release, and those on notes open them. A scroll over the explanation is the pages'.
+    /// While a note or another card is open, a press anywhere else in the window saves and closes it. Presses on the pages
+    /// are seen to by their release, and those on notes open them. A scroll over the card is the pages'.
     private func watchClicks() {
-        if reader?.openID == nil, reader?.explainer.isOpen != true {
+        if reader?.openID == nil, reader?.openCard == nil {
             if let clickAway { NSEvent.removeMonitor(clickAway) }
             clickAway = nil
         } else if clickAway == nil {
@@ -355,9 +358,9 @@ final class MarkedPDFView: PDFView {
     }
 
     private func isOnCard(_ event: NSEvent) -> Bool {
-        guard let explainer = reader?.explainer, explainer.isOpen, event.window === window else { return false }
+        guard let open = reader?.openCard, event.window === window else { return false }
         let point = convert(event.locationInWindow, from: nil)
-        return explainer.card.contains(CGPoint(x: point.x, y: bounds.height - point.y))
+        return open.card.contains(CGPoint(x: point.x, y: bounds.height - point.y))
     }
 
     func pressed(_ event: NSEvent) {
@@ -384,7 +387,7 @@ final class MarkedPDFView: PDFView {
         super.mouseMoved(with: event)
         let point = convert(event.locationInWindow, from: nil)
         // One card at a time.
-        if reader?.explainer.isOpen == true { return notes.hovered = nil }
+        if reader?.openCard != nil { return notes.hovered = nil }
         // Over a note the note says.
         if let hit = notes.hitTest(point) {
             if (hit as? NoteView)?.key.kind == .dot { NSCursor.pointingHand.set() }
@@ -460,11 +463,31 @@ final class MarkedPDFView: PDFView {
         downAt = convert(event.locationInWindow, from: nil)
         reader?.selectionBox = nil
         settling?.cancel()
+        let link = link(at: convert(event.locationInWindow, from: nil))
+        // PDFKit would go to the references as soon as it is told.
+        if let citation = link.flatMap({ reader?.citation(of: $0) }), !event.modifierFlags.contains(.control), isClick(event) {
+            downAt = nil
+            reader?.open(citation)
+            return
+        }
         super.mouseDown(with: event)
         // `PDFView` may follow the drag itself and keep the mouse up, which is then the last event.
         if let last = NSApp.currentEvent, last.type == .leftMouseUp, last.timestamp >= event.timestamp {
             released(at: convert(last.locationInWindow, from: nil), clicks: event.clickCount)
         }
+    }
+
+    /// Whether the button comes up where it went down. If it is dragged first, what follows is left for PDFKit, which selects.
+    private func isClick(_ event: NSEvent) -> Bool {
+        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp { return true }
+            let (from, to) = (event.locationInWindow, next.locationInWindow)
+            if hypot(to.x - from.x, to.y - from.y) >= 3 {
+                NSApp.postEvent(next, atStart: true)
+                return false
+            }
+        }
+        return false
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -477,6 +500,7 @@ final class MarkedPDFView: PDFView {
         guard let down = downAt else { return }
         downAt = nil
         if clicks == 1, hypot(point.x - down.x, point.y - down.y) < 3, currentSelection?.string?.nonBlank == nil {
+            if link(at: down) != nil { reader?.followedLink() }
             click(at: down)
         } else {
             reader?.closeNote(save: true)
