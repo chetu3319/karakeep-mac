@@ -13,11 +13,14 @@ import Observation
     var lines: [CGRect] { get set }
     /// Where the card is there.
     var card: CGRect { get set }
+    /// Whether its own text scrolls. If not, a scroll over it is the pages'.
+    var scrolls: Bool { get }
     func close()
 }
 
 extension WordsCard {
     var isOpen: Bool { !spans.isEmpty }
+    var scrolls: Bool { false }
 }
 
 /// The one citation open over a PDF: what is printed of it, the paper it is, whether that is saved and what it is cited for. Nothing
@@ -45,6 +48,7 @@ final class CitationLookup: WordsCard {
     private(set) var opened = 0
     var lines: [CGRect] = []
     @ObservationIgnored var card = CGRect.zero
+    @ObservationIgnored var scrolls = false
 
     var spans: [PageSpan] { citation?.spans ?? [] }
 
@@ -94,6 +98,7 @@ final class CitationLookup: WordsCard {
         citation = nil
         lines = []
         card = .zero
+        scrolls = false
         phase = .looking
         reason = nil
     }

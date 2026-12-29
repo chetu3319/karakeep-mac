@@ -5,11 +5,54 @@ import SwiftUI
 struct CitationCard: View {
     let reader: PDFReader
     let width: CGFloat
+    /// The text above the keys scrolls if the card would be higher.
+    var mostHeight = CGFloat.infinity
+    @State private var textHeight: CGFloat = 0
+    @State private var keysHeight: CGFloat = 0
+    @State private var hasMore = false
     @Environment(\.openURL) private var openURL
 
     private var lookup: CitationLookup { reader.lookup }
 
+    /// With a summary and the AI line.
+    #if os(macOS)
+    static let usualHeight: CGFloat = 320
+    #else
+    static let usualHeight: CGFloat = 500
+    #endif
+
+    private var mostText: CGFloat { max(80, mostHeight - keysHeight - Metrics.space3 - 2 * Metrics.space4) }
+    private var scrolls: Bool { textHeight > mostText }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.space3) {
+            // Always in one, so that it is never drawn higher than there is room for.
+            ScrollView { text }
+                .frame(height: min(textHeight, mostText))
+                .scrollDisabled(!scrolls)
+                .scrollIndicatorsFlash(trigger: scrolls)
+                .onScrollGeometryChange(for: Bool.self) {
+                    $0.contentSize.height - $0.visibleRect.maxY > 1
+                } action: { hasMore = $1 }
+                // A cut between two lines would look like the end.
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, hasMore && scrolls ? .clear : .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Metrics.space8)
+                    }
+                }
+            keys.onGeometryChange(for: CGFloat.self, of: \.size.height) { keysHeight = $0 }
+        }
+        .modifier(WordsCardFrame(label: "Citation", width: width, edge: .kk.inkMuted, dots: .note) { lookup.close() })
+        .onChange(of: scrolls, initial: true) { lookup.scrolls = $1 }
+        .onChange(of: lookup.phase) { announce($1) }
+        .onChange(of: lookup.saving) {
+            if $1 == .failed { AccessibilityNotification.Announcement("Couldn't save this paper.").post() }
+        }
+    }
+
+    private var text: some View {
         VStack(alignment: .leading, spacing: Metrics.space3) {
             // Kept with the paper, to be compared with it.
             Text(verbatim: lookup.citation?.reference ?? "")
@@ -36,6 +79,14 @@ struct CitationCard: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { textHeight = $0 }
+    }
+
+    private var keys: some View {
+        VStack(alignment: .leading, spacing: Metrics.space3) {
             if lookup.saving == .failed { message("Couldn't save this paper.") }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Metrics.space2) {
@@ -47,11 +98,6 @@ struct CitationCard: View {
                     references
                 }
             }
-        }
-        .modifier(WordsCardFrame(label: "Citation", width: width, edge: .kk.inkMuted, dots: .note) { lookup.close() })
-        .onChange(of: lookup.phase) { announce($1) }
-        .onChange(of: lookup.saving) {
-            if $1 == .failed { AccessibilityNotification.Announcement("Couldn't save this paper.").post() }
         }
     }
 

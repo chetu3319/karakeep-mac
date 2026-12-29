@@ -26,14 +26,14 @@ import Testing
         @MainActor var clip: NSClipView { view.documentView!.enclosingScrollView!.contentView }
     }
 
-    private func shown(highlights: [Highlight] = []) async throws -> Shown {
+    private func shown(highlights: [Highlight] = [], height: CGFloat = 700) async throws -> Shown {
         let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"),
                                library: Library(client: PDFAPI(highlights: highlights)), explaining: model, finding: finder)
         reader.load()
         try await wait("load") { reader.phase == .ready && reader.text != nil && reader.marks.count == highlights.count }
         let host = NSHostingView(rootView: PDFReaderView(reader: reader))
         host.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: height), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderBack(nil)
@@ -118,6 +118,37 @@ import Testing
         #expect(shown.reader.lookup.isOpen)
         shown.view.click(at: CGPoint(x: 5, y: 5))
         #expect(!shown.reader.lookup.isOpen)
+    }
+
+    /// Its keys are never out of the pane, however long the summary is.
+    @Test(arguments: [700, 560, 440]) func aLongCardFitsBesideTheCitationAndItsTextScrolls(paneHeight: CGFloat) async throws {
+        let long = String(repeating: "A sentence that goes on about paper and its grain for quite some time. ", count: 14)
+        finder.reply(.success(CitedPaper(title: "On folding", authors: ["Ada One"], year: 2001, summary: .abstract(long),
+                                         address: URL(string: "https://e.com/p")!, semanticScholar: nil)))
+        finder.hold()
+        model.holdReasons()
+        model.reply(reason: "Cited as the source of the claim that a sheet's grain is set while it is made.")
+        let shown = try await shown(height: paneHeight)
+        defer { shown.window.close() }
+        // The citation in the middle, with as little room over it as under it.
+        let link = try #require(shown.view.link(at: try shown.link(1)))
+        shown.reader.show(Explainer.Source(page: 1, quote: "", spans: try #require(shown.reader.citation(of: link)).spans))
+        try await Task.sleep(for: .milliseconds(100))
+        try press(at: try shown.link(1), in: shown)
+        let lookup = shown.reader.lookup
+        try await wait("looking") { lookup.card.height > 60 }
+        finder.release()
+        try await wait("found") { lookup.saving == .notSaved }
+        try await Task.sleep(for: .milliseconds(100))
+        model.releaseReasons()
+        try await wait("reason") { lookup.reason != nil }
+        try await wait("settled") {
+            let words = try #require(lookup.lines.first)
+            let pane = CGRect(origin: .zero, size: shown.view.bounds.size)
+            return lookup.scrolls && pane.contains(lookup.card) && !lookup.card.intersects(words)
+        }
+        lookup.close()
+        #expect(!lookup.scrolls)
     }
 
     @Test func toTheReferencesAndBack() async throws {

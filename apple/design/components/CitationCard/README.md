@@ -11,3 +11,5 @@ What a citation in a PDF stands for. It opens from a click or tap on the citatio
 - Nothing found: "Couldn't find this paper online." Not reached: "Can't look this paper up right now." and Try again.
 - Esc, a click or tap elsewhere, or choosing words closes it.
 - Don't: show a paper that may be another one, or look anything up before a citation is pressed.
+
+Where neither side of the citation has room for all of it, the text scrolls and the keys stay. The text fades at the foot while there is more.

@@ -348,7 +348,7 @@ final class MarkedPDFView: PDFView {
                 guard let self else { return event }
                 if event.type == .leftMouseDown {
                     pressed(event)
-                } else if isOnCard(event) {
+                } else if isOnCard(event), reader?.openCard?.scrolls != true {
                     scrollClip?.enclosingScrollView?.scrollWheel(with: event)
                     return nil
                 }

@@ -12,18 +12,27 @@ struct CardPlace {
     let topInset: CGFloat
 
     static let gap: CGFloat = 8
-    /// About an answer's height, so that it doesn't have to change sides when it comes.
-    private static let usual: CGFloat = 260
+    /// About the height it will have, so that it doesn't have to change sides when an answer comes.
+    var usual: CGFloat = 260
+
+    /// The most that there is room for on either side.
+    var mostHeight: CGFloat { max(below, above) - 2 * Self.gap }
 
     private var below: CGFloat { pane.height - last.maxY }
     private var above: CGFloat { first.minY - topInset }
 
     var side: Side {
-        let wanted = max(height, Self.usual) + 2 * Self.gap
+        let wanted = max(height, usual) + 2 * Self.gap
         if below >= wanted { return .below }
         if above >= wanted { return .above }
         let better = below >= above ? Side.below : .above
         return fits(better) ? better : .pinned
+    }
+
+    /// It stays where it was for as long as it fits there, and over its words only for as long as it must.
+    func side(from old: Side?) -> Side {
+        guard let old, old != .pinned, fits(old) else { return side }
+        return old
     }
 
     func fits(_ side: Side) -> Bool {
@@ -67,13 +76,14 @@ struct WordsCardOverlay: View {
         let opening = open.map { Opening(card: ObjectIdentifier($0), number: $0.opened) }
         GeometryReader { pane in
             if let open, let first = open.lines.first, let last = open.lines.last {
-                let place = CardPlace(first: first, last: last, height: height, pane: pane.size, topInset: topInset)
+                let place = CardPlace(first: first, last: last, height: height, pane: pane.size, topInset: topInset,
+                                      usual: open === reader.lookup ? CitationCard.usualHeight : 260)
                 let side = side ?? place.side
                 let width = min(Self.width, pane.size.width - 2 * CardPlace.gap)
                 let origin = place.origin(side: side, width: width)
                 Group {
                     if open === reader.lookup {
-                        CitationCard(reader: reader, width: width)
+                        CitationCard(reader: reader, width: width, mostHeight: place.mostHeight)
                     } else {
                         ExplainCard(reader: reader, width: width)
                     }
@@ -83,7 +93,8 @@ struct WordsCardOverlay: View {
                 .id(opening)
                 .offset(x: origin.x, y: origin.y)
                 .onChange(of: height, initial: true) {
-                    if $1 > 0, self.side.map({ !place.fits($0) }) ?? true { self.side = place.side }
+                    // One that was over its words may fit beside them now.
+                    if $1 > 0 { self.side = place.side(from: self.side) }
                 }
                 .onChange(of: CGRect(origin: origin, size: CGSize(width: width, height: height)), initial: true) { open.card = $1 }
             }

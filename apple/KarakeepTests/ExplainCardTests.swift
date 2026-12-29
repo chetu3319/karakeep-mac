@@ -65,6 +65,15 @@ import Testing
         #expect(place(CGRect(x: 300, y: 750, width: 200, height: 20), height: 60).side == .above)
     }
 
+    @Test func itStaysOnItsSideUnlessItNoLongerFits() {
+        let line = CGRect(x: 300, y: 555, width: 26, height: 23)
+        #expect(place(line, height: 100).side(from: .below) == .below)
+        #expect(place(line, height: 443).side(from: .below) == .above)
+        #expect(place(line, height: 517).side(from: .above) == .pinned)
+        // Over its words only for as long as it must be.
+        #expect(place(line, height: 443).side(from: .pinned) == .above)
+    }
+
     @Test func neverOffTheSides() {
         #expect(place(CGRect(x: 0, y: 300, width: 40, height: 20)).origin(side: .below, width: 340).x == 8)
         #expect(place(CGRect(x: 760, y: 300, width: 40, height: 20)).origin(side: .below, width: 340).x == 452)
