@@ -31,7 +31,7 @@ struct BookmarkNote: View {
                           inset: (Metrics.space3, Metrics.space3), isTyping: $isTyping)
                     .onAppear { isTyping = true }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-                EditKeys(isTyping: isTyping, fieldHeight: height, cancel: { draft = nil }, save: save)
+                EditKeys(id: "note keys", isTyping: isTyping, fieldHeight: height, cancel: { draft = nil }, save: save)
             } else {
                 if let note { ReadingText(text: note) }
                 Button(note == nil ? "Add a note" : "Edit note", systemImage: note == nil ? "plus" : "pencil") {
@@ -57,6 +57,8 @@ struct BookmarkNote: View {
 
 /// Cancel and Save, under what is being written on the Details page.
 struct EditKeys: View {
+    /// Tells them from any others open on the page.
+    let id: String
     let isTyping: Bool
     /// How tall what is over them has grown.
     let fieldHeight: CGFloat
@@ -64,7 +66,6 @@ struct EditKeys: View {
     let cancel: () -> Void
     let save: () -> Void
     @Environment(\.detailScroll) private var scroll
-    private static let id = "edit keys"
 
     var body: some View {
         HStack(spacing: Metrics.space2) {
@@ -77,7 +78,7 @@ struct EditKeys: View {
                 .disabled(!canSave)
         }
         .controlSize(.small)
-        .id(Self.id)
+        .id(id)
         #if os(iOS)
         // The system keeps the line being typed above the keyboard, but not the keys under it.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
@@ -89,7 +90,7 @@ struct EditKeys: View {
 
     #if os(iOS)
     private func show() {
-        if isTyping { scroll?.scrollTo(Self.id, anchor: .bottom) }
+        if isTyping { scroll?.scrollTo(id, anchor: .bottom) }
     }
     #endif
 }
@@ -126,7 +127,7 @@ struct NoteCardEditor: View {
                 .background { ObjectSurface(RoundedRectangle(cornerRadius: Metrics.radiusMd)) }
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
             if let warning { WarningLine(message: warning) }
-            EditKeys(isTyping: isTyping, fieldHeight: height, canSave: warning == nil && draft?.text.nonBlank != nil, cancel: cancel) {
+            EditKeys(id: "card keys", isTyping: isTyping, fieldHeight: height, canSave: warning == nil && draft?.text.nonBlank != nil, cancel: cancel) {
                 save()
                 isEditing = false
             }
@@ -151,6 +152,89 @@ struct NoteCardEditor: View {
         guard let draft else { return }
         self.draft = nil
         Task { await library.setText(bookmark, draft) }
+    }
+}
+
+/// What is highlighted on the page or in the PDF, in reading order, with the notes open to change.
+struct BookmarkHighlights: View {
+    let keeper: HighlightKeeper
+
+    var body: some View {
+        if keeper.marks.isEmpty, keeper.highlightsFailure != nil {
+            FlowLayout(spacing: Metrics.space2) {
+                Text("Couldn't load this bookmark's highlights.")
+                    .font(.kk.callout)
+                    .foregroundStyle(Color.kk.inkMuted)
+                Button("Try again") { keeper.loadHighlights() }
+                    .buttonStyle(KeyButtonStyle())
+                    .controlSize(.small)
+            }
+        }
+        VStack(alignment: .leading, spacing: Metrics.space6) {
+            ForEach(keeper.marks.sorted { ($0.start ?? .max) < ($1.start ?? .max) }) { HighlightNote(mark: $0, keeper: keeper) }
+        }
+    }
+}
+
+private extension HighlightKeeper.Mark {
+    var start: Int? { stored?.startOffset ?? quote?.startOffset }
+}
+
+/// A quote beside a bar of its colour, and the note on it. The note is written here and not in the keeper's own draft, which
+/// belongs to the page behind.
+private struct HighlightNote: View {
+    let mark: HighlightKeeper.Mark
+    let keeper: HighlightKeeper
+    @State private var draft: String?
+    @State private var height: CGFloat = 0
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        let note = keeper.cardNote(of: mark)?.nonBlank
+        VStack(alignment: .leading, spacing: Metrics.space3) {
+            Text(verbatim: mark.text.map(HighlightRow.oneLine)?.nonBlank ?? "No quote was saved.")
+                .font(.kk.reading)
+                .foregroundStyle(Color.kk.ink)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if draft != nil {
+                NoteField(text: Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } }), isTyping: $isTyping)
+                    .onAppear { isTyping = true }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+                EditKeys(id: mark.id, isTyping: isTyping, fieldHeight: height, cancel: { draft = nil }, save: save)
+            } else {
+                if let note {
+                    Text(verbatim: note)
+                        .font(.kk.callout)
+                        .foregroundStyle(Color.kk.ink)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let failure = mark.failure {
+                    FailureLine(failure: failure, retry: { keeper.retry(mark.id) }, discard: { keeper.discard(mark.id) })
+                }
+                Button(note == nil ? "Add a note" : "Edit note", systemImage: note == nil ? "plus" : "pencil") { draft = note ?? "" }
+                    .buttonStyle(KeyButtonStyle())
+                    .controlSize(.small)
+                    .labelIconToTitleSpacing(Metrics.space1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 4 + Metrics.space3)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Swatch.shade(mark.color))
+                .frame(width: 4)
+                .accessibilityLabel("\(mark.color.rawValue.capitalized) highlight")
+        }
+        // Leaving keeps what was written, as a bookmark's note does.
+        .onDisappear(perform: save)
+    }
+
+    private func save() {
+        guard let draft else { return }
+        self.draft = nil
+        keeper.setNote(draft, of: mark.id)
     }
 }
 

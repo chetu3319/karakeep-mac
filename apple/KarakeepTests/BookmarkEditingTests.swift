@@ -114,6 +114,68 @@ import Testing
         }
     }
 
+    /// With nothing open behind it, and then sharing the page's own highlights.
+    @Test(arguments: [false, true])
+    func aHighlightsNoteIsChangedOnDetails(pageIsOpen: Bool) async throws {
+        let library = PreviewSession.makeLibrary()
+        await library.load()
+        library.selectedBookmarkID = PreviewBookmarks.pdf.id
+        let shelf = ReaderShelf()
+        let page = pageIsOpen ? shelf.reader(for: PDFFile(bookmarkID: PreviewBookmarks.pdf.id, assetID: "a1"), library: library) : nil
+        let keeper = shelf.keeper(for: PreviewBookmarks.pdf.id, library: library)
+        #expect((keeper === page) == pageIsOpen)
+        keeper.loadHighlights()
+        for _ in 0..<60 where keeper.marks.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(keeper.marks.count == 3)
+
+        let window = show(ScrollView { BookmarkHighlights(keeper: keeper).padding(32) })
+        defer { window.close() }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(300))
+            try picture(window, "highlights \(appearance.rawValue)")
+        }
+        keeper.setNote("Checked, and it holds.", of: "h2")
+        for _ in 0..<60 where keeper.hasUnsaved || keeper.isSaving { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(keeper.marks.first { $0.id == "h2" }?.stored?.note == "Checked, and it holds.")
+        if let page { #expect(page.marks.first { $0.id == "h2" }?.note == "Checked, and it holds.") }
+        shelf.leaveDetails(keeper)
+        for _ in 0..<60 where !shelf.keepers.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(shelf.keepers.isEmpty)
+    }
+
+    /// The page may have asked for its highlights before the note was handed over, as Details goes in no set order.
+    @Test func aNoteLeftOpenReachesThePageOpenedNext() async throws {
+        let shelf = ReaderShelf()
+        let library = PreviewSession.makeLibrary()
+        let keeper = shelf.keeper(for: "b3", library: library)
+        keeper.loadHighlights()
+        for _ in 0..<60 where keeper.marks.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        let page = shelf.reader(for: PDFFile(bookmarkID: "b3", assetID: "a1"), library: library)
+        page.loadHighlights()
+        for _ in 0..<60 where page.marks.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        shelf.leaveDetails(keeper)
+        keeper.setNote("Hang it indoors.", of: "h5")
+        for _ in 0..<60 where page.marks.first(where: { $0.id == "h5" })?.note == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(page.marks.first { $0.id == "h5" }?.note == "Hang it indoors.")
+        #expect(shelf.keeper(for: "b3", library: library) === page)
+    }
+
+    /// Coming back before it is saved finds the same one, with what was written.
+    @Test func aHighlightsNoteStillSavingIsKept() async throws {
+        let shelf = ReaderShelf()
+        let library = PreviewSession.makeLibrary()
+        let keeper = shelf.keeper(for: "b3", library: library)
+        keeper.loadHighlights()
+        for _ in 0..<60 where keeper.marks.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        keeper.setNote("Written on the way out.", of: "h2")
+        shelf.leaveDetails(keeper)
+        #expect(shelf.keeper(for: "b3", library: library) === keeper)
+        #expect(keeper.marks.first { $0.id == "h2" }?.note == "Written on the way out.")
+        for _ in 0..<60 where !shelf.keepers.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(shelf.keepers.isEmpty)
+    }
+
     @Test func theChooserListsTheTags() async throws {
         let library = PreviewSession.makeLibrary()
         await library.load()

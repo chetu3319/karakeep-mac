@@ -9,6 +9,11 @@ struct PreviewAPI: KarakeepAPI {
     var result: Result<User, KarakeepError>
     var bookmarks: [Bookmark] = PreviewBookmarks.all
     private let saved = OSAllocatedUnfairLock(initialState: [Bookmark]())
+    private let changedHighlights = OSAllocatedUnfairLock(initialState: [String: Highlight]())
+    private var highlights: [Highlight] {
+        let changed = changedHighlights.withLock { $0 }
+        return PreviewBookmarks.highlights.map { changed[$0.id] ?? $0 }
+    }
     private var allBookmarks: [Bookmark] {
         let saved = saved.withLock { $0 }
         return saved.filter { new in !bookmarks.contains { $0.id == new.id } }
@@ -67,7 +72,7 @@ struct PreviewAPI: KarakeepAPI {
 
     func highlights(forBookmark id: String) async throws(KarakeepError) -> [Highlight] {
         if let libraryError { throw libraryError }
-        return PreviewBookmarks.highlights.filter { $0.bookmarkId == id }
+        return highlights.filter { $0.bookmarkId == id }
     }
 
     func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight> {
@@ -96,12 +101,14 @@ struct PreviewAPI: KarakeepAPI {
 
     func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight {
         if let libraryError { throw libraryError }
-        guard let old = PreviewBookmarks.highlights.first(where: { $0.id == id }) else {
+        guard let old = highlights.first(where: { $0.id == id }) else {
             return Highlight(id: id, bookmarkId: "", startOffset: 0, endOffset: 0,
                              color: change.color ?? .yellow, note: change.note ?? nil)
         }
-        return Highlight(id: id, bookmarkId: old.bookmarkId, startOffset: old.startOffset, endOffset: old.endOffset,
-                         color: change.color ?? old.color, text: old.text, note: change.note ?? old.note)
+        let new = Highlight(id: id, bookmarkId: old.bookmarkId, startOffset: old.startOffset, endOffset: old.endOffset,
+                            color: change.color ?? old.color, text: old.text, note: change.note ?? old.note)
+        changedHighlights.withLock { $0[id] = new }
+        return new
     }
 
     func deleteHighlight(id: String) async throws(KarakeepError) {

@@ -42,7 +42,7 @@ struct DetailView: View {
                     if !shows {
                         ScrollViewReader { scroll in
                             ScrollView {
-                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
+                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills, shelf: shelf)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .environment(\.detailScroll, scroll)
@@ -222,16 +222,20 @@ struct DetailColumn: View {
     let library: Library
     let images: ImageCache
     let fills: LinkFills
+    let shelf: ReaderShelf
     @State private var pictureFailed = false
     @State private var found: LinkFill?
     /// The words of a note.
     @State private var isEditing = false
+    @State private var highlights: HighlightKeeper?
 
-    init(bookmark: Bookmark, library: Library, images: ImageCache, fills: LinkFills = LinkFills(), isEditing: Bool = false) {
+    init(bookmark: Bookmark, library: Library, images: ImageCache, fills: LinkFills = LinkFills(), shelf: ReaderShelf = ReaderShelf(),
+         isEditing: Bool = false) {
         self.bookmark = bookmark
         self.library = library
         self.images = images
         self.fills = fills
+        self.shelf = shelf
         _isEditing = State(initialValue: isEditing)
     }
 
@@ -259,11 +263,19 @@ struct DetailColumn: View {
             keys(for: design)
             content(for: design)
             // The abstract is on the sheet; saved as the summary for other devices, it would only be there twice.
-            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary)
+            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary,
+                           highlights: highlights)
         }
         .frame(maxWidth: 680, alignment: .leading)
         .padding(Metrics.space8)
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
+        .onAppear {
+            guard Reading(bookmark) != nil else { return }
+            let keeper = shelf.keeper(for: bookmark.id, library: library)
+            highlights = keeper
+            keeper.loadHighlights()
+        }
+        .onDisappear { if let highlights { shelf.leaveDetails(highlights) } }
         // One the server refused is open again.
         .onChange(of: library.unsavedText(of: bookmark.id), initial: true) { if $1 != nil { isEditing = true } }
     }

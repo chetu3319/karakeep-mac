@@ -14,12 +14,15 @@ struct BookmarkFields: View {
     let isTyping: FocusState<Bool>.Binding
     @ScaledMetric(relativeTo: .body) private var pitch: CGFloat = 24
 
-    /// The text view's own: 5 beside its text, and on iPad 8 over and under it.
+    /// The text view's own: 5 beside its text, put outside so that the words start where the title does, and on iPad 8 over and under.
     private static let across: CGFloat = 5
     #if os(macOS)
     private static let down: CGFloat = 0
+    /// How far up a rule goes to meet its line, as a part of the pitch: an exact line height puts each line above its foot.
+    private static let lift: CGFloat = 1 / 4
     #else
     private static let down: CGFloat = 8
+    private static let lift: CGFloat = 1 / 6
     #endif
 
     var body: some View {
@@ -43,7 +46,6 @@ struct BookmarkFields: View {
         return Text(verbatim: text + " ")
             .font(font)
             .lineHeight(.exact(points: lineHeight))
-            .padding(.horizontal, Self.across)
             .padding(.vertical, Self.down)
             .frame(maxWidth: .infinity, minHeight: heights.lowerBound, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
@@ -58,8 +60,9 @@ struct BookmarkFields: View {
                     .focused(isTyping)
                     .accessibilityLabel("Text")
                     .background {
-                        if !isAddress { EditorRules(pitch: pitch) }
+                        if !isAddress { EditorRules(pitch: pitch).padding(.horizontal, Self.across).offset(y: -pitch * Self.lift) }
                     }
+                    .padding(.horizontal, -Self.across)
             }
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
@@ -67,7 +70,6 @@ struct BookmarkFields: View {
                         .font(font)
                         .lineHeight(.exact(points: lineHeight))
                         .foregroundStyle(Color.kk.inkMuted)
-                        .padding(.horizontal, Self.across)
                         .padding(.vertical, Self.down)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

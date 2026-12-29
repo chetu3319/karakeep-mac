@@ -1,14 +1,16 @@
 import KarakeepKit
 import SwiftUI
 
-/// Summary, if there is one, then what the reader adds: note, tags and lists.
+/// Summary, if there is one, then what the reader adds: note, tags, lists and highlights.
 struct DetailSections: View {
     let bookmark: Bookmark
     let library: Library
     var showsSummary = true
+    /// Nil for what has no page or file to highlight.
+    var highlights: HighlightKeeper?
 
     private enum Part: String {
-        case summary = "Summary", note = "Note", tags = "Tags", lists = "Lists"
+        case summary = "Summary", note = "Note", tags = "Tags", lists = "Lists", highlights = "Highlights"
 
         var color: Color {
             switch self {
@@ -16,6 +18,7 @@ struct DetailSections: View {
             case .note: .kk.inkMuted
             case .tags: .kk.pinkInk
             case .lists: .kk.greenInk
+            case .highlights: .kk.yellowInk
             }
         }
     }
@@ -30,6 +33,8 @@ struct DetailSections: View {
         (showsSummary && bookmark.summary?.nonBlank != nil ? [.summary] : []) + (needsNote ? [.note] : []) + [.tags]
             // Lists are made in Karakeep itself, so without any there is nothing to choose.
             + (library.manualLists.isEmpty ? [] : [.lists])
+            // Last, as they come a moment later and there can be many: nothing else moves for them.
+            + (highlights.map { !$0.marks.isEmpty || $0.highlightsFailure != nil } == true ? [.highlights] : [])
     }
 
     var body: some View {
@@ -41,6 +46,7 @@ struct DetailSections: View {
                 case .note: BookmarkNote(bookmark: bookmark, library: library)
                 case .tags: BookmarkTags(bookmark: bookmark, library: library)
                 case .lists: BookmarkLists(bookmark: bookmark, library: library)
+                case .highlights: if let highlights { BookmarkHighlights(keeper: highlights) }
                 }
             }
         }

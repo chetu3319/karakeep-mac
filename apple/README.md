@@ -96,6 +96,12 @@ with a bookmark's own note, unless all the words were taken out: a note cannot b
 Karakeep keeps a separate note for every bookmark, which for a note would be a note on a note, so that section shows only
 when there is something in it.
 
+## Highlights on the Details page
+
+Under the lists, each highlight has its quote and its note, with a key to add or change the note (`BookmarkHighlights`).
+If the page or PDF is open behind Details they share its `HighlightKeeper`, so a change on one is on the other;
+otherwise `ReaderShelf` keeps one for the page. Colours are changed, and highlights made and deleted, where the words are.
+
 ## Saving from other apps
 
 Share ▸ Karakeep in Safari, or in any app that shares a web link, shows a form for that one link and saves it without opening

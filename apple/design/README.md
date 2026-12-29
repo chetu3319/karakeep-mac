@@ -112,6 +112,7 @@ Every line we draw is dotted or dashed, and each kind means one thing. Lines the
 - Mac window: a system `NavigationSplitView`. Sidebar about 220pt in the system material, list about 320pt on `paper`, detail fills the rest on `paper-raised`. The system draws the column dividers, toolbar and traffic lights. Rows in the bookmark list are divided by `dots-sub` instead of the system separator.
 - Detail and reader text never runs wider than 680pt.
 - A bookmark with a picture (a link's own, an image, or a PDF's first page) shows it in the list as a square at the end of its row, as tall as the row's words, with `radius-sm` corners and a `hairline` edge. `paper-sunk` holds its place while it loads. Without a picture the words have the whole row; nothing is drawn in its stead.
+- Highlights have the last section on a bookmark's Details page, in `yellow-ink`: the quote in `reading` beside its bar, then its note in `callout` with a small `Key` to change it.
 - A highlight in the list of all of them is its quote in `reading`, beside a 4pt bar of its `mark-*` colour, then its note, then where it is from and when.
 
 ## Motion
