@@ -463,14 +463,21 @@ final class MarkedPDFView: PDFView {
         downAt = convert(event.locationInWindow, from: nil)
         reader?.selectionBox = nil
         settling?.cancel()
-        let link = link(at: convert(event.locationInWindow, from: nil))
-        // PDFKit would go to the references as soon as it is told.
-        if let citation = link.flatMap({ reader?.citation(of: $0) }), !event.modifierFlags.contains(.control), isClick(event) {
-            downAt = nil
-            reader?.open(citation)
-            return
+        if let link = link(at: convert(event.locationInWindow, from: nil)), !event.modifierFlags.contains(.control),
+           let citation = reader?.citation(of: link) {
+            // PDFKit would go to the references as soon as it is told.
+            if isClick(event) {
+                downAt = nil
+                reader?.open(citation)
+                return
+            }
+            // And it selects nothing from where it sees a link.
+            link.shouldDisplay = false
+            super.mouseDown(with: event)
+            link.shouldDisplay = true
+        } else {
+            super.mouseDown(with: event)
         }
-        super.mouseDown(with: event)
         // `PDFView` may follow the drag itself and keep the mouse up, which is then the last event.
         if let last = NSApp.currentEvent, last.type == .leftMouseUp, last.timestamp >= event.timestamp {
             released(at: convert(last.locationInWindow, from: nil), clicks: event.clickCount)

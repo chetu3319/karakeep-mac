@@ -71,7 +71,7 @@ struct CitationCard: View {
         switch paper.summary {
         case .semanticScholar(let text): summary(text) {
             if let page = paper.semanticScholar {
-                Link("Summary from Semantic Scholar", destination: page).underline()
+                Link("Summary from Semantic Scholar", destination: page).underline().buttonStyle(.plain)
             } else {
                 Text("Summary from Semantic Scholar")
             }

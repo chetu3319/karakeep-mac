@@ -141,6 +141,51 @@ struct PDFSnapshotTests {
         }
     }
 
+    /// The card of a citation: looked up, found, saved, not found and not reached; then the way back.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func cited(appearance: NSAppearance.Name) async throws {
+        let name = appearance == .aqua ? "light" : "dark"
+        let model = StandInExplainer(), finder = StandInFinder()
+        model.reply(reason: "Cited as the source of the claim that a sheet's grain is set while it is made.")
+        let marks = [Highlight(id: "gsm", bookmarkId: "b3", startOffset: 0, endOffset: 0, text: "80 gsm", note: "Ours takes 120.")]
+        let tab = try await tab(marks, width: 760, appearance: appearance, beside: false, model: model, finder: finder)
+        tab.view.go(to: Destination(page: 1, x: nil, y: 640))
+        let lookup = tab.reader.lookup
+        func open(_ number: Int) throws {
+            let links = try #require(tab.view.document?.page(at: 1)).annotations.filter { $0.type == "Link" }
+                .sorted { ($1.bounds.midY, $0.bounds.minX) < ($0.bounds.midY, $1.bounds.minX) }
+            tab.reader.open(try #require(tab.reader.citation(of: links[number])))
+        }
+        finder.reply(.success(PreviewCitations.new))
+        finder.hold()
+        model.holdReasons()
+        try open(1)
+        try await snapshot(tab, "cite-\(name)-1-looking")
+        finder.release()
+        model.releaseReasons()
+        try await wait("found") { lookup.saving == .notSaved && lookup.reason != nil }
+        try await snapshot(tab, "cite-\(name)-2-found")
+        tab.api.fail(.unreachable)
+        lookup.save()
+        try await wait("failed") { lookup.saving == .failed }
+        try await snapshot(tab, "cite-\(name)-3-not-saved")
+        finder.reply(.success(PreviewCitations.saved))
+        try open(0)
+        try await wait("saved") { lookup.saving == .saved("b7") }
+        try await snapshot(tab, "cite-\(name)-4-in-library")
+        model.reply(reason: nil)
+        finder.reply(.success(nil))
+        try open(2)
+        try await wait("not found") { lookup.phase == .notFound }
+        try await snapshot(tab, "cite-\(name)-5-not-found")
+        finder.reply(.failure(.unavailable))
+        try open(2)
+        try await wait("unavailable") { lookup.phase == .unavailable }
+        try await snapshot(tab, "cite-\(name)-6-unavailable")
+        tab.reader.showInReferences()
+        try await snapshot(tab, "cite-\(name)-7-way-back")
+        tab.window.close()
+    }
+
     private struct Tab {
         let api: PDFAPI
         let reader: PDFReader
@@ -150,9 +195,10 @@ struct PDFSnapshotTests {
     }
 
     private func tab(_ highlights: [Highlight], width: CGFloat, appearance: NSAppearance.Name,
-                     beside: Bool = true, model: any ExplainModel = StandInExplainer()) async throws -> Tab {
+                     beside: Bool = true, model: any ExplainModel = StandInExplainer(),
+                     finder: any CitedPaperFinding = SamplePaperFinder()) async throws -> Tab {
         let api = PDFAPI(highlights: highlights)
-        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api), explaining: model)
+        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api), explaining: model, finding: finder)
         reader.load()
         try await wait("load") { reader.text != nil && !reader.marks.contains { $0.place == .unknown } }
         let host = NSHostingView(rootView: PDFReaderView(reader: reader, notesBeside: .constant(beside)).background(Color.kk.paperRaised))
@@ -237,7 +283,7 @@ struct PDFSnapshotTests {
         let notes = try #require(pdf.notes.bitmapImageRepForCachingDisplay(in: pdf.notes.bounds))
         pdf.notes.cacheDisplay(in: pdf.notes.bounds, to: notes)
         notes.draw(in: flipped(frame), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
-        guard reader.selectionBox != nil || reader.explainer.isOpen else { return }
+        guard reader.selectionBox != nil || reader.openCard != nil else { return }
         // The selection as PDFKit would tint it, then the toolbar where the app puts it.
         if let selection = pdf.currentSelection, let page = selection.pages.first {
             context.setFillColor(NSColor.selectedTextBackgroundColor.withAlphaComponent(0.5).cgColor)
