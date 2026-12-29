@@ -4,7 +4,7 @@ import SwiftUI
 /// The signed-in window: sidebar, bookmark list, detail.
 struct LibraryView: View {
     let library: Library
-    @State private var isAddingLink = false
+    @State private var addingBookmark = false
     @State private var columns = NavigationSplitViewVisibility.automatic
     #if os(macOS)
     @State private var isPageExpanded = false
@@ -39,8 +39,8 @@ struct LibraryView: View {
                 #endif
                 .toolbar {
                     ToolbarItem {
-                        Button("Add Link…", systemImage: "plus") { isAddingLink = true }
-                            .help("Add a link (⌘N)")
+                        Button("Add Bookmark…", systemImage: "plus") { addingBookmark = true }
+                            .help("Add a bookmark (⌘N)")
                     }
                 }
         } detail: {
@@ -73,9 +73,9 @@ struct LibraryView: View {
             if $1 { isExpanded.wrappedValue = false }
         }
         .navigationTitle("Karakeep")
-        .sheet(isPresented: $isAddingLink) { AddLinkSheet(library: library) }
+        .sheet(isPresented: $addingBookmark) { AddBookmarkSheet(library: library) }
         .modifier(ActionFailures(library: library))
-        .focusedSceneValue(\.isAddingLink, $isAddingLink)
+        .focusedSceneValue(\.addingBookmark, addingBookmark ? nil : $addingBookmark)
         .focusedSceneValue(\.openBookmark, library.selectedBookmark.map { OpenBookmark(bookmark: $0, library: library) })
         .focusedSceneValue(\.isExpanded, library.selectedBookmark.flatMap(Reading.init) == nil ? nil : isExpanded)
     }

@@ -2,6 +2,44 @@ import Foundation
 import Testing
 @testable import KarakeepKit
 
+@Suite struct BookmarkDraftTests {
+    @Test(arguments: ["A question about the paper", "  \n", "a@b.com", "ftp://example.com", "1.2.3"])
+    func plainNotes(text: String) {
+        #expect(BookmarkDraft(text: text).content == .note)
+    }
+
+    @Test(arguments: [
+        ("example.com/page", "https://example.com/page", nil),
+        ("https://example.org/a?to=https://example.com", "https://example.org/a?to=https://example.com", nil),
+        ("See (https://example.org/a) for details.", "https://example.org/a", "See for details."),
+        ("📝 Read this:\nhttps://example.com/a\n\nWhy?", "https://example.com/a", "📝 Read this:\n\nWhy?"),
+        ("https://example.com/a\nRead this paper!", "https://example.com/a", "Read this paper!"),
+        ("Read this paper — https://example.com/a", "https://example.com/a", "Read this paper"),
+        ("Read https://example.com/a.", "https://example.com/a", "Read"),
+        ("https://example.com/a\n\n  Follow up\n  Later", "https://example.com/a", "Follow up\n  Later"),
+    ] as [(String, String, String?)])
+    func singleLink(text: String, address: String, note: String?) throws {
+        let draft = BookmarkDraft(text: text)
+        let url = try #require(URL(string: address))
+        #expect(draft.content == .link(url, note: note))
+        #expect(draft.text == text)
+    }
+
+    @Test func editingReclassifiesWithoutLosingTheOriginalText() {
+        var draft = BookmarkDraft(text: "Read this")
+        #expect(draft.content == .note)
+        draft.text += "\nexample.com"
+        #expect(draft.url?.absoluteString == "https://example.com")
+        draft.text += "\nexample.org"
+        #expect(draft.content == .multipleLinks)
+        #expect(draft.text == "Read this\nexample.com\nexample.org")
+        draft.text = "https://a.test https://a.test"
+        #expect(draft.content == .multipleLinks)
+        draft.text = "https://example.com,https://example.org"
+        #expect(draft.content == .multipleLinks)
+    }
+}
+
 @Suite struct LinkAddressTests {
     @Test(arguments: [
         ("example.com/page", "https://example.com/page"), ("  example.com\n", "https://example.com"),
@@ -42,6 +80,32 @@ private func reply(_ more: String = "") -> String {
 
 /// The stub protocol is shared, so these run within the serialized client suite.
 extension ClientTests {
+    @Test func attachingTextPatchesOnlyTheBookmarksNote() async throws {
+        respond(status: 200, body: reply())
+        try await makeClient().updateBookmark(id: "bm1", BookmarkChange(note: "Read again"))
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.absoluteString == "https://h/api/v1/bookmarks/bm1")
+        #expect(try sentBody() as NSDictionary == ["note": "Read again"])
+    }
+
+    @Test(arguments: ["  Reading notes  ", "  "])
+    func addingANotePostsPlainTextAndAnOptionalTitle(title: String) async throws {
+        let text = "First line\n\n  Second line — α"
+        respond(status: 201, body: """
+            {"id":"n1","createdAt":"2026-03-01T10:00:00Z",
+             "content":{"type":"text","text":"First line\\n\\n  Second line — α"}}
+            """)
+        let note = try await makeClient().addNote(text: text, title: title)
+        #expect(note.content == .text(TextContent(text: text)))
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://h/api/v1/bookmarks")
+        var expected = ["type": "text", "text": text]
+        if title != "  " { expected["title"] = "Reading notes" }
+        #expect(try sentBody() as NSDictionary == expected as NSDictionary)
+    }
+
     @Test func addingPostsOnlyTypeAndURL() async throws {
         respond(status: 201, body: reply())
         let added = try await makeClient().addLink(URL(string: "https://example.com/a")!)

@@ -47,7 +47,7 @@ struct DetailView: View {
                     if !shows {
                         ScrollViewReader { scroll in
                             ScrollView {
-                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
+                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills, shelf: shelf)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .contentMargins(.trailing, EdgeInsets.page.trailing, for: .scrollIndicators)
@@ -277,9 +277,23 @@ struct DetailColumn: View {
     let bookmark: Bookmark
     let library: Library
     let images: ImageCache
-    var fills = LinkFills()
+    let fills: LinkFills
+    let shelf: ReaderShelf
     @State private var pictureFailed = false
     @State private var found: LinkFill?
+    /// The words of a note.
+    @State private var isEditing = false
+    @State private var highlights: HighlightKeeper?
+
+    init(bookmark: Bookmark, library: Library, images: ImageCache, fills: LinkFills = LinkFills(), shelf: ReaderShelf = ReaderShelf(),
+         isEditing: Bool = false) {
+        self.bookmark = bookmark
+        self.library = library
+        self.images = images
+        self.fills = fills
+        self.shelf = shelf
+        _isEditing = State(initialValue: isEditing)
+    }
 
     var body: some View {
         let design = DetailDesign(bookmark, paper: paper)
@@ -305,13 +319,23 @@ struct DetailColumn: View {
             keys(for: design)
             content(for: design)
             // The abstract is on the sheet; saved as the summary for other devices, it would only be there twice.
-            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary)
+            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary,
+                           highlights: highlights)
         }
         .frame(maxWidth: 680, alignment: .leading)
         .padding([.horizontal, .bottom], Metrics.space8)
         // Level with the first lines of the other columns.
         .padding(.top, Self.top)
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
+        .onAppear {
+            guard Reading(bookmark) != nil else { return }
+            let keeper = shelf.keeper(for: bookmark.id, library: library)
+            highlights = keeper
+            keeper.loadHighlights()
+        }
+        .onDisappear { if let highlights { shelf.leaveDetails(highlights) } }
+        // One the server refused is open again.
+        .onChange(of: library.unsavedText(of: bookmark.id), initial: true) { if $1 != nil { isEditing = true } }
     }
 
     @ViewBuilder private func content(for design: DetailDesign) -> some View {
@@ -320,7 +344,11 @@ struct DetailColumn: View {
             PaperSheet(paper: paper!, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
         case .general, .paper:
             if bookmark.kind == .image { picture(maxHeight: 640) }
-            BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
+            if isEditing {
+                NoteCardEditor(bookmark: bookmark, library: library, isEditing: $isEditing)
+            } else {
+                BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
+            }
         case .video(let video):
             VideoStage(video: video) { poster }
             BookmarkObject(bookmark: bookmark) {}
@@ -384,7 +412,8 @@ struct DetailColumn: View {
         // The reader's own title, or arXiv's in place of a file name or "[1706.03762] …".
         if let paper { return BookmarkChange(filling: bookmark, from: paper).title ?? bookmark.displayTitle }
         // A text or a post with no title of the reader's own would only repeat the card below.
-        if case .text = bookmark.content { return bookmark.title?.nonBlank }
+        // While it is written, its title is on the card too.
+        if case .text = bookmark.content { return isEditing ? nil : bookmark.title?.nonBlank }
         if case .post = design { return bookmark.title?.nonBlank }
         return bookmark.displayTitle(filledFrom: fill?.details)
     }
@@ -429,6 +458,9 @@ struct DetailColumn: View {
             }
             CopyKey(title: "Copy link", text: link.url.absoluteString)
         case (_, .text(let text)):
+            Button("Edit", systemImage: "pencil") { isEditing = true }
+                .buttonStyle(KeyButtonStyle())
+                .disabled(isEditing)
             CopyKey(title: "Copy text", text: text.text)
         case (_, .asset), (_, .unknown):
             EmptyView()

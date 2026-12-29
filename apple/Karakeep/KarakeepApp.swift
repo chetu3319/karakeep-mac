@@ -53,7 +53,7 @@ struct KarakeepApp: App {
         Window("Karakeep", id: "main") { root }
             .defaultSize(width: 960, height: 660)
             .commands {
-                AddLinkCommands()
+                AddBookmarkCommands()
                 SearchCommands()
                 BookmarkCommands()
                 WebCommands()
@@ -68,7 +68,7 @@ struct KarakeepApp: App {
         #else
         WindowGroup { root }
             .commands {
-                AddLinkCommands()
+                AddBookmarkCommands()
                 SearchCommands()
                 BookmarkCommands()
                 WebCommands()
