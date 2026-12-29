@@ -102,6 +102,8 @@ struct PDFReaderView: View {
             TouchNote(reader: reader, place: place)
             GeometryReader { pane in
                 ExplainOverlay(reader: reader, topInset: pane.safeAreaInsets.top)
+                    // The page ends before the window does, and cuts what goes past it.
+                    .padding(.bottom, EdgeInsets.page.bottom)
                     .ignoresSafeArea(.container, edges: .vertical)
             }
         }
