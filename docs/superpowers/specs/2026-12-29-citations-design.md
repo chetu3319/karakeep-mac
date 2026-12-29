@@ -24,11 +24,11 @@ A reader who meets [12] has to jump to the references, look the paper up elsewhe
 
 1. An arXiv number in the reference: arXiv, through `ArxivService`, and Semantic Scholar for its summary.
 2. A DOI in the reference: Semantic Scholar.
-3. Otherwise Semantic Scholar's title match on the reference. **A match counts only if its title is in the printed reference** (compared as `PDFText` folds), and, where both have one, the year is at most one apart (preprints). Showing the wrong paper is worse than showing none.
+3. Otherwise Semantic Scholar's title match on the reference. **A match counts only if its title is in the printed reference** (compared as `PDFText` folds), its first author's family name is printed there before the title (accents folded), and, where both have one, the year is at most one apart (preprints). Showing the wrong paper is worse than showing none.
 
 If nothing counts: the printed reference, "Couldn't find this paper online.", and Show in references. Offline or over the limit: the same with "Can't look this paper up right now." and Try again.
 
-Semantic Scholar is used without a key. That access is shared by everyone, so it can be refused at busy times: one retry after a second, then the message. Answers are kept in memory until the app quits.
+Semantic Scholar is used without a key. That access is shared by everyone, so it can be refused at busy times: two retries, after one and three seconds, then the message. For a reference with an arXiv number, whichever of arXiv and Semantic Scholar answers first fills the card, as arXiv can take ten seconds. Answers are kept in memory until the app quits.
 
 ## What leaves the app
 
