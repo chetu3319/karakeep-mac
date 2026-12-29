@@ -30,6 +30,16 @@ private final class Server: KarakeepAPI, @unchecked Sendable {
     }
 
     func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) {
+        if change.title != nil || change.text != nil {
+            return try await write("text \(change.title ?? "-")|\(change.text ?? "-")") {
+                put(id) { old in
+                    guard var now = NoteText(old) else { return old }
+                    now.title = change.title ?? now.title
+                    now.text = change.text ?? now.text
+                    return old.with(now)
+                }
+            }
+        }
         try await write("note \(change.note ?? "-")") { put(id) { $0.with(note: change.note) } }
     }
 
@@ -113,6 +123,54 @@ private let design = TagRef(id: "t1", name: "design"), paper = TagRef(id: "t2", 
     private func open(_ library: Library) -> Bookmark { library.selectedBookmark! }
 
     // MARK: Note
+
+    private func setUpText(title: String? = nil) async -> (Server, Library) {
+        let server = Server([Bookmark(id: "n", createdAt: .now, title: title, content: .text(TextContent(text: "First\n\n  Second")))])
+        let library = Library(client: server)
+        await library.load()
+        library.selectedBookmarkID = "n"
+        return (server, library)
+    }
+
+    @Test func aNotesWordsAndTitleAreChanged() async throws {
+        let (server, library) = await setUpText()
+        let note = try #require(library.selectedBookmark)
+        await library.setText(note, NoteText(title: "  Ideas ", text: "First\n\n  Third\n"))
+        #expect(library.selectedBookmark?.title == "Ideas")
+        #expect(library.bookmarks.first?.content == .text(TextContent(text: "First\n\n  Third\n")))
+        // Only what changed is sent, and nothing if nothing did.
+        await library.setText(note, NoteText(title: "Ideas", text: "Fourth"))
+        await library.setText(note, NoteText(title: "Ideas", text: "Fourth"))
+        await library.setText(note, NoteText(title: "", text: "Fourth"))
+        #expect(server.log == ["text Ideas|First\n\n  Third\n", "text -|Fourth", "text |-"])
+        #expect(library.selectedBookmark?.title == nil && library.selectedBookmark?.displayTitle == "Fourth")
+        await library.load()
+        #expect(library.bookmarks.first.flatMap(NoteText.init) == NoteText(text: "Fourth"))
+    }
+
+    @Test func aNoteIsNeverEmptiedAndALinkHasNoText() async throws {
+        let (server, library) = await setUpText()
+        await library.setText(try #require(library.selectedBookmark), NoteText(title: "Ideas", text: " \n"))
+        await library.setText(Bookmark(id: "x", createdAt: .now, content: .link(LinkContent(url: URL(string: "https://example.com")!))),
+                              NoteText(text: "Words"))
+        #expect(server.log.isEmpty)
+        #expect(library.selectedBookmark.flatMap(NoteText.init) == NoteText(text: "First\n\n  Second"))
+    }
+
+    @Test func refusedWordsAreKeptToTryAgain() async throws {
+        let (server, library) = await setUpText(title: "Old")
+        let note = try #require(library.selectedBookmark)
+        server.refuse(.unreachable)
+        await library.setText(note, NoteText(title: "New", text: "Rewritten"))
+        #expect(library.selectedBookmark == note)
+        #expect(library.unsavedText(of: "n") == NoteText(title: "New", text: "Rewritten"))
+        #expect(library.actionFailure?.heading == "The changes to “Old” weren't saved.")
+        library.discardUnsavedText(of: "n")
+        #expect(library.unsavedText(of: "n") == nil)
+        server.refuse(nil)
+        await library.setText(note, NoteText(title: "New", text: "Rewritten"))
+        #expect(library.selectedBookmark?.title == "New" && library.unsavedText(of: "n") == nil)
+    }
 
     @Test func aNoteIsTrimmedSavedAndTakenAway() async {
         let (server, library) = await setUp()
@@ -280,6 +338,11 @@ extension ClientTests {
     @Test func takingOutOfAListHasAnEmptyReply() async throws {
         try await client(status: 204, contentType: "").removeBookmark(id: "b1", fromList: "l 1")
         #expect(try sent() == "DELETE https://h/api/v1/lists/l%201/bookmarks/b1")
+    }
+
+    @Test func aTitleTakenAwayIsSentAsNone() async throws {
+        try await client(body: "{}").updateBookmark(id: "n", BookmarkChange(title: "", text: " As written\n"))
+        #expect(try sentBody() as NSDictionary == ["title": NSNull(), "text": " As written\n"])
     }
 
     @Test func anEmptyNoteIsSentAndNothingElse() async throws {

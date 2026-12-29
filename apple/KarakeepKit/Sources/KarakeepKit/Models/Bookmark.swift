@@ -29,14 +29,14 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
     public let id: String
     public let createdAt: Date
     public let modifiedAt: Date?
-    public let title: String?
+    public var title: String?
     public let archived: Bool
     public let favourited: Bool
-    public let note: String?
+    public var note: String?
     public let summary: String?
     public let source: String?
     public let tags: [TagRef]
-    public let content: BookmarkContent
+    public var content: BookmarkContent
     public let assets: [AssetRef]
     /// "pending" until Karakeep has given it its tags.
     public let taggingStatus: String?

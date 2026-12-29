@@ -126,4 +126,18 @@ private func fixture(_ name: String) throws -> Data {
             #expect(link.url.absoluteString == "https://example.test/a")
         }
     }
+
+    /// Under a title in the list: the site, or else what it is.
+    @Test func aBookmarkSaysWhereItIsFromOrWhatItIs() {
+        func origin(_ content: BookmarkContent) -> String { Bookmark(id: "b", createdAt: .now, content: content).origin }
+        func file(_ name: String?) -> String { origin(.asset(AssetContent(assetType: "other", assetId: "a", fileName: name))) }
+        #expect(origin(.link(LinkContent(url: URL(string: "https://www.example.com/a")!))) == "example.com")
+        #expect(origin(.text(TextContent(text: "Words"))) == "Note")
+        #expect(origin(.asset(AssetContent(assetType: "image", assetId: "a", fileName: "a.png"))) == "Image")
+        #expect(origin(.asset(AssetContent(assetType: "pdf", assetId: "a", fileName: "a.pdf"))) == "PDF")
+        #expect(file("letters.epub") == "epub")
+        #expect(file("letters") == "File")
+        #expect(file("Mr. Something else") == "File")
+        #expect(file(nil) == "File")
+    }
 }

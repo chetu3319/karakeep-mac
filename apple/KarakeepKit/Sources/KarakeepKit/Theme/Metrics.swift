@@ -12,4 +12,6 @@ public enum Metrics {
     public static let radiusSm: CGFloat = 6
     public static let radiusMd: CGFloat = 10
     public static let radiusLg: CGFloat = 14
+    /// The page, as a sheet on the ground.
+    public static let radiusPage: CGFloat = 20
 }

@@ -16,6 +16,7 @@ struct DetailView: View {
     /// The page or file has the whole window.
     var isExpanded = Binding.constant(false)
     #endif
+    var addBookmark: () -> Void = {}
     @State private var images = ImageCache()
     @State private var fills = LinkFills()
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
@@ -30,21 +31,26 @@ struct DetailView: View {
                 let shows = tab == .web && reading != nil
                 ZStack {
                     if let reading, shows || opened == reading {
-                        switch reading {
-                        case .web(let link):
-                            WebTab(link: link, library: library, shelf: shelf, isActive: shows)
-                                .id(link)
-                        case .pdf(let file):
-                            PDFTab(file: file, library: library, shelf: shelf, isActive: shows)
-                                .id(file)
+                        Group {
+                            switch reading {
+                            case .web(let link):
+                                WebTab(link: link, library: library, shelf: shelf, isActive: shows)
+                                    .id(link)
+                            case .pdf(let file):
+                                PDFTab(file: file, library: library, shelf: shelf, isActive: shows)
+                                    .id(file)
+                            }
                         }
+                        .padding(.leading, EdgeInsets.page.leading)
+                        .padding(.trailing, EdgeInsets.page.trailing)
                     }
                     if !shows {
                         ScrollViewReader { scroll in
                             ScrollView {
-                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills)
+                                DetailColumn(bookmark: bookmark, library: library, images: images, fills: fills, shelf: shelf)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .contentMargins(.trailing, EdgeInsets.page.trailing, for: .scrollIndicators)
                             .environment(\.detailScroll, scroll)
                         }
                         // A new bookmark is a new column: it starts at the top, with nothing carried over.
@@ -59,13 +65,14 @@ struct DetailView: View {
                 // A highlight chosen in the list of all of them is on the page, not on Details.
                 .onChange(of: library.jump, initial: true) { if $1?.bookmarkID == bookmark.id, reading != nil { tab = .web } }
             } else {
-                Text("Select a bookmark")
-                    .font(.kk.body)
-                    .foregroundStyle(Color.kk.inkMuted)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NothingChosen(addBookmark: addBookmark)
             }
         }
-        .background(Color.kk.paperRaised)
+        #if os(macOS)
+        .pageOnGround()
+        #else
+        .pageOnGround(hasHead: hasControlsOver)
+        #endif
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
@@ -98,8 +105,8 @@ struct DetailView: View {
 }
 
 #if os(iOS)
-/// Details/Web and the expand button, in a bar of their own that is fixed to the window's corner. In the pane's bar they would be
-/// carried along, off the edge and back, whenever the pane slides or widens.
+/// Details/Web and the expand button, fixed to the page's corner. In the pane's bar they would be carried along, off the edge and
+/// back, whenever the pane slides or widens. Like the sidebar's, they lie bare on their panel, in line with every bar's buttons.
 struct ReadingControls: View {
     let library: Library
     @Binding var isExpanded: Bool
@@ -107,24 +114,35 @@ struct ReadingControls: View {
 
     var body: some View {
         if let reading = library.selectedBookmark.flatMap(Reading.init) {
-            NavigationStack {
-                Color.clear
-                    .containerBackground(.clear, for: .navigation)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
-                        // For the page or file. Once expanded it stays beside Details as well, as the way back.
-                        if tab == .web || isExpanded {
-                            ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: $isExpanded) }
-                        }
-                        ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
-                            .sharedBackgroundVisibility(.hidden)
-                    }
+            HStack(spacing: Metrics.space2) {
+                Group {
+                    if tab == .web { ReadingMenu(reading: reading, library: library) }
+                    // For the page or file. Once expanded it stays beside Details as well, as the way back.
+                    if tab == .web || isExpanded { ExpandButton(isExpanded: $isExpanded) }
+                }
+                .buttonStyle(BareBarButton())
+                DetailTabPicker(tab: $tab, reading: reading)
             }
-            // Room for the glass's shadow, which would be cut off at the bar's own edges. Only the bar takes touches.
-            .frame(width: 360, height: 130)
-            .contentShape(.interaction, CornerBar())
+            // As tall as a system bar's buttons, so all are centred on one line.
+            .frame(height: BareBarButton.side)
+            .padding(.trailing, EdgeInsets.page.trailing + Metrics.space3)
         }
+    }
+}
+
+/// A bar's symbol without the glass.
+private struct BareBarButton: ButtonStyle {
+    static let side: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.system(size: 19))
+            .foregroundStyle(Color.kk.ink)
+            .opacity(configuration.isPressed ? 0.4 : 1)
+            .frame(width: Self.side, height: Self.side)
+            .contentShape(.rect)
+            .hoverEffect(.highlight)
     }
 }
 
@@ -158,13 +176,6 @@ private struct ReadingMenu: View {
         }
     }
 }
-
-private struct CornerBar: Shape {
-    nonisolated func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 60))
-    }
-}
-
 #endif
 
 private struct ExpandButton: View {
@@ -216,14 +227,73 @@ enum Reading: Hashable {
     }
 }
 
+/// The page before a bookmark is chosen.
+private struct NothingChosen: View {
+    let addBookmark: () -> Void
+
+    var body: some View {
+        VStack(spacing: Metrics.space4) {
+            DotGrille()
+                .padding(.bottom, Metrics.space2)
+            Text("Select a bookmark")
+                .font(.kk.body)
+                .foregroundStyle(Color.kk.inkMuted)
+            Button("Add a bookmark", systemImage: "plus", action: addBookmark)
+                .buttonStyle(KeyButtonStyle())
+        }
+        .padding(Metrics.space4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The round loudspeaker of a T3 radio.
+private struct DotGrille: View {
+    private static let across = 9
+
+    var body: some View {
+        Canvas { context, size in
+            let middle = CGFloat(Self.across - 1) / 2
+            for row in 0..<Self.across {
+                for column in 0..<Self.across {
+                    let (x, y) = (CGFloat(column) - middle, CGFloat(row) - middle)
+                    guard hypot(x, y) <= middle + 0.3 else { continue }
+                    let centre = CGPoint(x: size.width / 2 + x * Metrics.space4, y: size.height / 2 + y * Metrics.space4)
+                    context.fill(Path(ellipseIn: CGRect(x: centre.x - 2, y: centre.y - 2, width: 4, height: 4)), with: .color(.kk.inkMuted))
+                }
+            }
+        }
+        .frame(width: CGFloat(Self.across) * Metrics.space4, height: CGFloat(Self.across) * Metrics.space4)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Source, title, author, keys, then what `DetailDesign` chose and the sections; each only if the bookmark has it.
 struct DetailColumn: View {
+    #if os(macOS)
+    private static let top: CGFloat = 2
+    #else
+    private static let top = Metrics.space2
+    #endif
     let bookmark: Bookmark
     let library: Library
     let images: ImageCache
-    var fills = LinkFills()
+    let fills: LinkFills
+    let shelf: ReaderShelf
     @State private var pictureFailed = false
     @State private var found: LinkFill?
+    /// The words of a note.
+    @State private var isEditing = false
+    @State private var highlights: HighlightKeeper?
+
+    init(bookmark: Bookmark, library: Library, images: ImageCache, fills: LinkFills = LinkFills(), shelf: ReaderShelf = ReaderShelf(),
+         isEditing: Bool = false) {
+        self.bookmark = bookmark
+        self.library = library
+        self.images = images
+        self.fills = fills
+        self.shelf = shelf
+        _isEditing = State(initialValue: isEditing)
+    }
 
     var body: some View {
         let design = DetailDesign(bookmark, paper: paper)
@@ -249,11 +319,23 @@ struct DetailColumn: View {
             keys(for: design)
             content(for: design)
             // The abstract is on the sheet; saved as the summary for other devices, it would only be there twice.
-            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary)
+            DetailSections(bookmark: bookmark, library: library, showsSummary: paper == nil || bookmark.summary != paper?.asSummary,
+                           highlights: highlights)
         }
         .frame(maxWidth: 680, alignment: .leading)
-        .padding(Metrics.space8)
+        .padding([.horizontal, .bottom], Metrics.space8)
+        // Level with the first lines of the other columns.
+        .padding(.top, Self.top)
         .fillsGaps(of: bookmark, into: $found, remembering: fills)
+        .onAppear {
+            guard Reading(bookmark) != nil else { return }
+            let keeper = shelf.keeper(for: bookmark.id, library: library)
+            highlights = keeper
+            keeper.loadHighlights()
+        }
+        .onDisappear { if let highlights { shelf.leaveDetails(highlights) } }
+        // One the server refused is open again.
+        .onChange(of: library.unsavedText(of: bookmark.id), initial: true) { if $1 != nil { isEditing = true } }
     }
 
     @ViewBuilder private func content(for design: DetailDesign) -> some View {
@@ -262,7 +344,11 @@ struct DetailColumn: View {
             PaperSheet(paper: paper!, bookmark: bookmark, isUnsaved: library.papers.unsaved.contains(bookmark.id))
         case .general, .paper:
             if bookmark.kind == .image { picture(maxHeight: 640) }
-            BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
+            if isEditing {
+                NoteCardEditor(bookmark: bookmark, library: library, isEditing: $isEditing)
+            } else {
+                BookmarkObject(bookmark: bookmark, hasPicture: hasPicture) { picture() }
+            }
         case .video(let video):
             VideoStage(video: video) { poster }
             BookmarkObject(bookmark: bookmark) {}
@@ -326,7 +412,8 @@ struct DetailColumn: View {
         // The reader's own title, or arXiv's in place of a file name or "[1706.03762] …".
         if let paper { return BookmarkChange(filling: bookmark, from: paper).title ?? bookmark.displayTitle }
         // A text or a post with no title of the reader's own would only repeat the card below.
-        if case .text = bookmark.content { return bookmark.title?.nonBlank }
+        // While it is written, its title is on the card too.
+        if case .text = bookmark.content { return isEditing ? nil : bookmark.title?.nonBlank }
         if case .post = design { return bookmark.title?.nonBlank }
         return bookmark.displayTitle(filledFrom: fill?.details)
     }
@@ -371,6 +458,9 @@ struct DetailColumn: View {
             }
             CopyKey(title: "Copy link", text: link.url.absoluteString)
         case (_, .text(let text)):
+            Button("Edit", systemImage: "pencil") { isEditing = true }
+                .buttonStyle(KeyButtonStyle())
+                .disabled(isEditing)
             CopyKey(title: "Copy text", text: text.text)
         case (_, .asset), (_, .unknown):
             EmptyView()

@@ -29,4 +29,34 @@ final class ReaderShelf {
         reader.close()
         if !reader.hasUnsaved { webReaders[reader.link] = nil }
     }
+
+    // MARK: On Details
+
+    /// For bookmarks whose page or file isn't open.
+    private(set) var keepers: [Bookmark.ID: HighlightKeeper] = [:]
+
+    /// The open page's own, so that a change on either shows on both. One with something unsaved comes first.
+    func keeper(for id: Bookmark.ID, library: Library) -> HighlightKeeper {
+        if let keeper = keepers[id] { return keeper }
+        if let reader = reader(on: id) { return reader }
+        let keeper = HighlightKeeper(bookmarkID: id, library: library)
+        keepers[id] = keeper
+        return keeper
+    }
+
+    private func reader(on id: Bookmark.ID) -> HighlightKeeper? {
+        readers.values.first { $0.bookmarkID == id } ?? webReaders.values.first { $0.bookmarkID == id }
+    }
+
+    func leaveDetails(_ keeper: HighlightKeeper) {
+        let id = keeper.bookmarkID
+        guard reader(on: id) !== keeper else { return }
+        // Later, as a note left open is only handed over as its field goes too.
+        Task {
+            while keeper.isSaving { try? await Task.sleep(for: .milliseconds(50)) }
+            if !keeper.hasUnsaved, keepers[id] === keeper { keepers[id] = nil }
+            // The page may have been opened meanwhile, and have asked too early.
+            reader(on: id)?.loadHighlights()
+        }
+    }
 }

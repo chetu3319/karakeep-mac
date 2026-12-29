@@ -1,7 +1,7 @@
 import KarakeepKit
 import SwiftUI
 
-/// What every object is made of: `paper`, a hairline edge and a flat 2 pt lip.
+/// What every object is made of: `paper` tinted by the ground, a hairline edge and a flat 2 pt lip.
 struct ObjectSurface<S: InsettableShape>: View {
     let shape: S
 
@@ -10,7 +10,8 @@ struct ObjectSurface<S: InsettableShape>: View {
     var body: some View {
         ZStack {
             shape.fill(Color.kk.keyEdge).offset(y: 2)
-            shape.fill(Color.kk.paper)
+            shape.fill(Color.kk.paperRaised)
+            Ground(isWhole: true).opacity(0.4).clipShape(shape)
             shape.inset(by: 0.5).stroke(Color.kk.hairline, lineWidth: 1)
         }
     }
@@ -44,13 +45,15 @@ struct RuledText: View {
             .background { Rules(pitch: pitch).fill(Color.kk.cardRule) }
     }
 
-    private struct Rules: Shape {
+    struct Rules: Shape {
         let pitch: CGFloat
+        var offset: CGFloat = 0
 
         func path(in rect: CGRect) -> Path {
             var path = Path()
-            for line in 1...max(1, Int((rect.height / pitch).rounded())) {
-                path.addRect(CGRect(x: rect.minX, y: rect.minY + CGFloat(line) * pitch - 1, width: rect.width, height: 1))
+            let first = pitch - offset.truncatingRemainder(dividingBy: pitch)
+            for y in stride(from: first, through: rect.height, by: pitch) {
+                path.addRect(CGRect(x: rect.minX, y: rect.minY + y - 1, width: rect.width, height: 1))
             }
             return path
         }

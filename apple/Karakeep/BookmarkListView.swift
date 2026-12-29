@@ -2,6 +2,7 @@ import KarakeepKit
 import SwiftUI
 
 struct BookmarkListView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @Bindable var library: Library
     /// Brings the list back when a page has the whole window.
     var showList: () -> Void = {}
@@ -17,8 +18,15 @@ struct BookmarkListView: View {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.kk.paper)
+        .background { Ground().ignoresSafeArea() }
+        #if os(macOS)
         .searchable(text: $searchText, prompt: "Search")
+        #else
+        // A button in the bar, not a row of its own that the other columns don't have.
+        .searchable(text: $searchText, prompt: "Search")
+        .searchToolbarBehavior(.minimize)
+        .toolbar { DefaultToolbarItem(kind: .search, placement: .topBarTrailing) }
+        #endif
         .searchFocused($isSearching)
         // What it finds is in this list, which an expanded page has put away.
         .onChange(of: isSearching) { if $1 { showList() } }
@@ -28,20 +36,28 @@ struct BookmarkListView: View {
             if !searchText.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await library.search(searchText) }
         }
-        // Choosing a list, or adding a link, ends the search.
+        // Choosing a list, or adding a bookmark, ends the search.
         .onChange(of: library.query) { if $1.isEmpty { searchText = "" } }
         .onChange(of: library.selection) { searchText = "" }
     }
 
     private static let alreadySaved = "Already in your library."
 
+    /// The count is beside the title, or below it when the text is very large.
+    private var heading: AnyLayout {
+        textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Metrics.space1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Metrics.space2))
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: Metrics.space1) {
-            HStack(alignment: .firstTextBaseline, spacing: Metrics.space2) {
+            heading {
                 Text(library.title)
                     .font(.kk.display)
                     .foregroundStyle(Color.kk.ink)
                     .lineLimit(2)
+                    // One long word of the largest text is wider than the column.
+                    .minimumScaleFactor(textSize.isAccessibilitySize ? 0.6 : 1)
                 if let count = library.count {
                     Text(count.formatted())
                         .font(.kk.numeral)
@@ -68,7 +84,8 @@ struct BookmarkListView: View {
             if $1 != nil { AccessibilityNotification.Announcement(Self.alreadySaved).post() }
         }
         .padding(.horizontal, Metrics.space4)
-        .padding(.top, Metrics.space4)
+        // Level with the sidebar's first row and the page's first line.
+        .padding(.top, Metrics.space1)
         .padding(.bottom, Metrics.space3)
     }
 

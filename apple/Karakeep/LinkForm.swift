@@ -22,7 +22,8 @@ extension BookmarkList {
 }
 
 /// A Details page being made, of the same parts: where the link leads, its title, and the clipping with the link and its list.
-/// The app's sheet and the Share button both show it (this file and those it uses are in both targets), so it knows neither.
+/// The Share button shows it. The app's own sheet is `AddBookmarkSheet`, which takes notes too and finds a page the same way
+/// (`LinkedPage`), so this file and those it uses are in both targets.
 struct LinkForm: View {
     let lists: [(list: BookmarkList, depth: Int)]
     let paperTitle: @MainActor (ArxivID) async -> String?
