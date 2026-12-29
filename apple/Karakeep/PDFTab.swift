@@ -86,7 +86,8 @@ struct PDFReaderView: View {
         #else
         ZStack {
             VStack(spacing: 0) {
-                PDFSurface(reader: reader, place: place, document: document, marks: reader.marks,
+                PDFSurface(reader: reader, place: place, document: document, marks: reader.marks, explained: reader.explainer.spans,
+                           sight: reader.sight,
                            selectionsUsed: reader.selectionsUsed, openID: reader.openID, soughtID: reader.sought?.id, isActive: isActive,
                            notesBeside: notesBeside.wrappedValue, originalColors: originalColors.wrappedValue)
                     // Under the toolbar, as the web page is.
@@ -99,6 +100,10 @@ struct PDFReaderView: View {
             }
             .ignoresSafeArea(.keyboard)
             TouchNote(reader: reader, place: place)
+            GeometryReader { pane in
+                ExplainOverlay(reader: reader, topInset: pane.safeAreaInsets.top)
+                    .ignoresSafeArea(.container, edges: .vertical)
+            }
         }
         #endif
     }
@@ -173,6 +178,8 @@ private struct PDFSurface: UIViewRepresentable {
     let document: PDFDocument
     // Passed in so that a change to any of them updates the view.
     let marks: [PDFReader.Mark]
+    let explained: [PageSpan]
+    let sight: PDFReader.Sight?
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
     let soughtID: PDFReader.Mark.ID?
@@ -188,6 +195,8 @@ private struct PDFSurface: UIViewRepresentable {
         view.show(document)
         view.notesBeside = notesBeside
         view.update(marks)
+        view.explain(explained)
+        view.look(at: sight)
         view.follow(selectionsUsed: selectionsUsed)
     }
 }

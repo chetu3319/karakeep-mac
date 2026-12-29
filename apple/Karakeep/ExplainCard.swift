@@ -256,9 +256,12 @@ extension ExplainError {
 }
 
 #if DEBUG
-/// For `-sampleLibrary`, which contacts nothing.
+/// For `-sampleLibrary`, which contacts nothing. With `-sampleNoKey YES` it first wants a key; any will do.
 struct SampleExplainModel: ExplainModel {
+    let hasKey: @Sendable () -> Bool
+
     func explain(_ request: ExplainRequest, style: ExplainStyle) async throws(ExplainError) -> Explanation {
+        if UserDefaults.standard.bool(forKey: "sampleNoKey"), !hasKey() { throw .noKey }
         try? await Task.sleep(for: .milliseconds(900))
         let text = switch style {
         case .plain: "This is a sample answer, not written by a model. Paper has a direction, like wood: it folds cleanly one way and cracks the other."

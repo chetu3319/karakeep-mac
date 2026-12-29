@@ -148,10 +148,11 @@ private struct OutsideTouches: UIViewRepresentable {
     }
 }
 
-/// The four colours and Note, at the front of the menu the system shows over selected text.
+/// The four colours and Note, and in a PDF Explain, at the front of the menu the system shows over selected text.
 @MainActor
 enum HighlightEditMenu {
-    static func insert(into builder: any UIMenuBuilder, highlight: @escaping (HighlightColor, _ note: Bool) -> Void) {
+    static func insert(into builder: any UIMenuBuilder, highlight: @escaping (HighlightColor, _ note: Bool) -> Void,
+                       explain: (() -> Void)? = nil) {
         let colors = HighlightColor.allCases.map { color in
             // With a title the menu shows only that, and four of them fill it.
             let image = dot(color)
@@ -159,7 +160,8 @@ enum HighlightEditMenu {
             return UIAction(title: "", image: image) { _ in highlight(color, false) }
         }
         let note = UIAction(title: "Note") { _ in highlight(.yellow, true) }
-        builder.insertSibling(UIMenu(options: .displayInline, children: colors + [note]), beforeMenu: .standardEdit)
+        let explained = explain.map { explain in [UIAction(title: "Explain") { _ in explain() }] } ?? []
+        builder.insertSibling(UIMenu(options: .displayInline, children: colors + [note] + explained), beforeMenu: .standardEdit)
     }
 
     /// As the swatches in a note are.

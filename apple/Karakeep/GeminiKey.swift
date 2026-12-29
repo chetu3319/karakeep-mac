@@ -65,7 +65,7 @@ enum Explaining {
 
     static let model: any ExplainModel = {
         #if DEBUG
-        if KarakeepApp.usesSampleLibrary { return SampleExplainModel() }
+        if KarakeepApp.usesSampleLibrary { return SampleExplainModel { GeminiKey.read(store) != nil } }
         #endif
         return GeminiExplainModel(key: { GeminiKey.read(store) })
     }()

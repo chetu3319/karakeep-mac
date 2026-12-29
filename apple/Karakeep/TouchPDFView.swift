@@ -32,6 +32,12 @@ final class TouchPDFView: PDFView {
     private let colorLayers = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0, CAShapeLayer()) })
     private let pendingLayer = CAShapeLayer()
     private let flashLayer = CAShapeLayer()
+    /// Under the words being explained.
+    private let explainLayer = CAShapeLayer()
+    private var explained: (spans: [PageSpan], lines: [(PDFPage, CGRect)]) = ([], [])
+    private var seen = 0
+    /// An explanation's source just gone to.
+    private var sighted: [(PDFPage, CGRect)] = []
     /// The mark just gone to.
     private var flashing: PDFReader.Mark.ID?
     private var dotViews: [PDFReader.Mark.ID: NoteDotView] = [:]
@@ -56,7 +62,7 @@ final class TouchPDFView: PDFView {
         delegate = links
         dots.isUserInteractionEnabled = false
         pendingLayer.fillColor = nil
-        for layer in Array(colorLayers.values) + [flashLayer, pendingLayer] { dots.layer.addSublayer(layer) }
+        for layer in Array(colorLayers.values) + [explainLayer, flashLayer, pendingLayer] { dots.layer.addSublayer(layer) }
         dots.addSubview(beside)
         place.resized = { [weak self] in self?.arrange() }
         tap.delegate = self
@@ -156,13 +162,47 @@ final class TouchPDFView: PDFView {
 
     /// Scrolls to the mark the reader asked for, a little above the middle, and flashes it once.
     private func showSought() {
-        guard let reader, let mark = reader.sought, flashing != mark.id, !isHidden, bounds.height > 0, let scroller,
+        guard let reader, let mark = reader.sought, flashing != mark.id, !isHidden, bounds.height > 0,
               let first = drawn[mark.id]?.lines.first, let page = first.page else { return }
+        flashing = mark.id
+        reveal(first.line, on: page)
+        // Not in the middle of an update of the view.
+        Task { [weak self] in
+            reader.soughtEnded(mark.id, found: true)
+            try? await Task.sleep(for: DarkFill.flashTime)
+            guard let self, flashing == mark.id else { return }
+            flashing = nil
+            arrange()
+        }
+    }
+
+    /// Scrolls to an explanation's source, once each time it is asked for, and flashes it.
+    func look(at sight: PDFReader.Sight?) {
+        guard let sight, sight.number > seen else { return }
+        seen = sight.number
+        sighted = lines(of: sight.spans)
+        guard let (page, line) = sighted.first else { return }
+        reveal(line, on: page)
+        Task { [weak self] in
+            try? await Task.sleep(for: DarkFill.flashTime)
+            guard let self, seen == sight.number else { return }
+            sighted = []
+            arrange()
+        }
+    }
+
+    func explain(_ spans: [PageSpan]) {
+        guard spans != explained.spans else { return }
+        explained = (spans, lines(of: spans))
+        arrange()
+    }
+
+    private func reveal(_ line: CGRect, on page: PDFPage) {
+        guard let scroller else { return }
         // Or it would go back to the top.
         settling?.cancel()
         settling = nil
-        flashing = mark.id
-        let box = convert(first.line, from: page)
+        let box = convert(line, from: page)
         let inset = scroller.adjustedContentInset
         var to = scroller.contentOffset
         to.y = max(-inset.top, min(to.y + box.midY - bounds.height * 0.4, scroller.contentSize.height + inset.bottom - bounds.height))
@@ -172,14 +212,6 @@ final class TouchPDFView: PDFView {
         }
         scroller.setContentOffset(to, animated: false)
         arrange()
-        // Not in the middle of an update of the view.
-        Task { [weak self] in
-            reader.soughtEnded(mark.id, found: true)
-            try? await Task.sleep(for: DarkFill.flashTime)
-            guard let self, flashing == mark.id else { return }
-            flashing = nil
-            arrange()
-        }
     }
 
     private func remove(_ annotations: [PDFAnnotation]) {
@@ -280,6 +312,10 @@ final class TouchPDFView: PDFView {
             view.show(mark.color, isOpen: mark.id == reader.openID, note: reader.cardNote(of: mark), in: dot)
             kept[mark.id] = view
         }
+        flash.addRects(sighted.map { convert($0.1, from: $0.0) })
+        let words = explained.lines.map { convert($0.1, from: $0.0) }
+        let tint = CGMutablePath()
+        tint.addRects(words)
         for (id, view) in dotViews where kept[id] == nil { view.removeFromSuperview() }
         dotViews = kept
         CATransaction.begin()
@@ -288,6 +324,9 @@ final class TouchPDFView: PDFView {
             layer.path = fills[color]
             layer.fillColor = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
         }
+        explainLayer.path = tint
+        // Over the words, unlike the Mac's, so `violet-soft` would hide them.
+        explainLayer.fillColor = MarkAnnotation.shade("violet", isOnDark: isOnDark).withAlphaComponent(isOnDark ? 0.38 : 0.22).cgColor
         flashLayer.path = flash
         flashLayer.fillColor = DarkFill.flash(isOnDark: isOnDark).cgColor
         pendingLayer.path = dashes
@@ -299,6 +338,7 @@ final class TouchPDFView: PDFView {
                                   isOnDark: isOnDark)
         if place.card != card { place.card = card }
         if place.lines != open { place.lines = open }
+        if reader.explainer.isOpen, reader.explainer.lines != words { reader.explainer.lines = words }
     }
 
     // MARK: Selection
@@ -319,6 +359,10 @@ final class TouchPDFView: PDFView {
             guard let self else { return }
             reader?.selection = selectedSpans
             reader?.highlightSelection(color, note: note)
+        } explain: { [weak self] in
+            guard let self else { return }
+            reader?.selection = selectedSpans
+            reader?.explainSelection()
         }
     }
 
