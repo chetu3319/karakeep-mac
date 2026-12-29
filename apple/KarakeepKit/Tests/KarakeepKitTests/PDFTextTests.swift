@@ -140,6 +140,43 @@ private func words(_ spans: [PageSpan]?, _ pages: [String]) -> [String]? {
         #expect(!text.isEmpty)
     }
 
+    // MARK: For an explanation
+
+    @Test func findsAQuoteHoweverItIsWritten() {
+        let pages = ["Models use an atten-\ntion function that “ﬁnds” the best match.", "Another page of words."]
+        let text = PDFText(pages: pages)
+        #expect(words(text.find("an attention function that \"finds\" the best"), pages)
+            == ["an atten-\ntion function that “ﬁnds” the best"])
+        #expect(words(text.find("best match. Another page of"), pages) == ["best match.", "Another page of"])
+    }
+
+    @Test func findsNothingTooShortOrNotThere() {
+        let text = PDFText(pages: ["The cat sat on the mat"])
+        #expect(text.find("the cat sat") == nil)
+        #expect(text.find("the cat sat on") != nil)
+        #expect(text.find("the dog sat on the mat") == nil)
+        #expect(text.find("") == nil)
+    }
+
+    @Test func surroundingsStopAtTheEndsOfTheDocument() {
+        let pages = ["One two three", "four five six"]
+        let text = PDFText(pages: pages)
+        let five = [span(1, range(of: "five", in: pages[1]))]
+        #expect(text.surroundings(of: five, characters: 1000) == ("One two three\nfour ", " six"))
+        #expect(text.surroundings(of: five, characters: 9) == ("hree\nfour ", " six"))
+        #expect(text.surroundings(of: [span(0, 0..<3), span(1, 0..<4)], characters: 5) == ("", " five"))
+        #expect(text.surroundings(of: [], characters: 5) == ("", ""))
+        #expect(PDFText(pages: ["😀ab"]).surroundings(of: [span(0, 3..<4)], characters: 2) == ("a", ""))
+    }
+
+    @Test func theAbstractIsOnTheFirstPage() {
+        #expect(PDFText(pages: ["Title\nABSTRACT\nWe show it."]).abstract == "We show it.")
+        #expect(PDFText(pages: ["Title\nWe show it."]).abstract == "Title\nWe show it.")
+        #expect(PDFText(pages: ["Abstract " + String(repeating: "word ", count: 1000)]).abstract?.count == 1499)
+        #expect(PDFText(pages: [" ", "Abstract"]).abstract == nil)
+        #expect(PDFText(pages: []).abstract == nil)
+    }
+
     /// Normalising once per document is what makes this quick.
     @Test func aLongBookIsQuick() {
         let line = "Sentence number %d of the long book goes on about paper, ink and the binding of it.\n"

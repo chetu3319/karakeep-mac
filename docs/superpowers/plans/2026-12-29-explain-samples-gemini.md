@@ -23,8 +23,8 @@ Only published papers were sent. Tool: `apple/scripts/explain-try.swift`.
 
 - **26** says that all earlier language models read in only one direction. The paper says less.
 - **24** says "often" where the paper says "can".
-- **Example** makes up numbers, as it is asked to, but in 13 they could be taken for the paper's. The app's wording should have
-  made-up numbers begin with "Suppose".
+- **Example** makes up numbers, as it is asked to, but in 13 they could be taken for the paper's. The app
+  now asks for the example to begin with "Suppose", which wasn't yet so in the answers below.
 
 ## Simpler and Example, on five passages
 

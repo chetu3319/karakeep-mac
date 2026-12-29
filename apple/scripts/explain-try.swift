@@ -123,7 +123,7 @@ let instructions = """
 let ask = [
     "plain": "Explain the PASSAGE.",
     "simpler": "Explain the PASSAGE to a bright twelve-year-old, in two short sentences without technical terms.",
-    "example": "Explain the PASSAGE through one small concrete example, from everyday life or with small numbers, in two or three short sentences.",
+    "example": "Explain the PASSAGE through one small concrete example, from everyday life or with small numbers, in two or three short sentences. Begin the example with \"Suppose\", so that its numbers can't be taken for the paper's.",
 ]
 
 func squeezed(_ string: String) -> String {

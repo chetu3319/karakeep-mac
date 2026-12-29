@@ -153,6 +153,40 @@ public struct PDFText: Sendable {
         return spans
     }
 
+    // MARK: For an explanation
+
+    /// Where these words are, however the PDF has them written. Nil for fewer than four words, which are found by chance.
+    public func find(_ quote: String) -> [PageSpan]? {
+        guard quote.split(whereSeparator: \.isWhitespace).count >= 4 else { return nil }
+        let quote = Folded(quote)
+        let found = loose.occurrences(of: quote.units).first ?? tight.occurrences(of: quote.tightened().units).first
+        return found.map(spans)
+    }
+
+    /// Up to so many units of the text on each side of a selection, with a new line between pages.
+    public func surroundings(of spans: [PageSpan], characters: Int) -> (before: String, after: String) {
+        guard let quote = quote(spans) else { return ("", "") }
+        var from = max(0, quote.startOffset - characters)
+        if from < quote.startOffset, UTF16.isTrailSurrogate(units[from]) { from += 1 }
+        var to = min(units.count, quote.endOffset + characters)
+        if to < units.count, UTF16.isTrailSurrogate(units[to]) { to -= 1 }
+        return (paged(from..<quote.startOffset), paged(quote.endOffset..<to))
+    }
+
+    private func paged(_ range: Range<Int>) -> String {
+        guard !range.isEmpty else { return "" }
+        return spans(range).map { string(starts[$0.page] + $0.range.lowerBound..<starts[$0.page] + $0.range.upperBound) }
+            .joined(separator: "\n")
+    }
+
+    /// What follows the word on the first page, or that page's beginning. Roughly a paragraph: no more is needed.
+    public var abstract: String? {
+        guard starts.count > 1 else { return nil }
+        let page = string(0..<starts[1])
+        let start = page.range(of: "abstract", options: .caseInsensitive)?.upperBound ?? page.startIndex
+        return String(page[start...].trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500)).worded
+    }
+
     private func string(_ range: Range<Int>) -> String { String(decoding: units[range], as: UTF16.self) }
 
     private static func isSpace(_ unit: UInt16) -> Bool {
