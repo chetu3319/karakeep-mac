@@ -25,30 +25,28 @@ struct ExpandTests {
         try await wait("back, as wide as they were") { closed(panes) == [false, false, false] && edges(panes) == before }
     }
 
-    @Test func aClosedSidebarStaysClosed() async throws {
+    /// Over the list alone there is no room for the toolbar's buttons: + would lie over the page.
+    @Test func onlyExpandingClosesTheSidebar() async throws {
         let window = try await libraryWindow()
         defer { window.close() }
         let panes = try panes(of: window)
+        func isFixed() -> Bool {
+            panes.splitViewItems[0].canCollapse == false && window.toolbar?.items.contains { $0.itemIdentifier.rawValue.contains("toggleSidebar") } == false
+        }
+        #expect(isFixed())
+        panes.splitView.setPosition(10, ofDividerAt: 0)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(closed(panes) == [false, false, false])
+        // As a window from before could be left.
         panes.splitViewItems[0].isCollapsed = true
+        try await wait("open again") { closed(panes) == [false, false, false] }
 
         try press("Expand", in: window)
         try await wait("expanded") { closed(panes) == [true, true, false] }
         try await wait("the way back") { labels(window).contains("Show bookmarks") }
         try press("Show bookmarks", in: window)
-        try await wait("back") { closed(panes) == [true, false, false] }
-    }
-
-    @Test func theSystemsSidebarButtonEndsItToo() async throws {
-        let window = try await libraryWindow()
-        defer { window.close() }
-        let panes = try panes(of: window)
-        let before = edges(panes)
-        try press("Expand", in: window)
-        try await wait("expanded") { closed(panes) == [true, true, false] }
-
-        panes.toggleSidebar(nil)
-        try await wait("back, as wide as they were") { closed(panes) == [false, false, false] && edges(panes) == before }
-        try await wait("button") { labels(window).contains("Expand") }
+        try await wait("back") { closed(panes) == [false, false, false] }
+        #expect(isFixed())
     }
 
     @Test func searchingBringsTheListBack() async throws {

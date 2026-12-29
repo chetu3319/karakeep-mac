@@ -30,7 +30,7 @@ video still contacts its site, as does opening a link in the browser.
 ## Reading in the whole window
 
 The arrows beside Details/Web put the sidebar and the list away, so that the page or PDF has the whole
-window, and bring back what was open. The same is in the View menu, as Expand Page (⌃⌘E). On the Mac the
+window, and bring them back. On the Mac nothing else closes them. The same is in the View menu, as Expand Page (⌃⌘E). On the Mac the
 split view has to be asked directly, which is `PaneFolder.swift`.
 
 ## On iPad

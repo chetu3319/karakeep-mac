@@ -24,6 +24,8 @@ struct LibraryView: View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(library: library)
                 #if os(macOS)
+                // Always open, see `PaneFolder`. An iPad held upright has no room for that.
+                .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 300)
                 #else
                 // Text is larger here and the rows deeper set, and "All bookmarks" must fit.
@@ -45,11 +47,12 @@ struct LibraryView: View {
                 }
         } detail: {
             #if os(iOS)
-            DetailView(library: library, hasControlsOver: !isNarrow)
+            DetailView(library: library, hasControlsOver: !isNarrow, addBookmark: { addingBookmark = true })
+                .background(NoColumnLine())
                 .navigationBarTitleDisplayMode(.inline)
             #else
-            DetailView(library: library, isExpanded: isExpanded)
-                .background(PaneFolder(isExpanded: isExpanded))
+            DetailView(library: library, isExpanded: isExpanded, addBookmark: { addingBookmark = true })
+                .background(PaneFolder(isExpanded: isPageExpanded))
             #endif
         }
         #if os(iOS)
@@ -66,6 +69,10 @@ struct LibraryView: View {
         }
         .environment(onScreen)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
+        #endif
+        #if os(macOS)
+        // Any narrower, and the page's buttons push + away from the list's edge.
+        .frame(minWidth: 800, minHeight: 400)
         #endif
         // The system reopens the app as it was left, but with no bookmark chosen: an empty window.
         .onChange(of: isExpanded.wrappedValue && library.selectedBookmark == nil, initial: true) {
@@ -99,6 +106,64 @@ struct LibraryView: View {
     }
     #endif
 }
+
+#if os(iOS)
+/// Paints the ground over the hairline the system draws between the list and the page: the ground goes on under both, and the page
+/// has an edge of its own. Only hidden, the line would leave a white gap.
+private struct NoColumnLine: UIViewRepresentable {
+    func makeUIView(context: Context) -> Finder { Finder() }
+    func updateUIView(_ view: Finder, context: Context) { view.setNeedsLayout() }
+
+    final class Finder: UIView {
+        private weak var line: UIView?
+        /// The middle of the ground's gradient, from top to bottom.
+        private let ground = CAGradientLayer()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            ground.locations = [0, 0.24, 0.6, 1]
+            registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (view: Finder, _) in
+                view.setNeedsLayout()
+            }
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if line?.window == nil { find() }
+            guard let line else { return }
+            let isPlain = traitCollection.accessibilityContrast == .high
+            let colors: [Color] = isPlain ? Array(repeating: .kk.paper, count: 4) : [.kk.ground3, .kk.ground1, .kk.ground1, .kk.ground2]
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            ground.colors = colors.map { UIColor($0).resolvedColor(with: traitCollection).cgColor }
+            // As tall as any window, or it would stop short after a turn.
+            ground.frame = CGRect(x: 0, y: 0, width: 1, height: max(line.bounds.height, window?.bounds.height ?? 0))
+            if ground.superlayer !== line.layer { line.layer.addSublayer(ground) }
+            CATransaction.commit()
+        }
+
+        /// It is beside one of the views this is in, as wide as a hairline and as tall as the window.
+        private func find() {
+            var view: UIView = self
+            while let parent = view.superview {
+                line = parent.subviews.first {
+                    $0 !== view && $0.subviews.isEmpty && $0.bounds.width > 0 && $0.bounds.width <= 1 && $0.bounds.height > 300
+                }
+                if line != nil { return }
+                view = parent
+            }
+        }
+    }
+}
+#endif
 
 #Preview("Library, light") {
     Loaded { LibraryView(library: $0) }.frame(width: 960, height: 600)

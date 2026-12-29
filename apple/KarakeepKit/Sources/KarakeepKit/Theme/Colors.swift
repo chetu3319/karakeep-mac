@@ -35,6 +35,9 @@ public struct KKColors: Sendable {
     public let paper: Color = KKColors.dynamic("paper")
     public let paperRaised: Color = KKColors.dynamic("paper-raised")
     public let paperSunk: Color = KKColors.dynamic("paper-sunk")
+    public let ground1: Color = KKColors.dynamic("ground-1")
+    public let ground2: Color = KKColors.dynamic("ground-2")
+    public let ground3: Color = KKColors.dynamic("ground-3")
     public let ink: Color = KKColors.dynamic("ink")
     public let inkMuted: Color = KKColors.dynamic("ink-muted")
     public let hairline: Color = KKColors.dynamic("hairline")
@@ -72,6 +75,9 @@ public struct KKColors: Sendable {
             "paper": paper,
             "paper-raised": paperRaised,
             "paper-sunk": paperSunk,
+            "ground-1": ground1,
+            "ground-2": ground2,
+            "ground-3": ground3,
             "ink": ink,
             "ink-muted": inkMuted,
             "hairline": hairline,

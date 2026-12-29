@@ -36,7 +36,7 @@ struct DetailTabPicker: View {
         #if os(macOS)
         .fixedSize()
         #else
-        // At its own width the words touch the ends of the chosen part. Its height is the toolbar's.
+        // At its own width the words touch the ends of the chosen part.
         .frame(width: width)
         #endif
     }

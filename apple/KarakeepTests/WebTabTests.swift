@@ -322,10 +322,12 @@ private func highlight(_ text: String, id: String = "h", bookmark: String = "b",
         library.selectedBookmarkID = PreviewBookmarks.link.id
         try await wait("tabs") { picker(in: window) != nil }
         try await wait("link details") { details.asked == ["b1"] }
-        #expect(site.loads.isEmpty && api.asked.isEmpty)
+        // It asks for the highlights, which it shows, but not for the page.
+        try await wait("highlights") { api.asked == ["b1"] }
+        #expect(site.loads.isEmpty)
 
         defaults.set("web", forKey: DetailTab.storageKey)
-        try await wait("web") { site.loads == [address(PreviewBookmarks.link)] && api.asked == ["b1"] }
+        try await wait("web") { site.loads == [address(PreviewBookmarks.link)] }
 
         // No tabs on a note, and the choice is kept for the next link.
         library.selectedBookmarkID = PreviewBookmarks.note.id

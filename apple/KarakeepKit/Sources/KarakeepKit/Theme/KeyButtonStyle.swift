@@ -4,7 +4,7 @@ import SwiftUI
 /// surface only. `.controlSize(.small)` gives the small key used for tags.
 public struct KeyButtonStyle: ButtonStyle {
     /// `key-lip-signal` in `apple/design/tokens.json`; `ThemeTests` checks it.
-    nonisolated static let signalLip = (light: "#8a2e07", dark: "#a8461a")
+    nonisolated static let signalLip = (light: "#124530", dark: "#3f8a63")
 
     /// `key-lip-red`, likewise.
     nonisolated static let redLip = (light: "#7d0f18", dark: "#9c2f35")

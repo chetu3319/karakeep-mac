@@ -9,6 +9,7 @@ struct SourceHeading: View {
     let facts: String
     var tileColor: Color = .kk.paper
     @ScaledMetric(relativeTo: .headline) private var side = 36
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: Metrics.space3) {
@@ -26,7 +27,7 @@ struct SourceHeading: View {
                     .tracking(0.88)
                     .foregroundStyle(Color.kk.inkMuted)
             }
-            .lineLimit(1)
+            .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
         }
         .accessibilityElement(children: .combine)
     }

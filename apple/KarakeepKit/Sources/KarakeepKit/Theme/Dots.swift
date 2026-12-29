@@ -44,21 +44,40 @@ public struct DottedRule: View {
     }
 
     public var body: some View {
-        RuleLine(inset: dots.style.lineCap == .round ? dots.dotSize / 2 : 0)
-            .stroke(color, style: dots.style)
-            .frame(height: dots.dotSize)
-            .accessibilityHidden(true)
+        Group {
+            if dots.style.lineCap == .round {
+                DotLine(size: dots.dotSize, pitch: dots.pitch).fill(color)
+            } else {
+                RuleLine().stroke(color, style: dots.style)
+            }
+        }
+        .frame(height: dots.dotSize)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Round dots from edge to edge. The pitch gives a little, so that the last one is on the edge that everything above it ends on.
+struct DotLine: Shape {
+    let size: CGFloat
+    let pitch: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let length = rect.width - size
+        guard length > 0 else { return Path() }
+        let gaps = max(1, (length / pitch).rounded())
+        return Path { path in
+            for dot in 0...Int(gaps) {
+                path.addEllipse(in: CGRect(x: rect.minX + length * CGFloat(dot) / gaps, y: rect.midY - size / 2, width: size, height: size))
+            }
+        }
     }
 }
 
 private struct RuleLine: Shape {
-    /// Half the dot size, so the first and last round dots are not clipped.
-    var inset: CGFloat = 0
-
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: rect.minX + inset, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.midY))
+        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         return p
     }
 }

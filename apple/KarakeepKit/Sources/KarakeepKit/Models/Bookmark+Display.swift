@@ -70,6 +70,16 @@ extension Bookmark {
         return host.isEmpty ? nil : host
     }
 
+    /// Under its title in a list: where a link is from, or what anything else is. A file is known by its type.
+    public var origin: String {
+        if let domain { return domain }
+        if kind == .file, case .asset(let asset) = content, let name = asset.fileName {
+            let type = (name as NSString).pathExtension
+            if !type.isEmpty, type.count <= 5 { return type }
+        }
+        return kind.label
+    }
+
     /// The saved picture of a link, or the image itself.
     public var pictureAssetID: String? {
         switch content {
