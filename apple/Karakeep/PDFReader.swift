@@ -152,12 +152,25 @@ final class PDFReader: HighlightKeeper {
         if note { openNote(id) }
     }
 
-    override func openNote(_ id: Mark.ID) {
+    /// Clicking away, or anything else that closes a note, closes an explanation too.
+    override func closeNote(save: Bool) {
+        super.closeNote(save: save)
         explainer.close()
-        super.openNote(id)
     }
 
     // MARK: Explaining
+
+    /// Words to be shown for a moment. The number tells one time from the next.
+    struct Sight: Equatable {
+        let number: Int
+        let spans: [PageSpan]
+    }
+    private(set) var sight: Sight?
+
+    func show(_ source: Explainer.Source) {
+        explainer.close()
+        sight = Sight(number: (sight?.number ?? 0) + 1, spans: source.spans)
+    }
 
     var canExplain: Bool { document != nil && canHighlight }
 

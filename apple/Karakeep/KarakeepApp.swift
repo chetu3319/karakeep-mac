@@ -7,7 +7,7 @@ struct KarakeepApp: App {
 
     /// A debug build started with `-sampleLibrary` shows the invented preview bookmarks and contacts nothing.
     /// `-sampleCount 130` adds plain ones up to that many.
-    static let usesSampleLibrary: Bool = {
+    nonisolated static let usesSampleLibrary: Bool = {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-sampleLibrary")
         #else
@@ -36,7 +36,7 @@ struct KarakeepApp: App {
     }
 
     /// The hosted tests run inside this app; they must not sign in to the saved server.
-    static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    nonisolated static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     /// Contacts the sites of bookmarked links, so never while testing.
     static let linkDetails: (any LinkDetailsProviding)? = isHostingTests || usesSampleLibrary ? nil : LinkDetailsService()

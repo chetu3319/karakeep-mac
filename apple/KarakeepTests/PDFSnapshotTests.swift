@@ -94,6 +94,53 @@ struct PDFSnapshotTests {
         try await popover(UnplacedList(marks: tab.reader.unplaced), "\(name)-10-unplaced-list", appearance: appearance)
     }
 
+    /// The card over the page: being written, answered, answered another way, and without a key; then the toolbar and the key's field.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func explained(appearance: NSAppearance.Name) async throws {
+        let name = appearance == .aqua ? "light" : "dark"
+        let model = StandInExplainer()
+        model.reply { style in
+            .success(style == .simpler
+                ? Explanation(text: "Paper has lines inside, and it likes to bend along them.", quote: nil)
+                : Explanation(text: "Paper has a direction, like wood. Its fibres settle one way while the sheet is made, so it folds "
+                    + "cleanly along them and cracks when it is folded across.",
+                              quote: "Tear a strip each way: the straight tear shows the grain."))
+        }
+        let marks = [Highlight(id: "gsm", bookmarkId: "b3", startOffset: 0, endOffset: 0, text: "80 gsm", note: "Ours takes 120.")]
+        let tab = try await tab(marks, width: 760, appearance: appearance, beside: false, model: model)
+        let explainer = tab.reader.explainer
+        func select(_ words: String) async throws {
+            let page = try #require(tab.view.document?.page(at: 0))
+            let place = try #require(tab.reader.text?.find(words)?.first, "\(words)")
+            tab.view.setCurrentSelection(page.selection(for: NSRange(place.range)), animate: false)
+            try await wait("toolbar") { tab.reader.selectionBox != nil }
+        }
+        try await select("Grain runs the way the fibres settled")
+        try await snapshot(tab, "explain-\(name)-1-toolbar")
+        model.hold()
+        tab.reader.explainSelection()
+        try await snapshot(tab, "explain-\(name)-2-writing")
+        model.release()
+        try await wait("answer") { explainer.phase != .writing }
+        try await snapshot(tab, "explain-\(name)-3-answer")
+        explainer.choose(.simpler)
+        try await wait("simpler") { explainer.phase != .writing }
+        try await snapshot(tab, "explain-\(name)-4-simpler")
+        model.reply { _ in .failure(.noKey) }
+        try await select("Office paper is near")
+        tab.reader.explainSelection()
+        try await wait("no key") { explainer.phase != .writing }
+        try await snapshot(tab, "explain-\(name)-5-no-key")
+        tab.window.close()
+
+        for (saved, state) in [(false, "empty"), (true, "saved")] {
+            let key = GeminiKey(store: InMemoryCredentialStore()) { _ in nil }
+            if saved { await key.save("k") }
+            let settings = AccountCardView(user: PreviewSession.user, key: key).environment(PreviewSession.make(signedIn: true))
+                .frame(width: 600, height: 520).background(Color.kk.paper)
+            try await popover(settings, "explain-\(name)-6-settings-\(state)", appearance: appearance)
+        }
+    }
+
     private struct Tab {
         let api: PDFAPI
         let reader: PDFReader
@@ -103,9 +150,9 @@ struct PDFSnapshotTests {
     }
 
     private func tab(_ highlights: [Highlight], width: CGFloat, appearance: NSAppearance.Name,
-                     beside: Bool = true) async throws -> Tab {
+                     beside: Bool = true, model: any ExplainModel = StandInExplainer()) async throws -> Tab {
         let api = PDFAPI(highlights: highlights)
-        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api))
+        let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: api), explaining: model)
         reader.load()
         try await wait("load") { reader.text != nil && !reader.marks.contains { $0.place == .unknown } }
         let host = NSHostingView(rootView: PDFReaderView(reader: reader, notesBeside: .constant(beside)).background(Color.kk.paperRaised))
@@ -190,7 +237,7 @@ struct PDFSnapshotTests {
         let notes = try #require(pdf.notes.bitmapImageRepForCachingDisplay(in: pdf.notes.bounds))
         pdf.notes.cacheDisplay(in: pdf.notes.bounds, to: notes)
         notes.draw(in: flipped(frame), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
-        guard reader.selectionBox != nil else { return }
+        guard reader.selectionBox != nil || reader.explainer.isOpen else { return }
         // The selection as PDFKit would tint it, then the toolbar where the app puts it.
         if let selection = pdf.currentSelection, let page = selection.pages.first {
             context.setFillColor(NSColor.selectedTextBackgroundColor.withAlphaComponent(0.5).cgColor)
@@ -198,13 +245,16 @@ struct PDFSnapshotTests {
             context.fill(flipped(pdf.convert(pdf.convert(selection.bounds(for: page), from: page), to: host)))
             context.setBlendMode(.normal)
         }
-        let overlay = NSHostingView(rootView: SelectionOverlay(reader: reader, topInset: 0))
+        let overlay = NSHostingView(rootView: SelectionOverlay(reader: reader, topInset: 0)
+            .overlay { ExplainOverlay(reader: reader, topInset: 0) })
         overlay.sizingOptions = []
         let window = window(overlay, size: frame.size, appearance: host.effectiveAppearance.name)
         defer { window.close() }
         window.backgroundColor = .clear
         window.isOpaque = false
         overlay.layoutSubtreeIfNeeded()
+        // The card grows out of its words.
+        RunLoop.main.run(until: .now + 0.5)
         let toolbar = try #require(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
         overlay.cacheDisplay(in: overlay.bounds, to: toolbar)
         toolbar.draw(in: flipped(frame), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)

@@ -8,10 +8,12 @@ import SwiftUI
 struct HighlightActions {
     let reader: HighlightKeeper
     let canHighlight: Bool
+    let canExplain: Bool
 
     @MainActor init(_ reader: HighlightKeeper) {
         self.reader = reader
         canHighlight = reader.canHighlight
+        canExplain = (reader as? PDFReader)?.canExplain == true
     }
 }
 
@@ -47,6 +49,9 @@ struct HighlightCommands: Commands {
             Button("Add Note") { actions?.reader.highlightSelection(note: true) }
                 .keyboardShortcut("n", modifiers: [.control, .command])
                 .disabled(actions?.canHighlight != true)
+            Button("Explain") { (actions?.reader as? PDFReader)?.explainSelection() }
+                .keyboardShortcut("x", modifiers: [.control, .command])
+                .disabled(actions?.canExplain != true)
         }
         CommandGroup(before: .toolbar) {
             Toggle(NotesBeside.title, isOn: $notesBeside)
@@ -65,7 +70,13 @@ struct HighlightCommands: Commands {
 final class HighlightMenu: NSObject {
     private let highlight: (HighlightColor, _ note: Bool) -> Void
 
-    init(highlight: @escaping (HighlightColor, _ note: Bool) -> Void) { self.highlight = highlight }
+    private let explain: (() -> Void)?
+
+    /// `explain` only for a PDF.
+    init(highlight: @escaping (HighlightColor, _ note: Bool) -> Void, explain: (() -> Void)? = nil) {
+        self.highlight = highlight
+        self.explain = explain
+    }
 
     func add(to menu: NSMenu) {
         let colors = NSMenu()
@@ -79,7 +90,12 @@ final class HighlightMenu: NSObject {
         highlight.submenu = colors
         let note = NSMenuItem(title: "Add Note", action: #selector(noteFromMenu), keyEquivalent: "")
         note.target = self
-        for (index, item) in [highlight, note, .separator()].enumerated() { menu.insertItem(item, at: index) }
+        var items = [highlight, note]
+        if explain != nil {
+            items.append(NSMenuItem(title: "Explain", action: #selector(explainFromMenu), keyEquivalent: ""))
+            items[2].target = self
+        }
+        for (index, item) in (items + [.separator()]).enumerated() { menu.insertItem(item, at: index) }
     }
 
     @objc private func highlightFromMenu(_ item: NSMenuItem) {
@@ -88,5 +104,6 @@ final class HighlightMenu: NSObject {
     }
 
     @objc private func noteFromMenu() { highlight(.yellow, true) }
+    @objc private func explainFromMenu() { explain?() }
 }
 #endif

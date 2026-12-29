@@ -108,7 +108,7 @@ struct SidebarView: View {
 
 #if os(iOS)
 /// What the Mac shows in Settings.
-private struct AccountSheet: View {
+struct AccountSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

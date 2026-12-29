@@ -73,10 +73,11 @@ struct PDFReaderView: View {
         #if os(macOS)
         VStack(spacing: 0) {
             GeometryReader { pane in
-                PDFSurface(reader: reader, document: document, marks: reader.marks,
+                PDFSurface(reader: reader, document: document, marks: reader.marks, explained: reader.explainer.spans, sight: reader.sight,
                            selectionsUsed: reader.selectionsUsed, openID: reader.openID, soughtID: reader.sought?.id, isActive: isActive, notesBeside: notesBeside,
                            originalColors: originalColors)
                     .overlay { SelectionOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
+                    .overlay { ExplainOverlay(reader: reader, topInset: pane.safeAreaInsets.top) }
                     // Under the window's toolbar, as the web page is.
                     .ignoresSafeArea()
             }
@@ -140,6 +141,8 @@ private struct PDFSurface: NSViewRepresentable {
     let document: PDFDocument
     // Passed in so that a change to any of them updates the view.
     let marks: [PDFReader.Mark]
+    let explained: [PageSpan]
+    let sight: PDFReader.Sight?
     let selectionsUsed: Int
     let openID: PDFReader.Mark.ID?
     let soughtID: PDFReader.Mark.ID?
@@ -158,6 +161,8 @@ private struct PDFSurface: NSViewRepresentable {
         view.originalColors = originalColors
         view.show(document)
         view.update(marks)
+        view.explain(explained)
+        view.look(at: sight)
         view.follow(selectionsUsed: selectionsUsed)
     }
 }

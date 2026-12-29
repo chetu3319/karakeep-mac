@@ -7,6 +7,7 @@ struct AccountCardView: View {
     let user: User
     /// Closes the sheet it is in, on iPad. The Mac's Settings window has its own way out.
     var done: (() -> Void)?
+    var key = Explaining.key
 
     private static let lineHeight: CGFloat = 24
     private var today: String { Date.now.formatted(.dateTime.day().month(.abbreviated).year(.twoDigits)) }
@@ -26,6 +27,8 @@ struct AccountCardView: View {
                 card
             }
             .frame(maxWidth: 520)
+            GeminiKeySection(key: key)
+                .frame(maxWidth: 520)
             HStack(spacing: Metrics.space3) {
                 if let done {
                     Button("Done", action: done)
@@ -92,10 +95,10 @@ struct AccountCardView: View {
 
 #Preview("Account card, light") {
     AccountCardView(user: PreviewSession.user)
-        .environment(PreviewSession.make(signedIn: true)).frame(width: 640, height: 420).background(Color.kk.paper)
+        .environment(PreviewSession.make(signedIn: true)).frame(width: 640, height: 520).background(Color.kk.paper)
 }
 #Preview("Account card, dark") {
     AccountCardView(user: PreviewSession.user)
-        .environment(PreviewSession.make(signedIn: true)).frame(width: 640, height: 420).background(Color.kk.paper)
+        .environment(PreviewSession.make(signedIn: true)).frame(width: 640, height: 520).background(Color.kk.paper)
         .preferredColorScheme(.dark)
 }

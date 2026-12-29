@@ -16,7 +16,7 @@ struct SettingsView: View {
             }
         }
         #if os(macOS)
-        .frame(width: 600, height: 420)
+        .frame(width: 600, height: 520)
         #endif
         .background(Color.kk.paper)
     }

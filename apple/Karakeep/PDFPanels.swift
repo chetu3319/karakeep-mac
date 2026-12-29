@@ -14,7 +14,8 @@ struct SelectionOverlay: View {
         BesideSelection(selection: box ?? .zero, topInset: topInset) {
             if box != nil {
                 SelectionToolbar(highlight: { reader.highlightSelection($0) },
-                                 note: { reader.highlightSelection(note: true) })
+                                 note: { reader.highlightSelection(note: true) },
+                                 explain: (reader as? PDFReader).map { pdf in { pdf.explainSelection() } })
                     .transition(.opacity)
             }
         }
@@ -48,10 +49,11 @@ struct BesideSelection: Layout {
     }
 }
 
-/// The guide's selection toolbar: four swatches and Note.
+/// The guide's selection toolbar: four swatches, Note, and in a PDF Explain.
 struct SelectionToolbar: View {
     let highlight: (HighlightColor) -> Void
     let note: () -> Void
+    var explain: (() -> Void)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radiusMd)
@@ -64,6 +66,14 @@ struct SelectionToolbar: View {
                 .buttonStyle(KeyButtonStyle())
                 .controlSize(.small)
                 .accessibilityLabel("Add note")
+            if let explain {
+                Color.kk.hairline.frame(width: 1, height: 20)
+                AIKicker()
+                    .accessibilityHidden(true)
+                Button("Explain", action: explain)
+                    .buttonStyle(KeyButtonStyle())
+                    .controlSize(.small)
+            }
         }
         .padding(.horizontal, Metrics.space2)
         .padding(.vertical, 6)

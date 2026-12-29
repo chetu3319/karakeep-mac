@@ -60,7 +60,7 @@ final class AnnotatedWebView: NSView {
 
     override var isFlipped: Bool { true }
 
-    private lazy var highlightMenu = HighlightMenu { [weak self] in self?.reader?.highlightSelection($0, note: $1) }
+    private lazy var highlightMenu = HighlightMenu(highlight: { [weak self] in self?.reader?.highlightSelection($0, note: $1) })
 
     override func layout() {
         super.layout()

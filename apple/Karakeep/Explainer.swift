@@ -28,6 +28,12 @@ final class Explainer {
     private(set) var style = ExplainStyle.plain
     private(set) var phase = Phase.writing
     var isOpen: Bool { !spans.isEmpty }
+    /// Another number for each time it is opened.
+    private(set) var opened = 0
+    /// Where the words are in the pane, line by line from its top left, as the view last put them.
+    var lines: [CGRect] = []
+    /// Where the card is there.
+    @ObservationIgnored var card = CGRect.zero
 
     @ObservationIgnored private weak var reader: PDFReader?
     @ObservationIgnored private let model: any ExplainModel
@@ -44,6 +50,7 @@ final class Explainer {
     func open(_ spans: [PageSpan]) {
         close()
         self.spans = spans
+        opened += 1
         if isOpen { ask() }
     }
 
@@ -66,6 +73,8 @@ final class Explainer {
     func close() {
         stop()
         spans = []
+        lines = []
+        card = .zero
         style = .plain
         phase = .writing
         answers = [:]
@@ -140,9 +149,4 @@ final class Explainer {
         CGImageDestinationAddImage(png, image, nil)
         return CGImageDestinationFinalize(png) ? data as Data : nil
     }
-}
-
-/// What writes the explanations in this app.
-enum Explaining {
-    static let model: any ExplainModel = GeminiExplainModel(key: { nil })
 }

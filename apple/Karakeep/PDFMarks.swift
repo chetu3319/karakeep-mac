@@ -95,6 +95,31 @@ final class DarkFill: PDFAnnotation {
     }
 }
 
+/// Under the words being explained. It is no mark: there is nothing to click, and nothing is saved.
+final class ExplainedWords: PDFAnnotation {
+    // Set once, before the annotation is on a page: PDFKit draws off the main actor.
+    private var fill: CGColor?
+
+    convenience init(line: CGRect, isOnDark: Bool) {
+        // On a light page PDFKit's own highlight, as marks are; on a dark one that would hide them.
+        self.init(bounds: line, forType: isOnDark ? .stamp : .highlight, withProperties: nil)
+        if isOnDark { fill = Self.darkShade.cgColor } else { color = MarkAnnotation.shade("violet-soft") }
+    }
+
+    /// `violet-soft` is opaque, and would cover the words.
+    static let darkShade = MarkAnnotation.shade("violet", isOnDark: true).withAlphaComponent(0.38)
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        guard let fill else { return super.draw(with: box, in: context) }
+        guard let page else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        page.transform(context, for: box)
+        context.setFillColor(fill)
+        context.fill(bounds)
+    }
+}
+
 /// PDFKit's dark mode, which Preview has too: print turned light on a dark page, sharp, with hues kept and pictures left alone.
 /// It isn't in PDFKit's public headers (as of macOS 27), so it is asked for first; without it pages stay as they are in the file.
 /// A filter over the pages does the same with public means, but blurs them.
