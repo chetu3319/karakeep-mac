@@ -19,19 +19,22 @@ Reading a paper is hard because of single sentences, paragraphs and equations. T
 
 ## The model
 
-Apple's on-device model through the FoundationModels framework (`SystemLanguageModel.default`): no key, no cost, offline. Private Cloud Compute is not usable, as Apple allows it only for App Store apps. The model sits behind one protocol so that another can be added later.
+Gemini, called directly from the app with the reader's own key. Chait chose it on 2026-12-29, after Apple's on-device model gave true and helpful answers to 5 of 8 unseen passages (`../plans/2026-12-29-explain-samples.md`); at least 6 were needed. Gemini takes the same test before the card is built.
 
-It reads 4,000 to 8,000 tokens depending on the device, so it gets the selection, the text around it, and the title and abstract, cut to fit `contextSize`. An area with an equation is also given as a picture, on version 27 and later.
+- The key is entered once on each device (Settings on the Mac, the account card on iPad), kept in the Keychain apart from the Karakeep key, and sent only to `generativelanguage.googleapis.com`, in the `x-goog-api-key` header, never in an address or a log.
+- It gets the selection, up to 6,000 characters each side, and the title and abstract. An area with an equation is also given as a picture. Never notes, highlights, the server's address or the Karakeep key.
+- Karakeep's own API can't do this: it only summarises whole bookmarks. A service beside the server could hold one key for all devices later. The model sits behind one protocol for that.
 
 ## When it can't
 
 | Situation | Card |
 | --- | --- |
-| Device can't run Apple Intelligence | "This device can't run Apple Intelligence, which Explain needs." |
-| Turned off (version 26) | "Turn on Apple Intelligence in Settings to use Explain." |
-| Still downloading | "Apple Intelligence is still getting ready. Try again later." + Try again |
+| No key yet | "Add your Gemini key to use Explain." + Add key |
+| Key refused | "Gemini didn't accept your key." + Change key |
+| Limit reached | "Gemini's limit is reached. Try again later." + Try again |
+| Offline | "Can't reach Gemini. Check your connection." + Try again |
 | Selection too long | "Select a shorter passage to explain." |
-| Declined by Apple's safety check | "Apple Intelligence wouldn't explain this passage." |
+| Declined | "Gemini wouldn't explain this passage." |
 | Anything else | "Couldn't explain this." + Try again |
 | PDF with no text | Explain is not offered, as with highlighting |
 
@@ -39,7 +42,7 @@ It reads 4,000 to 8,000 tokens depending on the device, so it gets the selection
 
 - Chosen: the real PDF, with the card where notes open. Keeps layout and highlights.
 - A clean web version of the paper: easier, but loses the layout and the PDF highlights.
-- A cloud model (own Gemini key): better answers, but needs a key and sends text out. Kept as the fallback if quality is poor.
+- Apple's on-device model: free, private and offline, but not accurate enough in the test.
 
 ## Not in this part
 
