@@ -82,17 +82,16 @@ final class ContentsList {
 
     // MARK: The file
 
-    func find(in file: Data, text: PDFText) async {
+    func find(in file: BackgroundPDF, text: PDFText) async {
         let turn = turn
         let (key, sections) = await Self.sections(of: file, text: text)
         guard self.turn == turn else { return }
         (self.key, self.text, self.sections) = (key, text, sections)
     }
 
-    /// From a document of its own, as the one on screen belongs to the main actor.
-    @concurrent private nonisolated static func sections(of file: Data, text: PDFText) async -> (String, [PaperSection]) {
-        guard let document = PDFDocument(data: file) else { return ("", []) }
-        return (SectionLineStore.key(of: file), PDFOutlineReader.sections(of: document, text: text))
+    @concurrent private nonisolated static func sections(of file: BackgroundPDF, text: PDFText) async -> (String, [PaperSection]) {
+        guard let document = file.document else { return ("", []) }
+        return (SectionLineStore.key(of: file.data), PDFOutlineReader.sections(of: document, text: text))
     }
 
     /// The file is let go. Lines still being written are kept for it.
