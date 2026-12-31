@@ -195,7 +195,7 @@ struct WayBackKey: View {
     let reader: PDFReader
 
     var body: some View {
-        if let page = reader.wayBack?.first?.page {
+        if let page = reader.wayBack?.page {
             Button("Back to page \(page + 1)") { reader.goBack() }
                 .buttonStyle(KeyButtonStyle())
                 .padding(Metrics.space4)

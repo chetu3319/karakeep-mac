@@ -48,6 +48,7 @@ final class PDFReader: HighlightKeeper {
     }
     @ObservationIgnored private(set) lazy var explainer = Explainer(reader: self, model: model)
     @ObservationIgnored private(set) lazy var lookup = CitationLookup(reader: self, finder: finder, model: model)
+    @ObservationIgnored private(set) lazy var contents = ContentsList(reader: self, model: model, store: lineStore)
     /// Never more than one.
     var openCard: (any WordsCard)? { explainer.isOpen ? explainer : lookup.isOpen ? lookup : nil }
 
@@ -55,11 +56,16 @@ final class PDFReader: HighlightKeeper {
     @ObservationIgnored private var index: Task<PDFText, Never>?
     @ObservationIgnored private let model: any ExplainModel
     @ObservationIgnored private let finder: any CitedPaperFinding
+    @ObservationIgnored private let lineStore: SectionLineStore
     @ObservationIgnored private var citations: PDFCitations?
+    /// What is at the top of the pane, as the view tells it.
+    @ObservationIgnored var placeAtTop: () -> Destination? = { nil }
+    @ObservationIgnored var paneHeight: () -> CGFloat = { 640 }
 
     init(file: PDFFile, library: Library, explaining model: any ExplainModel = Explaining.model,
-         finding finder: any CitedPaperFinding = CitedPaperFinder.shared) {
+         finding finder: any CitedPaperFinding = CitedPaperFinder.shared, keepingLines lineStore: SectionLineStore = Explaining.lines) {
         self.file = file
+        self.lineStore = lineStore
         self.model = model
         self.finder = finder
         super.init(bookmarkID: file.bookmarkID, library: library)
@@ -104,8 +110,12 @@ final class PDFReader: HighlightKeeper {
         let index = Task.detached(priority: .userInitiated) { PDFText(pages: Self.pageText(data)) }
         self.index = index
         Task {
-            text = await index.value
+            let text = await index.value
+            guard self.index == index else { return }
+            self.text = text
             await placeMarks()
+            guard self.index == index else { return }
+            await contents.find(in: data, text: text)
         }
     }
 
@@ -136,8 +146,10 @@ final class PDFReader: HighlightKeeper {
         stopReading()
         explainer.close()
         lookup.close()
+        contents.clear()
         wayBack = nil
         loading?.cancel()
+        index = nil
         phase = .idle
         document = nil
         citations = nil
@@ -169,6 +181,7 @@ final class PDFReader: HighlightKeeper {
         super.closeNote(save: save)
         explainer.close()
         lookup.close()
+        contents.close()
     }
 
     // MARK: Going to a place
@@ -179,13 +192,25 @@ final class PDFReader: HighlightKeeper {
             /// These flash for a moment.
             case words([PageSpan])
             case destination(Destination)
+            /// This at the top of the pane. The words there, a section's title, flash.
+            case top(Destination, [PageSpan])
+
+            var page: Int? {
+                switch self {
+                case .words(let spans): spans.first?.page
+                case .destination(let place), .top(let place, _): place.page
+                }
+            }
         }
         let number: Int
         let place: Place
     }
     private(set) var sight: Sight?
-    /// The citation that the references were shown from, until another place is gone to.
-    private(set) var wayBack: [PageSpan]?
+    /// Over a section's title at the top of the pane.
+    static let headingGap: CGFloat = 16
+    /// The citation that the references were shown from, or where the reader was before they went to a section, until another place
+    /// is gone to.
+    private(set) var wayBack: Sight.Place?
 
     private func go(to place: Sight.Place) {
         sight = Sight(number: (sight?.number ?? 0) + 1, place: place)
@@ -203,7 +228,15 @@ final class PDFReader: HighlightKeeper {
     func goBack() {
         guard let wayBack else { return }
         closeNote(save: true)
-        go(to: .words(wayBack))
+        go(to: wayBack)
+    }
+
+    /// A section chosen in the contents.
+    func go(to section: PaperSection) {
+        let old = placeAtTop()
+        closeNote(save: true)
+        go(to: .top(section.place, section.words))
+        wayBack = old.map { .top($0, []) }
     }
 
     // MARK: Citations
@@ -223,7 +256,7 @@ final class PDFReader: HighlightKeeper {
         guard let citation = lookup.citation else { return }
         lookup.close()
         go(to: .destination(citation.destination))
-        wayBack = citation.spans
+        wayBack = .words(citation.spans)
     }
 
     /// The paper's title, the citation with what is around it and the reference. Nothing else leaves the app for Gemini.
@@ -233,7 +266,8 @@ final class PDFReader: HighlightKeeper {
         return CitationRequest(title: title, before: around.before, words: words, after: around.after, reference: citation.reference)
     }
 
-    private var title: String? { library.bookmarks.first { $0.id == bookmarkID }?.displayTitle }
+    /// Its bookmark's.
+    var title: String? { library.bookmarks.first { $0.id == bookmarkID }?.displayTitle }
 
     // MARK: Explaining
 

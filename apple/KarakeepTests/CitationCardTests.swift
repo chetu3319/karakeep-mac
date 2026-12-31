@@ -157,7 +157,7 @@ import Testing
         try press(at: try shown.link(1), in: shown)
         shown.reader.showInReferences()
         try await wait("references") { shown.view.currentPage?.label == "3" || shown.view.document.map { $0.index(for: shown.view.currentPage!) } == 2 }
-        #expect(shown.reader.wayBack?.first?.page == 1)
+        #expect(shown.reader.wayBack?.page == 1)
         shown.reader.goBack()
         try await wait("back") { shown.view.bounds.contains(try shown.link(1)) }
         #expect(shown.reader.wayBack == nil)

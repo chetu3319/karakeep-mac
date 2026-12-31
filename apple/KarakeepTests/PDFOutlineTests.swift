@@ -5,7 +5,7 @@ import Testing
 @testable import Karakeep
 
 /// A paper made line by line, whose sections are to be found.
-@MainActor private struct Paper {
+@MainActor struct Paper {
     var pdf = LinkedPDF(lines: [])
     private var page = 0, column = 0
     var y = 740.0

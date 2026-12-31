@@ -202,7 +202,7 @@ final class StandInFinder: CitedPaperFinding, @unchecked Sendable {
         reader.open(citation)
         #expect(reader.wayBack == nil)
         reader.showInReferences()
-        #expect(!reader.lookup.isOpen && reader.sight?.place == .destination(citation.destination) && reader.wayBack == citation.spans)
+        #expect(!reader.lookup.isOpen && reader.sight?.place == .destination(citation.destination) && reader.wayBack == .words(citation.spans))
         // Clicking about doesn't take it away.
         reader.closeNote(save: true)
         #expect(reader.wayBack != nil)

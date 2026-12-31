@@ -73,6 +73,8 @@ final class TouchPDFView: PDFView {
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: TouchPDFView, _) in view.tint() }
+        reader.placeAtTop = { [weak self] in self?.placeAtTop }
+        reader.paneHeight = { [weak self] in self?.bounds.height ?? 0 }
         place.scroll = { [weak self] by in
             guard let scroller = self?.scroller else { return }
             scroller.setContentOffset(CGPoint(x: scroller.contentOffset.x, y: scroller.contentOffset.y + by), animated: true)
@@ -186,12 +188,30 @@ final class TouchPDFView: PDFView {
             // Or it would go back to the top.
             settling?.cancel()
             settling = nil
-            if case .destination(let destination) = sight.place { go(to: destination) }
+            switch sight.place {
+            case .destination(let destination): go(to: destination)
+            case .top(let place, let words):
+                let title = lines(of: words)
+                if let (page, line) = title.first {
+                    reveal(line, on: page, atTop: true)
+                    flash(title, for: sight)
+                } else if let page = document?.page(at: place.page) {
+                    show(place, on: page)
+                }
+                reader?.contents.landed()
+            case .words: break
+            }
             return arrange()
         }
-        sighted = lines(of: spans)
-        guard let (page, line) = sighted.first else { return }
+        let words = lines(of: spans)
+        guard let (page, line) = words.first else { return }
         reveal(line, on: page)
+        flash(words, for: sight)
+    }
+
+    private func flash(_ lines: [(PDFPage, CGRect)], for sight: PDFReader.Sight) {
+        sighted = lines
+        arrange()
         Task { [weak self] in
             try? await Task.sleep(for: DarkFill.flashTime)
             guard let self, seen == sight.number else { return }
@@ -206,7 +226,29 @@ final class TouchPDFView: PDFView {
         arrange()
     }
 
-    private func reveal(_ line: CGRect, on page: PDFPage) {
+    /// Under the toolbar, which lies over the pages.
+    private var top: CGFloat { scroller?.adjustedContentInset.top ?? 0 }
+
+    private var placeAtTop: Destination? {
+        let point = CGPoint(x: 0, y: top)
+        guard let document, let page = page(for: point, nearest: true) else { return nil }
+        let place = convert(point, to: page)
+        return Destination(page: document.index(for: page), x: place.x, y: place.y)
+    }
+
+    /// Back where the pane was.
+    private func show(_ place: Destination, on page: PDFPage) {
+        guard let scroller else { return }
+        let point = convert(CGPoint(x: place.x ?? 0, y: place.y), from: page)
+        let inset = scroller.adjustedContentInset
+        var to = scroller.contentOffset
+        to.y = max(-inset.top, min(to.y + point.y - top, scroller.contentSize.height + inset.bottom - bounds.height))
+        if place.x != nil { to.x = max(-inset.left, min(to.x + point.x, scroller.contentSize.width + inset.right - bounds.width)) }
+        scroller.setContentOffset(to, animated: false)
+    }
+
+    /// A little above the middle, or at the top.
+    private func reveal(_ line: CGRect, on page: PDFPage, atTop: Bool = false) {
         guard let scroller else { return }
         // Or it would go back to the top.
         settling?.cancel()
@@ -214,7 +256,7 @@ final class TouchPDFView: PDFView {
         let box = convert(line, from: page)
         let inset = scroller.adjustedContentInset
         var to = scroller.contentOffset
-        to.y = max(-inset.top, min(to.y + box.midY - bounds.height * 0.4, scroller.contentSize.height + inset.bottom - bounds.height))
+        to.y = max(-inset.top, min(to.y + (atTop ? box.minY - top - PDFReader.headingGap : box.midY - bounds.height * 0.4), scroller.contentSize.height + inset.bottom - bounds.height))
         // Zoomed in, it may be off to a side.
         if box.minX < 0 || box.maxX > bounds.width {
             to.x = max(-inset.left, min(to.x + box.midX - bounds.midX, scroller.contentSize.width + inset.right - bounds.width))

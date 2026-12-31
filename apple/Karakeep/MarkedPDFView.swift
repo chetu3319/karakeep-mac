@@ -57,6 +57,8 @@ final class MarkedPDFView: PDFView {
         notes.scroll = { [weak self] in self?.scrollClip?.enclosingScrollView?.scrollWheel(with: $0) }
         notes.pages = { [weak self] in self?.documentView }
         notes.rearrange = { [weak self] in self?.arrangeNotes() }
+        reader.placeAtTop = { [weak self] in self?.placeAtTop }
+        reader.paneHeight = { [weak self] in self?.bounds.height ?? 0 }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
@@ -164,20 +166,50 @@ final class MarkedPDFView: PDFView {
         switch sight.place {
         case .words(let spans): _ = reveal(lines(of: spans))
         case .destination(let destination): go(to: destination)
+        case .top(let place, let words):
+            let title = lines(of: words)
+            if let (page, line) = title.first {
+                scroll(CGPoint(x: line.midX, y: line.maxY), on: page, to: top - PDFReader.headingGap, showing: line)
+                flash(title)
+            } else if let page = document?.page(at: place.page) {
+                scroll(CGPoint(x: place.x ?? 0, y: place.y), on: page, to: top, isLeft: place.x != nil)
+            }
+            reader?.contents.landed()
         }
+    }
+
+    /// Under the window's toolbar, which lies over the pages.
+    private var top: CGFloat { bounds.maxY - (scrollClip?.enclosingScrollView?.contentInsets.top ?? 0) }
+
+    private var placeAtTop: Destination? {
+        let point = CGPoint(x: bounds.minX, y: top)
+        guard let document, let page = page(for: point, nearest: true) else { return nil }
+        let place = convert(point, to: page)
+        return Destination(page: document.index(for: page), x: place.x, y: place.y)
+    }
+
+    /// Puts a point of a page at a height of the pane, and what should show in the middle if it is off to a side, as when zoomed in.
+    private func scroll(_ point: CGPoint, on page: PDFPage, to height: CGFloat, showing line: CGRect? = nil, isLeft: Bool = false) {
+        guard let clip = scrollClip else { return }
+        let from = clip.convert(convert(point, from: page), from: self)
+        let aim = clip.convert(CGPoint(x: isLeft ? bounds.minX : bounds.midX, y: height), from: self)
+        let box = line.map { clip.convert(convert($0, from: page), from: self) }
+        var to = clip.bounds
+        to.origin.y += from.y - aim.y
+        if isLeft || box.map({ $0.minX < to.minX || $0.maxX > to.maxX }) == true { to.origin.x += from.x - aim.x }
+        clip.scroll(to: clip.constrainBoundsRect(to).origin)
+        clip.enclosingScrollView?.reflectScrolledClipView(clip)
     }
 
     /// Puts the first of these a little above the middle, and flashes them once.
     private func reveal(_ lines: [(PDFPage, CGRect)]) -> Bool {
-        guard let clip = scrollClip, let (page, first) = lines.first else { return false }
-        let box = clip.convert(convert(first, from: page), from: self)
-        let aim = clip.convert(CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.6), from: self)
-        var to = clip.bounds
-        to.origin.y += box.midY - aim.y
-        // Zoomed in, it may be off to a side.
-        if box.minX < to.minX || box.maxX > to.maxX { to.origin.x += box.midX - aim.x }
-        clip.scroll(to: clip.constrainBoundsRect(to).origin)
-        clip.enclosingScrollView?.reflectScrolledClipView(clip)
+        guard scrollClip != nil, let (page, first) = lines.first else { return false }
+        scroll(CGPoint(x: first.midX, y: first.midY), on: page, to: bounds.minY + bounds.height * 0.6, showing: first)
+        flash(lines)
+        return true
+    }
+
+    private func flash(_ lines: [(PDFPage, CGRect)]) {
         let flashes = lines.map { page, line -> PDFAnnotation in
             let flash = DarkFill(flash: line, isOnDark: notes.isOnDark)
             page.addAnnotation(flash)
@@ -187,7 +219,6 @@ final class MarkedPDFView: PDFView {
             try? await Task.sleep(for: DarkFill.flashTime)
             self?.remove(flashes)
         }
-        return true
     }
 
     // MARK: The words of the open card

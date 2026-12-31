@@ -34,6 +34,20 @@ final class StandInExplainer: ExplainModel, @unchecked Sendable {
         return try reason.get()
     }
 
+    private var _papers: [PaperText] = []
+    private var holdingLines = false
+    private var lines: Result<[Int: String], ExplainError> = .success([0: "Paper is flat.", 1: "It is wetted."])
+
+    var papers: [PaperText] { lock.withLock { _papers } }
+    func holdLines(_ holds: Bool) { lock.withLock { holdingLines = holds } }
+    func reply(lines: Result<[Int: String], ExplainError>) { lock.withLock { self.lines = lines } }
+
+    func lines(for paper: PaperText) async throws(ExplainError) -> [Int: String] {
+        let lines = lock.withLock { _papers.append(paper); return self.lines }
+        while lock.withLock({ holdingLines }) { await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value }
+        return try lines.get()
+    }
+
     func explain(_ request: ExplainRequest, style: ExplainStyle) async throws(ExplainError) -> Explanation {
         // What was to be answered when it was asked.
         let answer = lock.withLock { _asked.append((request, style)); return self.answer }
