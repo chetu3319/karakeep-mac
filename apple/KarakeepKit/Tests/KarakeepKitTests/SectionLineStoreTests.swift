@@ -3,7 +3,7 @@ import Testing
 @testable import KarakeepKit
 
 /// Answers when released.
-private final class Writer: ExplainModel, @unchecked Sendable {
+final class Writer: ExplainModel, @unchecked Sendable {
     private let lock = NSLock()
     private var _asked = 0
     private var holding = false

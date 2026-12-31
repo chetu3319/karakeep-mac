@@ -4,7 +4,7 @@ import Observation
 import PDFKit
 
 /// The sections of the open PDF, and the line written on each. Its titles come from the file. The lines are asked for the first time
-/// the list is opened, and then kept.
+/// the list is opened, and then kept and shared with the reader's other devices.
 @Observable @MainActor
 final class ContentsList {
     enum Phase: Equatable {
@@ -22,6 +22,9 @@ final class ContentsList {
     @ObservationIgnored private weak var reader: PDFReader?
     @ObservationIgnored private let model: any ExplainModel
     @ObservationIgnored private let store: SectionLineStore
+    @ObservationIgnored private let place: SharedPlace?
+    /// What was asked about.
+    @ObservationIgnored private var paper: SectionLineStore.Paper?
     @ObservationIgnored private var text: PDFText?
     @ObservationIgnored private var key = ""
     @ObservationIgnored private var asking: Task<Void, Never>?
@@ -31,10 +34,11 @@ final class ContentsList {
     @ObservationIgnored private var went: PaperSection.ID?
     @ObservationIgnored private var landing: Destination?
 
-    init(reader: PDFReader, model: any ExplainModel, store: SectionLineStore) {
+    init(reader: PDFReader, model: any ExplainModel, store: SectionLineStore, sharing place: SharedPlace?) {
         self.reader = reader
         self.model = model
         self.store = store
+        self.place = place
     }
 
     func open() {
@@ -43,7 +47,12 @@ final class ContentsList {
         let top = reader.placeAtTop()
         hereID = isWhereItLanded(top) ? went : top.flatMap { Self.here(in: sections, at: $0) }
         isOpen = true
-        if phase != .ready { ask() }
+        if phase != .ready {
+            ask()
+        } else if let paper {
+            // The other devices may not have them yet.
+            Task { [store, place] in _ = await store.kept(for: paper, sharing: place) }
+        }
     }
 
     /// So that the pages show round the list.
@@ -92,6 +101,7 @@ final class ContentsList {
         close()
         asking = nil
         text = nil
+        paper = nil
         sections = []
         lines = [:]
         phase = .idle
@@ -101,17 +111,18 @@ final class ContentsList {
     private func ask() {
         guard asking == nil, let text else { return }
         let (turn, key, sections, title) = (turn, key, sections, reader?.title)
-        asking = Task { [weak self, model, store] in
+        asking = Task { [weak self, model, store, place] in
             let paper = await Self.paper(key: key, title: title, sections: sections, text: text)
-            var lines = await store.kept(for: paper)
+            var lines = await store.kept(for: paper, sharing: place)
             var error: ExplainError?
             if lines == nil {
                 guard self?.turn == turn else { return }
                 self?.phase = .reading
-                do throws(ExplainError) { lines = try await store.lines(for: paper, from: model) } catch let failure { error = failure }
+                do throws(ExplainError) { lines = try await store.lines(for: paper, from: model, sharing: place) } catch let failure { error = failure }
             }
             guard let self, self.turn == turn else { return }
             asking = nil
+            self.paper = paper
             self.lines = lines ?? [:]
             phase = error.map(Phase.failed) ?? .ready
         }

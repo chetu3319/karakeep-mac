@@ -4,6 +4,25 @@ import PDFKit
 import Testing
 @testable import Karakeep
 
+/// The lines of another device, if any. Nothing can be saved.
+private actor Devices: SharedLines {
+    private let kept: [Int: String]?
+    private(set) var asked: [Bookmark.ID] = []
+    private(set) var saves: [Bookmark.ID] = []
+
+    init(_ kept: [Int: String]?) { self.kept = kept }
+
+    func lines(of bookmark: Bookmark.ID, key: String, titles: [String]) async -> [Int: String]? {
+        asked.append(bookmark)
+        return kept
+    }
+
+    func save(_ lines: [Int: String], of bookmark: Bookmark.ID, key: String, titles: [String]) async -> [Int: String]? {
+        saves.append(bookmark)
+        return nil
+    }
+}
+
 @MainActor @Suite struct ContentsListTests {
     private let model = StandInExplainer()
     private let titles = ["1 Introduction", "2 Methods", "2.1 Wet", "2.2 Dry", "3 Results"]
@@ -17,16 +36,17 @@ import Testing
         return paper.pdf.data()
     }
 
-    private func open(_ titles: [String]? = nil, store: SectionLineStore = SectionLineStore(folder: nil)) async throws -> PDFReader {
+    private func open(_ titles: [String]? = nil, store: SectionLineStore = SectionLineStore(folder: nil),
+                      sharing shared: (any SharedLines)? = nil) async throws -> PDFReader {
         let reader = PDFReader(file: PDFFile(bookmarkID: "b3", assetID: "a1"), library: Library(client: PDFAPI(try file(titles ?? self.titles))),
-                               explaining: model, keepingLines: store)
+                               explaining: model, keepingLines: store, sharingLines: shared)
         reader.load()
         try await wait("load") { reader.phase == .ready && reader.text != nil }
         return reader
     }
 
-    private func opened(store: SectionLineStore = SectionLineStore(folder: nil)) async throws -> PDFReader {
-        let reader = try await open(store: store)
+    private func opened(store: SectionLineStore = SectionLineStore(folder: nil), sharing shared: (any SharedLines)? = nil) async throws -> PDFReader {
+        let reader = try await open(store: store, sharing: shared)
         try await wait("sections") { !reader.contents.sections.isEmpty }
         return reader
     }
@@ -104,6 +124,39 @@ import Testing
         reader.contents.open()
         try await wait("ready again") { reader.contents.phase == .ready }
         #expect(reader.contents.lines == [0: "Paper is flat.", 1: "It is wetted."] && model.papers.count == 2)
+    }
+
+    @Test func anotherDevicesLinesShowWithoutAKey() async throws {
+        model.reply(lines: .failure(.noKey))
+        let shared = Devices([1: "It is wetted."])
+        let reader = try await opened(sharing: shared)
+        #expect(await shared.asked.isEmpty)
+        reader.contents.open()
+        try await wait("ready") { reader.contents.phase == .ready }
+        #expect(reader.contents.lines == [1: "It is wetted."] && model.papers.isEmpty)
+        #expect(await shared.asked == ["b3"])
+    }
+
+    /// As when the server couldn't be reached the first time.
+    @Test func openingTheListAgainTriesToSaveAgain() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "contents-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let shared = Devices(nil)
+        let reader = try await opened(store: SectionLineStore(folder: folder), sharing: shared)
+        reader.contents.open()
+        try await wait("ready") { reader.contents.phase == .ready }
+        for _ in 0..<200 where await shared.saves.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        reader.contents.close()
+        try await Task.sleep(for: .milliseconds(50))
+        reader.contents.open()
+        for _ in 0..<200 where await shared.saves.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await shared.saves == ["b3", "b3"])
+        #expect(model.papers.count == 1 && reader.contents.phase == .ready)
+    }
+
+    /// The sample library and these tests have no server to share with.
+    @Test func theAppsOwnReadersShareNothingHere() {
+        #expect(Explaining.sharedLines(of: Library(client: PDFAPI())) == nil)
     }
 
     @Test func goingToASectionClosesTheListAndLeavesAWayBack() async throws {

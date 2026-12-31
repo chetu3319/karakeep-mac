@@ -48,7 +48,7 @@ final class PDFReader: HighlightKeeper {
     }
     @ObservationIgnored private(set) lazy var explainer = Explainer(reader: self, model: model)
     @ObservationIgnored private(set) lazy var lookup = CitationLookup(reader: self, finder: finder, model: model)
-    @ObservationIgnored private(set) lazy var contents = ContentsList(reader: self, model: model, store: lineStore)
+    @ObservationIgnored private(set) lazy var contents = ContentsList(reader: self, model: model, store: lineStore, sharing: place)
     /// Never more than one.
     var openCard: (any WordsCard)? { explainer.isOpen ? explainer : lookup.isOpen ? lookup : nil }
 
@@ -57,15 +57,18 @@ final class PDFReader: HighlightKeeper {
     @ObservationIgnored private let model: any ExplainModel
     @ObservationIgnored private let finder: any CitedPaperFinding
     @ObservationIgnored private let lineStore: SectionLineStore
+    @ObservationIgnored private let place: SharedPlace?
     @ObservationIgnored private var citations: PDFCitations?
     /// What is at the top of the pane, as the view tells it.
     @ObservationIgnored var placeAtTop: () -> Destination? = { nil }
     @ObservationIgnored var paneHeight: () -> CGFloat = { 640 }
 
     init(file: PDFFile, library: Library, explaining model: any ExplainModel = Explaining.model,
-         finding finder: any CitedPaperFinding = CitedPaperFinder.shared, keepingLines lineStore: SectionLineStore = Explaining.lines) {
+         finding finder: any CitedPaperFinding = CitedPaperFinder.shared, keepingLines lineStore: SectionLineStore = Explaining.lines,
+         sharingLines shared: (any SharedLines)? = nil) {
         self.file = file
         self.lineStore = lineStore
+        place = shared.map { SharedPlace(bookmark: file.bookmarkID, lines: $0) }
         self.model = model
         self.finder = finder
         super.init(bookmarkID: file.bookmarkID, library: library)

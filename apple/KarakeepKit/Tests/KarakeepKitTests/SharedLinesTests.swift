@@ -58,6 +58,64 @@ extension ClientTests {
         await #expect(throws: KarakeepError.notKarakeep) { try await client().assetData(id: "a") }
     }
 
+    /// Karakeep as far as this goes, for one bookmark: what is uploaded, attached, replaced and read, with its status codes.
+    private final class Karakeep: @unchecked Sendable {
+        private var files: [String: Data] = [:]
+        private(set) var attached: [String] = []
+        private(set) var writes: [String] = []
+
+        func answer(_ request: URLRequest) -> (HTTPURLResponse, Data) {
+            let url = request.url!, last = url.lastPathComponent
+            var body = Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while case let read = stream.read(&buffer, maxLength: buffer.count), read > 0 { body.append(buffer, count: read) }
+                stream.close()
+            }
+            func json(_ status: Int, _ value: Any) -> (HTTPURLResponse, Data) {
+                stubResponse(url, status: status, body: try! JSONSerialization.data(withJSONObject: value))
+            }
+            let sent = (try? JSONSerialization.jsonObject(with: body)) as? [String: String] ?? [:]
+            if request.httpMethod != "GET" { writes.append("\(request.httpMethod!) \(url.path)") }
+            switch (request.httpMethod, url.path) {
+            case ("GET", "/api/v1/users/me"): return json(200, ["id": "u"])
+            case ("GET", "/api/v1/bookmarks/b"):
+                let assets = attached.map { ["id": $0, "assetType": "userUploaded", "fileName": "karakeep-contents.html", "size": files[$0]!.count] as [String: Any] }
+                return json(200, ["id": "b", "createdAt": "2026-12-01T10:00:00.000Z", "userId": "u", "content": ["type": "text", "text": "x"], "assets": assets])
+            case ("GET", _) where url.path.hasPrefix("/api/assets/"):
+                return files[last].map { stubResponse(url, contentType: "text/html", body: $0) } ?? json(404, [:])
+            case ("POST", "/api/v1/assets"):
+                let id = "f\(files.count + 1)"
+                let start = body.range(of: Data("\r\n\r\n".utf8))!.upperBound
+                files[id] = body[start..<body.range(of: Data("\r\n--karakeep-".utf8), options: .backwards)!.lowerBound]
+                return json(200, ["assetId": id])
+            case ("POST", "/api/v1/bookmarks/b/assets"):
+                attached.append(sent["id"]!)
+                return json(201, sent)
+            case ("PUT", "/api/v1/bookmarks/b/assets/\(last)") where attached.contains(last):
+                attached = attached.filter { $0 != last } + [sent["assetId"]!]
+                return stubResponse(url, status: 204)
+            default: return json(404, [:])
+            }
+        }
+    }
+
+    @Test func overTheWireOneDeviceReadsWhatAnotherSaved() async throws {
+        let server = Karakeep()
+        StubURLProtocol.setHandler { server.answer($0) }
+        let mac = KarakeepLines(client: try client()), iPad = KarakeepLines(client: try client())
+        let lines = [0: "R&D </script> “grows”.", 1: "They shrink."]
+        #expect(await mac.save(lines, of: "b", key: "ab12", titles: ["1 Wet", "2 Dry"]) == lines)
+        #expect(await iPad.lines(of: "b", key: "ab12", titles: ["1 Wet", "2 Dry"]) == lines)
+        // A new file in the bookmark.
+        #expect(await iPad.lines(of: "b", key: "cd34", titles: ["1 Wet", "2 Dry"]) == nil)
+        #expect(await iPad.save([0: "Other."], of: "b", key: "cd34", titles: ["1 Wet", "2 Dry"]) == [0: "Other."])
+        #expect(await mac.lines(of: "b", key: "cd34", titles: ["1 Wet", "2 Dry"]) == [0: "Other."])
+        #expect(server.writes == ["POST /api/v1/assets", "POST /api/v1/bookmarks/b/assets", "POST /api/v1/assets", "PUT /api/v1/bookmarks/b/assets/f1"])
+        #expect(server.attached == ["f2"])
+    }
+
     @Test func aBookmarkIsReadAfreshWithItsOwner() async throws {
         let json = #"{"id":"b","createdAt":"2026-12-01T10:00:00.000Z","userId":"u1","content":{"type":"text","text":"x"},"#
             + #""assets":[{"id":"a1","assetType":"userUploaded","fileName":"karakeep-contents.html","size":9}]}"#

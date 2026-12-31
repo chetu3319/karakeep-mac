@@ -255,6 +255,13 @@ text of the sections in one request, at most 200,000 characters, and not the ref
 (`SectionLines`). A line with a number that isn't in its section is left out. The lines are kept in the app's caches by the file's
 contents (`SectionLineStore`), so the next opening asks nothing, and are removed on signing out. Without a key the titles still work.
 
+They are also saved with the bookmark in Karakeep, so that a paper is read once for all your devices (`SharedLines.swift`). Karakeep has
+no fields of one's own and takes no JSON, so it is a small page, `karakeep-contents.html`, among the bookmark's attachments
+(`SharedLinesFile`): the titles and lines to read, and the same as data, with the PDF's SHA-256. The order is this device's lines, the
+bookmark's, which are waited for at most 5 seconds, and then Gemini's. A file for another PDF or other titles is replaced. Failures are
+not shown, and saving is tried again when Contents is next opened. Anyone who can open the bookmark, as in a shared list, can open the
+file; for a bookmark that is someone else's the app reads it and saves nothing.
+
 How it did on real papers, with times and costs, is in `../docs/superpowers/plans/2026-12-31-contents-samples.md`.
 
 ## arXiv papers
@@ -289,7 +296,7 @@ on the server too, if it can be reached; a key the person typed in is left alone
 The API key is stored only in the Keychain (service `com.chetu3319.karakeep`), where the app and its Share button can read it.
 It never goes in UserDefaults, logs, `print`, error text, fixtures, commits
 or screenshots. The only things the app writes to Karakeep are new bookmarks, bookmarks' titles, text, notes, tags and lists,
-whether one is a favourite or archived, highlights (make, change, delete), arXiv papers' details and PDFs, the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
+whether one is a favourite or archived, highlights (make, change, delete), arXiv papers' details and PDFs, the lines on a paper's sections (a file attached to its bookmark), the deleting of a bookmark, and the making and ending of its own key; everything else is a GET. For a chosen link it also
 asks the site for its icon and what Karakeep has not saved (see The Details page), which never
 gets the key. Do not paste a real key into
 tests or previews; previews use an in-memory store and a stub client.
