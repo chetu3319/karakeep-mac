@@ -39,10 +39,10 @@ final class MarkAnnotation: PDFAnnotation {
     }
 
     // Read once: they are asked for with every step of a scroll.
-    private static let onLight = Palette.tokens.compactMapValues { shade($0.light) }
-    private static let onDark = Palette.tokens.compactMapValues { shade($0.dark) }
+    private static let onLight = Palette.tokens.compactMapValues { color(written: $0.light) }
+    private static let onDark = Palette.tokens.compactMapValues { color(written: $0.dark) }
 
-    private static func shade(_ written: String) -> PlatformColor? {
+    private static func color(written: String) -> PlatformColor? {
         Palette.parse(written).map { PlatformColor(red: $0.red / 255, green: $0.green / 255, blue: $0.blue / 255, alpha: $0.alpha) }
     }
 }

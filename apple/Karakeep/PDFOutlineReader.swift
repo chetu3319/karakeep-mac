@@ -32,11 +32,11 @@ enum PDFOutlineReader {
         let pages = leading.compactMap(\.place?.page)
         guard leading.count >= 3, leading.count * 5 >= entries.count * 4, zip(pages, pages.dropFirst()).allSatisfy({ $0 <= $1 }),
               document.pageCount == 1 || Set(pages).count > 1 else { return [] }
-        var pages: [Int: PageLines] = [:]
+        var read: [Int: PageLines] = [:]
         func onPage(_ number: Int) -> PageLines {
-            if let known = pages[number] { return known }
+            if let known = read[number] { return known }
             let new = PageLines(document.page(at: number).map { PDFLines.lines(of: $0, number: number) } ?? [])
-            pages[number] = new
+            read[number] = new
             return new
         }
         return leading.compactMap { entry in
