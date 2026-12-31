@@ -23,6 +23,7 @@ struct DetailView: View {
     /// What is loaded, on screen or behind Details.
     @State private var opened: Reading?
     @State private var shelf = ReaderShelf()
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
 
     var body: some View {
         Group {
@@ -76,7 +77,8 @@ struct DetailView: View {
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
-                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
+                // With a button for the contents too, there would be no room for the picker.
+                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library, hasContents: true) } }
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     // The picker has a container of its own, and the toolbar's would show round it.
                     .sharedBackgroundVisibility(.hidden)
@@ -90,6 +92,9 @@ struct DetailView: View {
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
                 // At the window's end, beside the search field, where they stay while the panes open and close (`PaneFolder`).
                 ToolbarSpacer(.flexible, placement: .primaryAction)
+                if tab == .web, let contents = onScreen?.contents {
+                    ToolbarItem(placement: .primaryAction) { ContentsButton(contents: contents) }
+                }
                 if tab == .web || isExpanded.wrappedValue {
                     ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: isExpanded) }
                 }
@@ -111,11 +116,13 @@ struct ReadingControls: View {
     let library: Library
     @Binding var isExpanded: Bool
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
 
     var body: some View {
         if let reading = library.selectedBookmark.flatMap(Reading.init) {
             HStack(spacing: Metrics.space2) {
                 Group {
+                    if tab == .web, let contents = onScreen?.contents { ContentsButton(contents: contents) }
                     if tab == .web { ReadingMenu(reading: reading, library: library) }
                     // For the page or file. Once expanded it stays beside Details as well, as the way back.
                     if tab == .web || isExpanded { ExpandButton(isExpanded: $isExpanded) }
@@ -150,6 +157,8 @@ private struct BareBarButton: ButtonStyle {
 private struct ReadingMenu: View {
     let reading: Reading
     let library: Library
+    /// Where they have no button of their own.
+    var hasContents = false
     @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
     private var page: BrowserPage? { onScreen?.page }
     @AppStorage(NotesBeside.key) private var notesBeside = false
@@ -166,6 +175,9 @@ private struct ReadingMenu: View {
                 Button("Reload Page", systemImage: "arrow.clockwise") { page?.reload() }
                     .disabled(page == nil)
             case .pdf:
+                if hasContents, let contents = onScreen?.contents {
+                    Button("Contents", systemImage: "list.bullet.indent") { contents.open() }
+                }
                 Toggle(NotesBeside.title, isOn: $notesBeside)
                 Toggle(OriginalPageColors.title, isOn: $originalColors)
             }
@@ -174,6 +186,7 @@ private struct ReadingMenu: View {
                 MarkButtons(bookmark: bookmark, library: library)
             }
         }
+        .modifier(ContentsAnchor(contents: hasContents ? onScreen?.contents : nil))
     }
 }
 #endif

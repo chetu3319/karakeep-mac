@@ -40,11 +40,13 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
     public let assets: [AssetRef]
     /// "pending" until Karakeep has given it its tags.
     public let taggingStatus: String?
+    /// Whose it is: in a shared list, another person's.
+    public let ownerID: String?
 
     public init(id: String, createdAt: Date, modifiedAt: Date? = nil, title: String? = nil,
                 archived: Bool = false, favourited: Bool = false, note: String? = nil,
                 summary: String? = nil, source: String? = nil, tags: [TagRef] = [],
-                content: BookmarkContent, assets: [AssetRef] = [], taggingStatus: String? = nil) {
+                content: BookmarkContent, assets: [AssetRef] = [], taggingStatus: String? = nil, ownerID: String? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.modifiedAt = modifiedAt
@@ -58,10 +60,12 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
         self.content = content
         self.assets = assets
         self.taggingStatus = taggingStatus
+        self.ownerID = ownerID
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, modifiedAt, title, archived, favourited, note, summary, source, tags, content, assets, taggingStatus
+        case ownerID = "userId"
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +83,7 @@ public struct Bookmark: Sendable, Equatable, Decodable, Identifiable {
         content = try c.decode(BookmarkContent.self, forKey: .content)
         assets = try c.decodeIfPresent([AssetRef].self, forKey: .assets) ?? []
         taggingStatus = try? c.decodeIfPresent(String.self, forKey: .taggingStatus)
+        ownerID = try? c.decodeIfPresent(String.self, forKey: .ownerID)
     }
 }
 
@@ -88,7 +93,7 @@ extension Bookmark {
         Bookmark(id: id, createdAt: createdAt, modifiedAt: modifiedAt, title: title, archived: archived ?? self.archived,
                  favourited: favourited ?? self.favourited, note: note ?? self.note, summary: summary, source: source,
                  tags: tags ?? self.tags,
-                 content: content, assets: assets, taggingStatus: taggingStatus)
+                 content: content, assets: assets, taggingStatus: taggingStatus, ownerID: ownerID)
     }
 
     /// The server has yet to fetch the page, and will then set the link's details or turn it into a file.

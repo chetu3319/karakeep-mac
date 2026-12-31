@@ -187,6 +187,8 @@ public final class Library {
     /// What is known of the arXiv papers among the bookmarks.
     public let papers: Papers
     public let allHighlights: AllHighlights
+    /// Kept with the bookmarks in Karakeep.
+    public let sharedLines: any SharedLines
 
     private let client: any KarakeepAPI
     private var listNames: [BookmarkList.ID: String] = [:]
@@ -214,6 +216,7 @@ public final class Library {
         self.followUpDelays = followUpDelays
         self.noticeDuration = noticeDuration
         allHighlights = AllHighlights(client: client)
+        sharedLines = KarakeepLines(client: client)
         papers = Papers(client: client, arxiv: arxiv, record: record)
         papers.changed = { [weak self] in self?.replace($0) }
     }

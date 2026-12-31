@@ -34,6 +34,14 @@ public protocol KarakeepAPI: Sendable {
     /// Stores a file that belongs to no bookmark yet, and gives its id.
     func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String
     func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError)
+    /// Any other file, of a type that Karakeep takes. It belongs to no bookmark yet, and can't be deleted until it does.
+    func uploadFile(_ data: Data, name: String, type: String) async throws(KarakeepError) -> String
+    /// Puts an uploaded file with the bookmark's attachments.
+    func attachFile(id: String, toBookmark bookmarkID: String) async throws(KarakeepError)
+    /// Puts an uploaded file in the place of an attached one, which is deleted. "Not found" if that is gone.
+    func replaceFile(id: String, with newID: String, ofBookmark bookmarkID: String) async throws(KarakeepError)
+    /// An attached file's bytes, whatever its type. A larger one is refused.
+    func fileData(id: String, limit: Int) async throws(KarakeepError) -> Data
     /// Saves a link. One that is already there is not saved twice.
     func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark
     /// The bookmark of that address, if it is saved.
@@ -62,6 +70,10 @@ extension KarakeepAPI {
     public func updateBookmark(id: String, _ change: BookmarkChange) async throws(KarakeepError) { throw .server(status: 501) }
     public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String { throw .server(status: 501) }
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func uploadFile(_ data: Data, name: String, type: String) async throws(KarakeepError) -> String { throw .server(status: 501) }
+    public func attachFile(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func replaceFile(id: String, with newID: String, ofBookmark bookmarkID: String) async throws(KarakeepError) { throw .server(status: 501) }
+    public func fileData(id: String, limit: Int) async throws(KarakeepError) -> Data { throw .server(status: 501) }
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark { throw .server(status: 501) }
     public func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID? { throw .server(status: 501) }
     public func addNote(text: String, title: String?) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
@@ -74,7 +86,7 @@ extension KarakeepAPI {
     public func revokeKey(id: String) async throws(KarakeepError) { throw .server(status: 501) }
 }
 
-/// Karakeep client. It reads, and it writes only new links and notes, highlights, the details and PDF of arXiv papers, a bookmark's
+/// Karakeep client. It reads, and it writes only new links and notes, highlights, the details and PDF of arXiv papers, the lines on a paper's sections, a bookmark's
 /// note, tags and lists and whether it is a favourite or archived, the deleting of a bookmark, and the ending of its own key.
 public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
@@ -108,7 +120,10 @@ public struct KarakeepClient: KarakeepAPI {
     }
 
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark {
-        try await fetch(Bookmark.self, path: "/api/v1/bookmarks/\(Self.segment(id))")
+        var request = request(path: "/api/v1/bookmarks/\(Self.segment(id))", query: [])
+        // It is asked for to see what has changed.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        return try decode(Bookmark.self, from: try await send(request))
     }
 
     public func search(query: String, cursor: String? = nil, limit: Int = 50) async throws(KarakeepError) -> Page<Bookmark> {
@@ -192,12 +207,16 @@ public struct KarakeepClient: KarakeepAPI {
     }
 
     public func uploadPDF(_ data: Data, fileName: String) async throws(KarakeepError) -> String {
+        try await uploadFile(data, name: fileName, type: "application/pdf")
+    }
+
+    public func uploadFile(_ data: Data, name fileName: String, type: String) async throws(KarakeepError) -> String {
         struct Reply: Decodable { let assetId: String }
         let boundary = "karakeep-\(UUID().uuidString)"
         // The name goes in a header, so nothing that could end it.
         let name = fileName.filter { $0.isASCII && ($0.isLetter || $0.isNumber || " ._-".contains($0)) }
         var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n".utf8)
-        body.append(Data("Content-Type: application/pdf\r\n\r\n".utf8))
+        body.append(Data("Content-Type: \(type)\r\n\r\n".utf8))
         body.append(data)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         var request = request(path: "/api/v1/assets", query: [])
@@ -209,8 +228,21 @@ public struct KarakeepClient: KarakeepAPI {
     }
 
     public func attachPDF(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) {
+        try await attach(id, as: "pdf", to: bookmarkID)
+    }
+
+    public func attachFile(id: String, toBookmark bookmarkID: String) async throws(KarakeepError) {
+        try await attach(id, as: "userUploaded", to: bookmarkID)
+    }
+
+    private func attach(_ id: String, as type: String, to bookmarkID: String) async throws(KarakeepError) {
         let path = "/api/v1/bookmarks/\(Self.segment(bookmarkID))/assets"
-        _ = try await send(try request(method: "POST", path: path, body: ["id": id, "assetType": "pdf"]))
+        _ = try await send(try request(method: "POST", path: path, body: ["id": id, "assetType": type]))
+    }
+
+    public func replaceFile(id: String, with newID: String, ofBookmark bookmarkID: String) async throws(KarakeepError) {
+        let path = "/api/v1/bookmarks/\(Self.segment(bookmarkID))/assets/\(Self.segment(id))"
+        _ = try await send(try request(method: "PUT", path: path, body: ["assetId": newID]))
     }
 
     public func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
@@ -287,18 +319,28 @@ public struct KarakeepClient: KarakeepAPI {
 
     /// A PDF's bytes. One over 200 MB is refused, as soon as its size is known.
     public func pdfData(id: String) async throws(KarakeepError) -> Data {
-        let guardian = SizeLimit(Self.pdfLimit)
+        try await asset(assetRequest(id: id), upTo: Self.pdfLimit)
+    }
+
+    public func fileData(id: String, limit: Int) async throws(KarakeepError) -> Data {
+        var request = assetRequest(id: id)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        return try await asset(request, upTo: limit, canBePage: true)
+    }
+
+    private func asset(_ request: URLRequest, upTo limit: Int, canBePage: Bool = false) async throws(KarakeepError) -> Data {
+        let guardian = SizeLimit(limit)
         let data: Data
         do {
-            data = try await asset(assetRequest(id: id), delegate: guardian)
+            data = try await asset(request, delegate: guardian, canBePage: canBePage)
         } catch {
             throw guardian.exceeded ? .tooLarge : error
         }
-        guard data.count <= Self.pdfLimit else { throw .tooLarge }
+        guard data.count <= limit else { throw .tooLarge }
         return data
     }
 
-    private func asset(_ request: URLRequest, delegate: (any URLSessionTaskDelegate)? = nil)
+    private func asset(_ request: URLRequest, delegate: (any URLSessionTaskDelegate)? = nil, canBePage: Bool = false)
         async throws(KarakeepError) -> Data {
         let data: Data
         let response: URLResponse
@@ -309,7 +351,7 @@ public struct KarakeepClient: KarakeepAPI {
         }
         let http = try Self.successful(response, isProbe: false)
         // A web page in place of the file means the address leads somewhere else.
-        guard !Self.contentType(http).contains("text/html") else { throw .notKarakeep }
+        guard canBePage || !Self.contentType(http).contains("text/html") else { throw .notKarakeep }
         return data
     }
 

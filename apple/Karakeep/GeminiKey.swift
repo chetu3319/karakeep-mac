@@ -70,6 +70,12 @@ enum Explaining {
         return GeminiExplainModel(key: { GeminiKey.read(store) })
     }()
 
+    /// The lines on papers' sections, which are written once.
+    static let lines = SectionLineStore(folder: isStandIn ? nil : .cachesDirectory.appending(path: "SectionLines", directoryHint: .isDirectory))
+
+    /// And saved with their bookmarks, for the reader's other devices.
+    @MainActor static func sharedLines(of library: Library) -> (any SharedLines)? { isStandIn ? nil : library.sharedLines }
+
     @MainActor static let key = GeminiKey(store: store) { typed in
         if isStandIn { return nil }
         do throws(ExplainError) {
@@ -115,7 +121,9 @@ struct GeminiKeySection: View {
                     .foregroundStyle(Color.kk.ink)
             }
             Text("Selected text and the text around it is sent to Google when you use Explain. "
-                 + "On Google's free tier it may be used to improve its products.")
+                 + "The first time you open Contents for a PDF, its text is sent too. "
+                 + "On Google's free tier it may be used to improve its products. "
+                 + "The lines are saved with the bookmark in Karakeep, for your other devices.")
                 .font(.kk.callout)
                 .foregroundStyle(Color.kk.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)

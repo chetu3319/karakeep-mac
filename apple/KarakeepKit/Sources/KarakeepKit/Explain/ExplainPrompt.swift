@@ -71,7 +71,8 @@ struct ExplainPrompt {
         return found
     }
 
-    private static func squeezed(_ text: String) -> String {
+    /// In one line, with words that a line's end divides whole again.
+    static func squeezed(_ text: String) -> String {
         text.replacingOccurrences(of: "-\n", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 

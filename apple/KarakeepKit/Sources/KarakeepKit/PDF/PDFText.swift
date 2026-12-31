@@ -60,6 +60,17 @@ public struct PDFText: Sendable {
     }
 
     public var isEmpty: Bool { loose.units.isEmpty }
+    /// In UTF-16 units, as the offsets are.
+    public var length: Int { units.count }
+
+    /// Where a place on a page is in the whole text.
+    public func offset(page: Int, unit: Int) -> Int {
+        guard page >= 0, page < starts.count - 1 else { return page < 0 ? 0 : units.count }
+        return min(starts[page] + max(unit, 0), starts[page + 1])
+    }
+
+    /// Part of the whole text, with a new line between pages.
+    public func text(in range: Range<Int>) -> String { paged(range.clamped(to: 0..<units.count)) }
 
     // MARK: Describing a selection
 

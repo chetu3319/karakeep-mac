@@ -157,6 +157,14 @@ extension ExplainError {
 struct SampleExplainModel: ExplainModel {
     let hasKey: @Sendable () -> Bool
 
+    func lines(for paper: PaperText) async throws(ExplainError) -> [Int: String] {
+        if UserDefaults.standard.bool(forKey: "sampleNoKey"), !hasKey() { throw .noKey }
+        try? await Task.sleep(for: .milliseconds(2500))
+        return Dictionary(uniqueKeysWithValues: paper.parts.map { part in
+            (part.id, "A sample line, not written by a model. It would say in a few words what “\(part.title)” finds.")
+        })
+    }
+
     func reason(for citation: CitationRequest) async throws(ExplainError) -> String? {
         if UserDefaults.standard.bool(forKey: "sampleNoKey"), !hasKey() { throw .noKey }
         try? await Task.sleep(for: .milliseconds(1100))

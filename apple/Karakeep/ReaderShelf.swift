@@ -8,7 +8,7 @@ final class ReaderShelf {
 
     func reader(for file: PDFFile, library: Library) -> PDFReader {
         if let reader = readers[file] { return reader }
-        let reader = PDFReader(file: file, library: library)
+        let reader = PDFReader(file: file, library: library, sharingLines: Explaining.sharedLines(of: library))
         readers[file] = reader
         return reader
     }

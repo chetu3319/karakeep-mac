@@ -121,24 +121,7 @@ import PDFKit
 
     private func lines(on number: Int) -> [TextLine] {
         if let known = pageLines[number] { return known }
-        guard let page = document.page(at: number), let text = page.string else { return [] }
-        var start = 0
-        var found: [(line: PDFSelection, box: CGRect, text: String)] = []
-        for text in text.components(separatedBy: "\n") {
-            let length = text.utf16.count
-            if !text.allSatisfy(\.isWhitespace), let line = page.selection(for: NSRange(location: start, length: length)) {
-                found.append((line, line.bounds(for: page), text))
-            }
-            start += length + 1
-        }
-        let usual = found.map(\.box.height).sorted().dropFirst(found.count / 2).first ?? 0
-        let lines = found.flatMap { line, box, text -> [TextLine] in
-            guard box.height > 1.6 * usual else { return [TextLine(page: number, box: box, text: text)] }
-            // Several lines told as one, such as a column of numbers.
-            return line.selectionsByLine().compactMap { part in
-                part.string.map { TextLine(page: number, box: part.bounds(for: page), text: $0) }
-            }
-        }
+        let lines = document.page(at: number).map { PDFLines.lines(of: $0, number: number) } ?? []
         pageLines[number] = lines
         return lines
     }

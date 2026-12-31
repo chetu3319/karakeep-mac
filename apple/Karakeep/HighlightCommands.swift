@@ -9,11 +9,13 @@ struct HighlightActions {
     let reader: HighlightKeeper
     let canHighlight: Bool
     let canExplain: Bool
+    let hasContents: Bool
 
     @MainActor init(_ reader: HighlightKeeper) {
         self.reader = reader
         canHighlight = reader.canHighlight
         canExplain = (reader as? PDFReader)?.canExplain == true
+        hasContents = (reader as? PDFReader)?.contents.sections.isEmpty == false
     }
 }
 
@@ -54,6 +56,9 @@ struct HighlightCommands: Commands {
                 .disabled(actions?.canExplain != true)
         }
         CommandGroup(before: .toolbar) {
+            Button("Contents") { (actions?.reader as? PDFReader)?.contents.open() }
+                .keyboardShortcut("c", modifiers: [.control, .command])
+                .disabled(actions?.hasContents != true)
             Toggle(NotesBeside.title, isOn: $notesBeside)
                 .keyboardShortcut("b", modifiers: [.control, .command])
                 .disabled(!(actions?.reader is PDFReader))

@@ -10,6 +10,7 @@ struct PDFTab: View {
     let shelf: ReaderShelf
     let isActive: Bool
     @State private var reader: PDFReader?
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
     @AppStorage(NotesBeside.key) private var notesBeside = false
     @AppStorage(OriginalPageColors.key) private var originalColors = false
 
@@ -23,6 +24,9 @@ struct PDFTab: View {
         .allowsHitTesting(isActive)
         .accessibilityHidden(!isActive)
         .focusedSceneValue(\.highlightActions, isActive ? reader.map(HighlightActions.init) : nil)
+        .onChange(of: isActive ? reader.map(ObjectIdentifier.init) : nil, initial: true) { old, new in
+            if new != nil { onScreen?.reader = reader } else if old != nil { leaveScreen() }
+        }
         .onAppear {
             let reader = shelf.reader(for: file, library: library)
             self.reader = reader
@@ -32,9 +36,15 @@ struct PDFTab: View {
         .onChange(of: library.jump) { reader?.takeJump() }
         .onChange(of: isActive) { if !$1 { reader?.closeNote(save: true) } }
         .onDisappear {
+            leaveScreen()
             if let reader { shelf.leave(reader) }
             reader = nil
         }
+    }
+
+    /// The next one's may be there already.
+    private func leaveScreen() {
+        if onScreen?.reader === reader { onScreen?.reader = nil }
     }
 }
 

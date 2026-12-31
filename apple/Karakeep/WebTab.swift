@@ -328,13 +328,15 @@ extension FocusedValues {
     @Entry var browserPage: BrowserPage?
 }
 
-#if os(iOS)
-/// The same, for `ReadingMenu`. Its bar is outside the pane, where a focused value isn't seen.
+/// The page or PDF on screen, for the bars' buttons. They are outside the pane, where a focused value isn't seen.
 @Observable @MainActor
 final class PageOnScreen {
     var page: BrowserPage?
+    var reader: PDFReader?
+
+    /// None if the PDF has no sections to list.
+    var contents: ContentsList? { reader.map(\.contents).flatMap { $0.sections.isEmpty ? nil : $0 } }
 }
-#endif
 
 /// Back, forward and reload in the View menu, for the page on screen. Swiping and the page's own menu do the same.
 struct WebCommands: Commands {
