@@ -1,6 +1,27 @@
 import KarakeepKit
 import SwiftUI
 
+/// The list, from whatever opens it.
+struct ContentsAnchor: ViewModifier {
+    let contents: ContentsList?
+
+    /// Under the button. On a Mac this is the side of the button, on iPad that of the list.
+    #if os(macOS)
+    private static let edge = Edge.bottom
+    #else
+    private static let edge = Edge.top
+    #endif
+
+    func body(content: Content) -> some View {
+        content.popover(isPresented: Binding { contents?.isOpen == true } set: { if !$0 { contents?.close() } }, arrowEdge: Self.edge) {
+            if let contents {
+                ContentsPopover(contents: contents)
+                    .presentationCompactAdaptation(.popover)
+            }
+        }
+    }
+}
+
 /// In the toolbar while a PDF with sections is on screen.
 struct ContentsButton: View {
     let contents: ContentsList
@@ -8,10 +29,7 @@ struct ContentsButton: View {
     var body: some View {
         Button("Contents", systemImage: "list.bullet.indent") { contents.isOpen ? contents.close() : contents.open() }
             .help("Show the contents (⌃⌘C)")
-            .popover(isPresented: Binding { contents.isOpen } set: { if !$0 { contents.close() } }, arrowEdge: .bottom) {
-                ContentsPopover(contents: contents)
-                    .presentationCompactAdaptation(.popover)
-            }
+            .modifier(ContentsAnchor(contents: contents))
     }
 }
 
@@ -37,6 +55,7 @@ struct ContentsPopover: View {
                 AIKicker()
                     .padding(.horizontal, Metrics.space4)
                     .padding(.top, Metrics.space4)
+                    .padding(.bottom, Metrics.space1)
             }
             ScrollViewReader { scroll in
                 ScrollView {
@@ -56,23 +75,25 @@ struct ContentsPopover: View {
                 .onScrollPhaseChange { if $1 == .interacting { hasScrolled = true } }
                 // They push the rows apart.
                 .onChange(of: contents.lines) { if !hasScrolled { show(chosen ?? contents.hereID, in: scroll) } }
+                .focusable()
+                .focused($isFocused)
+                .focusEffectDisabled()
+                // Outside what has the focus, or they aren't told.
                 .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                     chosen = Self.next(after: chosen, by: press.key == .downArrow ? 1 : -1, of: contents.sections.map(\.id), here: contents.hereID)
                     if let chosen { scroll.scrollTo(chosen) }
                     return .handled
                 }
-            }
-            .focusable()
-            .focused($isFocused)
-            .focusEffectDisabled()
-            .onKeyPress(.return) {
-                guard let section = contents.sections.first(where: { $0.id == chosen }) else { return .ignored }
-                contents.go(to: section)
-                return .handled
+                .onKeyPress(.return) {
+                    guard let section = contents.sections.first(where: { $0.id == chosen }) else { return .ignored }
+                    contents.go(to: section)
+                    return .handled
+                }
             }
             foot
         }
-        .frame(width: 380)
+        // Less in a window that is narrower still.
+        .frame(minWidth: 280, idealWidth: 380, maxWidth: 380)
         .frame(maxHeight: contents.mostHeight)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
@@ -195,11 +216,9 @@ private struct ContentsRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isPointedAt = $0 }
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(isHere ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isHere ? .isSelected : [])
         .accessibilityLabel(["\(section.title), page \(section.place.page + 1)", line].compactMap(\.self).joined(separator: ". "))
         .accessibilityHint("Goes there")
-        .accessibilityAction(.default, go)
     }
 }
 

@@ -64,6 +64,28 @@ import Testing
         #expect(view.document?.page(at: section.place.page)?.annotations.contains { $0 is DarkFill } == true)
     }
 
+    /// Down marks the section being read, or the first, then the next; Return goes there.
+    @Test func theKeysChooseASection() async throws {
+        let window = try await window(library(PreviewPDF.sample))
+        defer { window.close() }
+        try await wait("button") { button(in: window) != nil }
+        try await Task.sleep(for: .milliseconds(500))
+        let reader = try #require(pages(in: window)?.reader)
+        reader.contents.open()
+        try await wait("list") { popover(of: window) != nil }
+        let list = try #require(popover(of: window)), here = try #require(reader.contents.hereID ?? reader.contents.sections.first?.id)
+        try await Task.sleep(for: .milliseconds(300))
+        for (code, letters) in [(125, "\u{F701}"), (125, "\u{F701}"), (36, "\r")] as [(UInt16, String)] {
+            list.sendEvent(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: code == 125 ? [.function, .numericPad] : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: list.windowNumber, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: false, keyCode: code)))
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        #expect(!reader.contents.isOpen)
+        guard case .top(let place, _)? = reader.sight?.place else { Issue.record("nowhere"); return }
+        #expect(place == reader.contents.sections[here + 1].place)
+    }
+
     @Test func noButtonWithoutSectionsNorBesideDetails() async throws {
         let without = try await window(library(PreviewPDF.data(PreviewPDF.pages)))
         defer { without.close() }

@@ -77,8 +77,8 @@ struct DetailView: View {
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
-                if tab == .web, let contents = onScreen?.contents { ToolbarItem(placement: .primaryAction) { ContentsButton(contents: contents) } }
-                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
+                // With a button for the contents too, there would be no room for the picker.
+                if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library, hasContents: true) } }
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     // The picker has a container of its own, and the toolbar's would show round it.
                     .sharedBackgroundVisibility(.hidden)
@@ -157,6 +157,8 @@ private struct BareBarButton: ButtonStyle {
 private struct ReadingMenu: View {
     let reading: Reading
     let library: Library
+    /// Where they have no button of their own.
+    var hasContents = false
     @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
     private var page: BrowserPage? { onScreen?.page }
     @AppStorage(NotesBeside.key) private var notesBeside = false
@@ -173,6 +175,9 @@ private struct ReadingMenu: View {
                 Button("Reload Page", systemImage: "arrow.clockwise") { page?.reload() }
                     .disabled(page == nil)
             case .pdf:
+                if hasContents, let contents = onScreen?.contents {
+                    Button("Contents", systemImage: "list.bullet.indent") { contents.open() }
+                }
                 Toggle(NotesBeside.title, isOn: $notesBeside)
                 Toggle(OriginalPageColors.title, isOn: $originalColors)
             }
@@ -181,6 +186,7 @@ private struct ReadingMenu: View {
                 MarkButtons(bookmark: bookmark, library: library)
             }
         }
+        .modifier(ContentsAnchor(contents: hasContents ? onScreen?.contents : nil))
     }
 }
 #endif
