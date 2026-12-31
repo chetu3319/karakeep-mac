@@ -33,11 +33,23 @@ public struct TextLine: Sendable, Equatable {
     /// From the bottom left, as a PDF counts.
     public let box: CGRect
     public let text: String
+    /// Where it is in the page's text, and the size of its largest letters. Only for whoever looks for headings.
+    public let range: Range<Int>
+    public let size: Double
 
-    public init(page: Int, box: CGRect, text: String) {
+    public init(page: Int, box: CGRect, text: String, range: Range<Int> = 0..<0, size: Double = 0) {
         self.page = page
         self.box = box
         self.text = text
+        self.range = range
+        self.size = size
+    }
+}
+
+extension TextLine {
+    func joined(to other: TextLine, by space: String) -> TextLine {
+        TextLine(page: page, box: box.union(other.box), text: text + space + other.text,
+                 range: min(range.lowerBound, other.range.lowerBound)..<max(range.upperBound, other.range.upperBound), size: max(size, other.size))
     }
 }
 
@@ -224,27 +236,27 @@ public struct ReferenceList: Sendable {
     }
 
     /// An accent can come as a line of its own.
-    private static func hasWords(_ text: String) -> Bool {
+    static func hasWords(_ text: String) -> Bool {
         text.unicodeScalars.contains { ($0.properties.isAlphabetic && $0.properties.generalCategory != .modifierLetter) || $0.properties.numericType != nil }
     }
 
-    private static func isOneRow(_ one: TextLine, _ other: TextLine) -> Bool {
+    static func isOneRow(_ one: TextLine, _ other: TextLine) -> Bool {
         one.page == other.page && abs(one.box.midY - other.box.midY) < other.box.height / 3
     }
 
     /// PDFKit ends a line at some accents, though it goes on.
-    private static func whole(_ lines: [TextLine]) -> [TextLine] {
+    static func whole(_ lines: [TextLine]) -> [TextLine] {
         lines.reduce(into: []) { whole, line in
             guard let last = whole.last, isOneRow(last, line), (-line.box.height..<line.box.height / 2).contains(line.box.minX - last.box.maxX) else {
                 return whole.append(line)
             }
             let space = line.box.minX - last.box.maxX < 1.5 ? "" : " "
-            whole[whole.count - 1] = TextLine(page: line.page, box: last.box.union(line.box), text: last.text + space + line.text)
+            whole[whole.count - 1] = last.joined(to: line, by: space)
         }
     }
 
     /// PDFKit goes from column to column, but may tell the lines of one out of their order.
-    private static func inReadingOrder(_ lines: [TextLine]) -> [TextLine] {
+    static func inReadingOrder(_ lines: [TextLine]) -> [TextLine] {
         var sorted: [TextLine] = [], run: [TextLine] = []
         func finish() {
             var rows: [[TextLine]] = []
@@ -267,7 +279,7 @@ public struct ReferenceList: Sendable {
     }
 
     /// Page numbers, and what stands at the head or foot of more than one page.
-    private static func withoutFurniture(_ lines: [TextLine]) -> [TextLine] {
+    static func withoutFurniture(_ lines: [TextLine]) -> [TextLine] {
         var edges: [String: Set<Int>] = [:]
         var atEdge: [Int: String] = [:]
         for page in Dictionary(grouping: lines.indices, by: { lines[$0].page }).values {
