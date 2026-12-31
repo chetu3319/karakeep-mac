@@ -108,6 +108,70 @@ extension ClientTests {
         #expect(StubURLProtocol.requests.first?.url?.absoluteString == "https://h/api/assets/a%2F1")
     }
 
+    private func files(limit: Int = 1_000_000) -> PDFStore {
+        PDFStore(folder: .temporaryDirectory.appending(path: "PDFs-\(UUID().uuidString)"), limit: limit)
+    }
+
+    private func client(_ host: String = "https://h", files: PDFStore) throws -> KarakeepClient {
+        KarakeepClient(address: try ServerAddress.parse(host), apiKey: "k", session: .stubbed(), files: files)
+    }
+
+    private func servePDFs(size: Int = 100) {
+        StubURLProtocol.setHandler { request in
+            stubResponse(request.url!, contentType: "application/pdf",
+                         body: Data("%PDF-1.7 \(request.url!.absoluteString)".utf8) + Data(count: size))
+        }
+    }
+
+    @Test func aPDFIsFetchedOnce() async throws {
+        let files = files()
+        servePDFs()
+        let first = try await client(files: files).pdfData(id: "a/1")
+        // As after a new launch.
+        #expect(try await client(files: files).pdfData(id: "a/1") == first)
+        #expect(StubURLProtocol.requests.count == 1)
+        // The same id on another server is another file.
+        #expect(try await client("https://other", files: files).pdfData(id: "a/1") != first)
+        await files.empty()
+        _ = try await client(files: files).pdfData(id: "a/1")
+        #expect(StubURLProtocol.requests.count == 3)
+        try await client(files: files).forgetPDFs(ids: ["a/1"])
+        _ = try await client(files: files).pdfData(id: "a/1")
+        #expect(StubURLProtocol.requests.count == 4)
+        await files.empty()
+    }
+
+    @Test func whatIsNoPDFIsNotKept() async throws {
+        let files = files()
+        StubURLProtocol.setHandler { stubResponse($0.url!, contentType: "application/pdf", body: Data("no".utf8)) }
+        for _ in 0..<2 { _ = try await client(files: files).pdfData(id: "a") }
+        #expect(StubURLProtocol.requests.count == 2)
+    }
+
+    @Test func thePDFsNotOpenedForLongestGoFirst() async throws {
+        let files = files(limit: 2500)
+        servePDFs(size: 1000)
+        let client = try client(files: files)
+        for id in ["a", "b", "a", "c"] {
+            _ = try await client.pdfData(id: id)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(StubURLProtocol.requests.count == 3)
+        _ = try await client.pdfData(id: "a")
+        #expect(StubURLProtocol.requests.count == 3)
+        _ = try await client.pdfData(id: "b")
+        #expect(StubURLProtocol.requests.count == 4)
+        await files.empty()
+    }
+
+    @Test func nothingIsKeptAfterSigningOut() async {
+        let files = files()
+        let turn = await files.emptied
+        await files.empty()
+        await files.keep(Data("%PDF".utf8), for: "a", turn: turn)
+        #expect(await files.data(for: "a") == nil)
+    }
+
     @Test func aPDFOver200MBSaysSo() async throws {
         StubURLProtocol.setHandler { request in
             stubResponse(request.url!, contentType: "application/pdf", body: Data(count: 200 * 1024 * 1024 + 1))

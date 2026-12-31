@@ -35,8 +35,15 @@ final class MarkAnnotation: PDFAnnotation {
 
     /// For the page there is, which may be light in dark mode.
     static func shade(_ token: String, isOnDark: Bool = false) -> PlatformColor {
-        guard let value = Palette.tokens[token].flatMap({ Palette.parse(isOnDark ? $0.dark : $0.light) }) else { return .black }
-        return PlatformColor(red: value.red / 255, green: value.green / 255, blue: value.blue / 255, alpha: value.alpha)
+        (isOnDark ? onDark : onLight)[token] ?? .black
+    }
+
+    // Read once: they are asked for with every step of a scroll.
+    private static let onLight = Palette.tokens.compactMapValues { color(written: $0.light) }
+    private static let onDark = Palette.tokens.compactMapValues { color(written: $0.dark) }
+
+    private static func color(written: String) -> PlatformColor? {
+        Palette.parse(written).map { PlatformColor(red: $0.red / 255, green: $0.green / 255, blue: $0.blue / 255, alpha: $0.alpha) }
     }
 }
 

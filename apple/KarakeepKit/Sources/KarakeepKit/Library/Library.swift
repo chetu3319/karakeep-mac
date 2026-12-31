@@ -476,6 +476,9 @@ public final class Library {
             return
         }
         allHighlights.removed(allOf: bookmark.id)
+        var files = Set(bookmark.assets.map(\.id))
+        if case .asset(let asset) = bookmark.content { files.insert(asset.assetId) }
+        await client.forgetPDFs(ids: files)
         followUps.removeValue(forKey: bookmark.id)?.cancel()
         if added?.id == bookmark.id { added = nil }
         // The total and the tags' counts have changed, and a full page has room for one more.
@@ -811,6 +814,13 @@ public final class Library {
             try await Self.page(of: selection, query: query, from: client)
         }
         if selection == .highlights, query.isEmpty { await allHighlights.load() }
+        // An empty list needn't wait for the counts, lists and tags to show its rows.
+        var isEarly = false
+        if case .success(let page) = await pageResult, current == generation, !Task.isCancelled, listed.isEmpty, !page.items.isEmpty,
+           query == listedQuery {
+            list(page.items, nextCursor: page.nextCursor)
+            isEarly = true
+        }
         let results = await (statsResult, listsResult, tagsResult, pageResult)
 
         guard current == generation else { return }
@@ -847,6 +857,8 @@ public final class Library {
             hasPage = true
             phase = .loaded
         } catch {
+            // Without its counts and the sidebar it is no library; what went wrong is shown instead.
+            if isEarly { list([], nextCursor: nil) }
             // Rows of another search would pass for this one's.
             if query != listedQuery {
                 if listedQuery.isEmpty, hasPage { beforeSearch = (listed, nextCursor) }

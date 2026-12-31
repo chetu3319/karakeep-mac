@@ -6,6 +6,7 @@ import PDFKit
     private let document: PDFDocument
     /// Every place that has a name, or none where the file names nothing.
     private lazy var names: [String: Destination] = document.documentRef.map(PDFNames.places) ?? [:]
+    private lazy var pagePlaces: [Int: [Lead]] = [:]
     private lazy var pageLinks: [Int: [Link]] = [:]
     private lazy var pageLines: [Int: [TextLine]] = [:]
     /// The list when only links without a telling name lead to it, from the page of its heading on.
@@ -18,6 +19,13 @@ import PDFKit
     }()
 
     init(_ document: PDFDocument) { self.document = document }
+
+    /// A link, without its words, which take PDFKit far longer to find than all the rest.
+    private struct Lead {
+        let bounds: CGRect
+        let name: String?
+        let place: Destination
+    }
 
     private struct Link {
         let bounds: CGRect
@@ -71,9 +79,19 @@ import PDFKit
 
     private func links(on number: Int) -> [Link] {
         if let known = pageLinks[number] { return known }
+        guard let page = document.page(at: number) else { return [] }
+        let links = leads(on: number)
+            .map { Link(bounds: $0.bounds, name: $0.name, place: $0.place, range: range(of: $0.bounds, on: page)) }
+            .sorted { $0.range.lowerBound < $1.range.lowerBound }
+        pageLinks[number] = links
+        return links
+    }
+
+    private func leads(on number: Int) -> [Lead] {
+        if let known = pagePlaces[number] { return known }
         guard let page = document.page(at: number), let file = page.pageRef else { return [] }
         let targets = PDFNames.links(on: file)
-        let links = page.annotations.compactMap { annotation -> Link? in
+        let leads = page.annotations.compactMap { annotation -> Lead? in
             guard annotation.type == "Link", annotation.url == nil,
                   let target = targets.first(where: { Self.areSame($0.bounds, annotation.bounds) }) else { return nil }
             var place = target.name.flatMap { names[$0] }
@@ -82,11 +100,10 @@ import PDFKit
                 let x = destination.point.x == kPDFDestinationUnspecifiedValue ? nil : Double(destination.point.x)
                 place = Destination(page: document.index(for: page), x: x, y: destination.point.y)
             }
-            return place.map { Link(bounds: annotation.bounds, name: target.name, place: $0, range: range(of: annotation.bounds, on: page)) }
+            return place.map { Lead(bounds: annotation.bounds, name: target.name, place: $0) }
         }
-        .sorted { $0.range.lowerBound < $1.range.lowerBound }
-        pageLinks[number] = links
-        return links
+        pagePlaces[number] = leads
+        return leads
     }
 
     /// The words in the box. `characterBounds` counts otherwise than the page's text does, so it is no help here.
@@ -112,7 +129,7 @@ import PDFKit
     }
 
     private func unnamedStarts(from first: Int) -> [Destination] {
-        (0..<document.pageCount).flatMap(links).filter { $0.place.page >= first && ($0.name.map(Self.mayBeCitation) ?? true) }.map(\.place)
+        (0..<document.pageCount).flatMap(leads).filter { $0.place.page >= first && ($0.name.map(Self.mayBeCitation) ?? true) }.map(\.place)
     }
 
     private func list(pages: Range<Int>, starts: [Destination]) -> ReferenceList {

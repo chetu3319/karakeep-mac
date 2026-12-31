@@ -26,6 +26,8 @@ public protocol KarakeepAPI: Sendable {
     /// Every highlight there is, newest first.
     func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight>
     func pdfData(id: String) async throws(KarakeepError) -> Data
+    /// Drops this device's copies of files the server no longer has.
+    func forgetPDFs(ids: Set<String>) async
     func createHighlight(_ new: NewHighlight) async throws(KarakeepError) -> Highlight
     func updateHighlight(id: String, _ change: HighlightChange) async throws(KarakeepError) -> Highlight
     func deleteHighlight(id: String) async throws(KarakeepError)
@@ -64,6 +66,7 @@ public protocol KarakeepAPI: Sendable {
 
 /// A client that keeps no papers, searches nothing, or saves or deletes no bookmarks, refuses these.
 extension KarakeepAPI {
+    public func forgetPDFs(ids: Set<String>) async {}
     public func highlights(cursor: String?, limit: Int) async throws(KarakeepError) -> Page<QuotedHighlight> { throw .server(status: 501) }
     public func search(query: String, cursor: String?, limit: Int) async throws(KarakeepError) -> Page<Bookmark> { throw .server(status: 501) }
     public func bookmark(id: String) async throws(KarakeepError) -> Bookmark { throw .server(status: 501) }
@@ -92,11 +95,14 @@ public struct KarakeepClient: KarakeepAPI {
     private let address: ServerAddress
     private let apiKey: String
     private let session: URLSession
+    private let files: PDFStore?
 
-    public init(address: ServerAddress, apiKey: String, session: URLSession = .shared) {
+    /// - Parameter files: Where PDFs are kept once fetched. Without one, each is fetched every time.
+    public init(address: ServerAddress, apiKey: String, session: URLSession = .shared, files: PDFStore? = nil) {
         self.address = address
         self.apiKey = apiKey
         self.session = session
+        self.files = files
     }
 
     // MARK: Redaction (never expose the API key via print/dump/debugger)
@@ -317,10 +323,22 @@ public struct KarakeepClient: KarakeepAPI {
         return data
     }
 
-    /// A PDF's bytes. One over 200 MB is refused, as soon as its size is known.
+    /// A PDF's bytes, from this device if it has been fetched before. One over 200 MB is refused, as soon as its size is known.
     public func pdfData(id: String) async throws(KarakeepError) -> Data {
-        try await asset(assetRequest(id: id), upTo: Self.pdfLimit)
+        guard let files else { return try await asset(assetRequest(id: id), upTo: Self.pdfLimit) }
+        if let kept = await files.data(for: fileKey(id)) { return kept }
+        let turn = await files.emptied
+        let data = try await asset(assetRequest(id: id), upTo: Self.pdfLimit)
+        await files.keep(data, for: fileKey(id), turn: turn)
+        return data
     }
+
+    public func forgetPDFs(ids: Set<String>) async {
+        for id in ids { await files?.remove(fileKey(id)) }
+    }
+
+    /// Two servers can have the same id for different files.
+    private func fileKey(_ id: String) -> String { address.string + "\n" + id }
 
     public func fileData(id: String, limit: Int) async throws(KarakeepError) -> Data {
         var request = assetRequest(id: id)

@@ -333,8 +333,18 @@ final class TouchPDFView: PDFView {
         let dashes = CGMutablePath()
         let flash = CGMutablePath()
         var spots: [(order: (Int, CGFloat, CGFloat), spot: TouchNoteColumns.Spot)] = []
+        // What is in view, and a screen either way. A book can have hundreds of marks, and this is done with every step of a scroll.
+        let near = bounds.insetBy(dx: 0, dy: -bounds.height)
+        var known: [PDFPage: Bool] = [:]
+        func isNear(_ page: PDFPage) -> Bool {
+            if let isNear = known[page] { return isNear }
+            let isNear = convert(page.bounds(for: .cropBox), from: page).intersects(near)
+            known[page] = isNear
+            return isNear
+        }
         for mark in reader.marks {
-            guard let lines = drawn[mark.id]?.lines, let end = lines.last, let page = end.page else { continue }
+            guard let lines = drawn[mark.id]?.lines, let end = lines.last, let page = end.page,
+                  mark.id == reader.openID || mark.id == flashing || lines.contains(where: { $0.page.map(isNear) == true }) else { continue }
             let boxes = lines.compactMap { line in line.page.map { convert(line.line, from: $0) } }
             if mark.id == reader.openID { open = boxes }
             if mark.id == flashing { flash.addRects(boxes) }

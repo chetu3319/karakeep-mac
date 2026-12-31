@@ -69,7 +69,7 @@ public struct ReferenceList: Sendable {
     public init(lines: [TextLine], starts: [Destination]) {
         let lines = Self.inReadingOrder(Self.withoutFurniture(Self.whole(lines.filter { Self.hasWords($0.text) })))
         self.lines = lines
-        let found = Set(starts.flatMap { Self.lines(at: $0, in: lines) }).sorted()
+        let found = Set(Set(starts).flatMap { Self.lines(at: $0, in: lines) }).sorted()
         let numbered = found.filter { Self.number(lines[$0].text) != nil }
         // Where most have a number, one without was led to beside its reference.
         self.starts = numbered.count * 2 > found.count ? numbered : found

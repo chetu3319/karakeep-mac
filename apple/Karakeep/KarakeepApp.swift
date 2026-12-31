@@ -28,10 +28,14 @@ struct KarakeepApp: App {
         #endif
         // The hosted tests must not open the saved library.
         if isHostingTests { return Session(store: InMemoryCredentialStore()) }
-        return Session(store: store)
+        return Session(store: store, makeClient: { KarakeepClient(address: $0, apiKey: $1, files: pdfs) })
     }
 
     private static let store = KeychainCredentialStore.shared(extensions: Bundle.main.builtInPlugInsURL)
+
+    /// The PDFs read here, so that each is fetched only once.
+    nonisolated static let pdfs = PDFStore(folder: isHostingTests || usesSampleLibrary ? nil
+        : .cachesDirectory.appending(path: "PDFs", directoryHint: .isDirectory))
 
     private static var webSource: WebSource {
         #if DEBUG

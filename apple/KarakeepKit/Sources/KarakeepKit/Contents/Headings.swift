@@ -151,7 +151,7 @@ public struct Headings {
 
     private func candidate(_ index: Int) -> Candidate? {
         let text = lines[index].text.trimmingCharacters(in: .whitespaces)
-        guard let match = text.prefixMatch(of: /(?:(\d{1,2}|[A-Z])\.(\d{1,2})|(\d{1,2})|([IVX]{1,5})|([A-Z]))(?:[.:]\s*|\s+)(?=\S)/) else { return nil }
+        guard Self.mayBeNumbered(text), let match = text.prefixMatch(of: /(?:(\d{1,2}|[A-Z])\.(\d{1,2})|(\d{1,2})|([IVX]{1,5})|([A-Z]))(?:[.:]\s*|\s+)(?=\S)/) else { return nil }
         let title = String(text[match.range.upperBound...])
         guard Self.isTitle(title) else { return nil }
         let number: Number
@@ -165,6 +165,13 @@ public struct Headings {
             number = .letter(Self.letterValue(text) ?? 0)
         }
         return Candidate(line: index, number: number, text: title)
+    }
+
+    /// Whether the start can be a number and what parts it from a title. Most lines are ruled out by this, at far less than the cost
+    /// of an expression.
+    private static func mayBeNumbered(_ text: String) -> Bool {
+        guard let first = text.first, first.isNumber || ("A"..."Z").contains(first) else { return false }
+        return text.prefix(6).contains { $0 == "." || $0 == ":" || $0.isWhitespace }
     }
 
     private static func isTitle(_ text: String) -> Bool {
@@ -296,7 +303,7 @@ public struct Headings {
     private static func withoutContents(_ all: [TextLine]) -> [TextLine] {
         let starts = Set(all.filter { ["contents", "tableofcontents"].contains($0.text.filter { !$0.isWhitespace }.lowercased()) }.map(\.page))
         return all.filter { line in
-            if line.text.contains(/(?:\.\s?){5}\d*\s*$/) { return false }
+            if line.text.utf8.count(where: { $0 == UInt8(ascii: ".") }) >= 5, line.text.contains(/(?:\.\s?){5}\d*\s*$/) { return false }
             return !(starts.contains(line.page) || starts.contains(line.page - 1)) || !line.text.contains(/^\s*(?:\d|[A-Z]\b).*\s\d{1,3}\s*$/)
         }
     }

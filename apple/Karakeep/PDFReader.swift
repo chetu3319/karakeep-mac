@@ -25,6 +25,16 @@ struct PDFFile: Hashable {
     }
 }
 
+/// A document of its own for what is read in the background, as the one on screen belongs to the main actor. The sections are looked
+/// for in the one the text was read from: PDFKit keeps how it has laid out a page, which takes it longest. Never used by two at once,
+/// as the sections wait for the text.
+final class BackgroundPDF: @unchecked Sendable {
+    let data: Data
+    private(set) lazy var document = PDFDocument(data: data)
+
+    init(_ data: Data) { self.data = data }
+}
+
 /// One PDF being read: the file, its text and its highlights.
 @Observable @MainActor
 final class PDFReader: HighlightKeeper {
@@ -110,7 +120,8 @@ final class PDFReader: HighlightKeeper {
         self.document = document
         citations = PDFCitations(document)
         phase = .ready
-        let index = Task.detached(priority: .userInitiated) { PDFText(pages: Self.pageText(data)) }
+        let copy = BackgroundPDF(data)
+        let index = Task.detached(priority: .userInitiated) { PDFText(pages: Self.pageText(copy)) }
         self.index = index
         Task {
             let text = await index.value
@@ -119,13 +130,12 @@ final class PDFReader: HighlightKeeper {
             await placeMarks()
             // Closed meanwhile, or opened anew.
             guard self.document === document else { return }
-            await contents.find(in: data, text: text)
+            await contents.find(in: copy, text: text)
         }
     }
 
-    /// From a document of its own, as the one on screen belongs to the main actor.
-    private nonisolated static func pageText(_ data: Data) -> [String] {
-        guard let document = PDFDocument(data: data) else { return [] }
+    private nonisolated static func pageText(_ copy: BackgroundPDF) -> [String] {
+        guard let document = copy.document else { return [] }
         return (0..<document.pageCount).map { number in
             autoreleasepool { document.page(at: number)?.string ?? "" }
         }

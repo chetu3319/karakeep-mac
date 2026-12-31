@@ -38,11 +38,14 @@ struct RootView: View {
         .environment(\.panelTop, statusBar)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { statusBar = $0 }
         #endif
-        // No pictures outlive their account either, nor lines written on its papers.
+        // No pictures or PDFs outlive their account either, nor lines written on its papers.
         .onChange(of: session.state) {
             guard $1 == .signedOut else { return }
             Thumbnails.empty(thumbnailFolder)
-            Task { await Explaining.lines.empty() }
+            Task {
+                await KarakeepApp.pdfs.empty()
+                await Explaining.lines.empty()
+            }
         }
     }
 }

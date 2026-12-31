@@ -138,6 +138,11 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
 
     private var deleteError: KarakeepError?
     private var _deletes: [String] = []
+    /// Runs while the counts are on their way.
+    var duringStats: (@Sendable () async -> Void)?
+    private var _forgotten: Set<String> = []
+    var forgotten: Set<String> { lock.withLock { _forgotten } }
+    func forgetPDFs(ids: Set<String>) async { lock.withLock { _forgotten.formUnion(ids) } }
     func setDeleteError(_ e: KarakeepError?) { lock.withLock { deleteError = e } }
     var deletes: [String] { lock.withLock { _deletes } }
     /// Runs while a delete is on its way.
@@ -159,7 +164,8 @@ private final class LibraryStub: KarakeepAPI, @unchecked Sendable {
     func deleteHighlight(id: String) async throws(KarakeepError) {}
 
     func stats() async throws(KarakeepError) -> UserStats {
-        try lock.withLock { _statsCalls += 1; return statsResult }.get()
+        await duringStats?()
+        return try lock.withLock { _statsCalls += 1; return statsResult }.get()
     }
 
     func lists() async throws(KarakeepError) -> [BookmarkList] {
@@ -274,6 +280,29 @@ private let threePage = Page(items: [bookmark("a"), bookmark("b"), bookmark("c")
         await library.load()
         #expect(library.phase == .loaded)
         #expect(library.bookmarks.count == 3)
+    }
+
+    @Test func rowsShowBeforeTheCountsArrive() async {
+        let stub = LibraryStub(page: .success(threePage))
+        let (counts, arrive) = AsyncStream.makeStream(of: Void.self)
+        stub.duringStats = { for await _ in counts { return } }
+        let library = Library(client: stub)
+        let load = Task { await library.load() }
+        for _ in 0..<200 where library.bookmarks.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(library.bookmarks.count == 3)
+        #expect(library.phase == .loading && library.total == nil)
+        arrive.yield()
+        await load.value
+        #expect(library.phase == .loaded && library.total == 105)
+    }
+
+    @Test func deletingABookmarkDropsItsKeptFile() async {
+        let pdf = bookmark("a", content: .asset(AssetContent(assetType: "pdf", assetId: "file")))
+        let stub = LibraryStub(page: .success(Page(items: [pdf], nextCursor: nil)))
+        let library = Library(client: stub)
+        await library.load()
+        await library.delete(pdf)
+        #expect(stub.forgotten == ["file"])
     }
 
     @Test func pageFailureFailsLoad() async {
