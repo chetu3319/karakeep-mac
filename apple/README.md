@@ -244,6 +244,19 @@ printed reference (`CitationPrompt.swift`). How all of this did on real papers i
 
 Pictures of the card, as for the PDF tab above, with `PDFSnapshotTests/cited(appearance:)`. The tests contact no one.
 
+## Contents
+
+The Contents button in the toolbar of an open PDF (View ▸ Contents, ⌃⌘C on the Mac) lists its sections with their pages, and goes
+there (`ContentsPopover.swift`; `ContentsList.swift` holds what is open). `PDFOutlineReader` takes them from the file's own outline, or
+else from headings in the text (`Headings`). If neither gives a list there is no button, as a wrong list is worse than none.
+
+The first time the list is opened, Gemini writes a line on each section, with the key described under Explain. It gets the title and the
+text of the sections in one request, at most 200,000 characters, and not the references, your notes or your highlights
+(`SectionLines`). A line with a number that isn't in its section is left out. The lines are kept in the app's caches by the file's
+contents (`SectionLineStore`), so the next opening asks nothing, and are removed on signing out. Without a key the titles still work.
+
+How it did on real papers, with times and costs, is in `../docs/superpowers/plans/2026-12-31-contents-samples.md`.
+
 ## arXiv papers
 
 A paper has the tabs Details and PDF however it was saved: its abstract page, HTML page, PDF
