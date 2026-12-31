@@ -54,7 +54,7 @@ public struct Headings {
                 !numbered.contains { $0.line == new.line } && (new.line > last || looksAlike(new.line, first))
             }
         }
-        guard headings.count >= 3, !numbered.isEmpty || headings.count(where: { !Self.isAround(lines[$0.line].text) }) >= 2 else { return [] }
+        guard headings.count >= 3, !numbered.isEmpty || headings.count(where: { !Self.isAround(lines[$0.line].text) && !Self.isAbstract(lines[$0.line].text) }) >= 2 else { return [] }
         return headings.sorted { $0.line < $1.line }.map(heading)
     }
 
@@ -245,10 +245,13 @@ public struct Headings {
         "literaturecited", "authorcontributions", "competinginterests", "conflictsofinterest", "conflictofinterest", "dataavailability", "funding",
         "supplementarymaterial", "supplementaryinformation", "supplementarymaterials",
     ]
-    /// Not a part of what the paper says.
-    private static func isAround(_ title: String) -> Bool {
-        let letters = title.filter(\.isLetter).lowercased()
-        return beforeFirst.contains(letters) || afterLast.contains(letters)
+    private static func isAbstract(_ title: String) -> Bool { beforeFirst.contains(title.filter(\.isLetter).lowercased()) }
+
+    /// Stands around what the paper says: references, thanks and the like.
+    static func isAround(_ title: String) -> Bool {
+        let letters = title.replacing(/^\s*(?:\d{1,2}|[A-Z]|[IVX]{1,5})(?:[.:]\s*|\s+)/, with: "").filter(\.isLetter).lowercased()
+        return ["acknowledg", "references", "bibliography", "literaturecited", "authorcontribution", "competinginterest", "conflictofinterest",
+                "conflictsofinterest", "dataavailability", "codeavailability"].contains { letters.hasPrefix($0) } || letters == "funding"
     }
 
     private static let ofAnyPaper: Set = beforeFirst.union(afterLast).union([
