@@ -67,6 +67,11 @@ small site on this Mac, and is skipped unless that is running:
     TEST_RUNNER_WEB_TAB_SITE_PORT=59997 xcodebuild test -project Karakeep.xcodeproj \
       -scheme Karakeep -destination 'platform=macOS' -only-testing:KarakeepTests/LiveSiteTests
 
+The iPad's PDF view has a check of its own, which runs it on this Mac's PDFKit, as that can be newer than any simulator's. Run it
+after changing its gestures, and after an update of macOS:
+
+    scripts/touch-pdf-check.sh
+
 ## Adding a bookmark
 
 Use **+** over the bookmark list or File ▸ Add Bookmark… (⌘N). Write or paste in the same editor
@@ -219,6 +224,25 @@ The instructions are in `ExplainPrompt.swift`. To use another model, write anoth
 
 Pictures of the card, as for the PDF tab above, with `PDFSnapshotTests/explained(appearance:)`. The tests ask nothing of
 Gemini, except `LiveExplainTests`, which is skipped unless `GEMINI_LIVE_KEY` is set and sends one published sentence.
+
+## Citations
+
+A click or tap on a citation that is a link in the PDF opens a card by it (`CitationCard.swift`; `CitationLookup.swift` holds what
+is open): the printed reference at once, then the paper's title, authors, year and summary, and keys to save it, open it or go to
+the references and back. Other links do what they always did, and nothing is asked of anyone before a citation is pressed.
+
+`PDFCitations` tells which links are citations, by the names that LaTeX and publishers give them or by their leading into the
+list of references, and `ReferenceList` cuts that list into references. `CitedPapers` looks one up: at arXiv and Semantic Scholar by its arXiv
+number or DOI, else by its title at Semantic Scholar. A paper found by title counts only if its whole title is printed in the reference,
+its first author before it, and a year at most one apart, as a wrong paper is worse than none. Semantic Scholar is used without a key,
+which everyone shares, so it is sometimes refused; the card then has Try again.
+
+arXiv and Semantic Scholar are sent the number, DOI or title of the cited paper, and not what is being read. With a Gemini key the card
+also says what the paper is cited for: Gemini gets the title of the paper being read, the sentences around the citation and the
+printed reference (`CitationPrompt.swift`). How all of this did on real papers is in
+`../docs/superpowers/plans/2026-12-29-citations-samples.md`, and `scripts/cite-try.swift` tries the Gemini part again.
+
+Pictures of the card, as for the PDF tab above, with `PDFSnapshotTests/cited(appearance:)`. The tests contact no one.
 
 ## arXiv papers
 

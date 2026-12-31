@@ -109,7 +109,7 @@ class HighlightKeeper {
     // MARK: Going to one
 
     /// Takes the reader to the highlight chosen in the list of all of them, if it is on this bookmark.
-    final func takeJump() {
+    func takeJump() {
         guard let id = library.takeJump(in: bookmarkID) else { return }
         closeNote(save: true)
         soughtID = id

@@ -95,12 +95,18 @@ final class DarkFill: PDFAnnotation {
     }
 }
 
-/// Under the words being explained. It is no mark: there is nothing to click, and nothing is saved.
-final class ExplainedWords: PDFAnnotation {
+/// Under the words that a card is about. It is no mark: there is nothing to click, and nothing is saved.
+final class CardWords: PDFAnnotation {
     // Set once, before the annotation is on a page: PDFKit draws off the main actor.
     private var fill: CGColor?
 
-    convenience init(line: CGRect, isOnDark: Bool) {
+    /// Violet for an explanation, as that is AI's; grey for a citation.
+    convenience init(line: CGRect, isAI: Bool, isOnDark: Bool) {
+        guard isAI else {
+            self.init(bounds: line, forType: .stamp, withProperties: nil)
+            fill = DarkFill.flash(isOnDark: isOnDark).cgColor
+            return
+        }
         // On a light page PDFKit's own highlight, as marks are; on a dark one that would hide them.
         self.init(bounds: line, forType: isOnDark ? .stamp : .highlight, withProperties: nil)
         if isOnDark { fill = Self.darkShade.cgColor } else { color = MarkAnnotation.shade("violet-soft") }
@@ -139,6 +145,19 @@ enum DarkPages {
 
 /// Between places on the pages and the reader's.
 extension PDFView {
+    /// The link within the file under a point of the view, if there is one.
+    func link(at point: CGPoint) -> PDFAnnotation? {
+        guard let page = page(for: point, nearest: false) else { return nil }
+        let onPage = convert(point, to: page)
+        return page.annotations.last { $0.isLinkWithin && $0.bounds.contains(onPage) }
+    }
+
+    /// Where PDFKit goes when a link is pressed.
+    func go(to destination: Destination) {
+        guard let page = document?.page(at: destination.page) else { return }
+        go(to: PDFDestination(page: page, at: CGPoint(x: destination.x ?? kPDFDestinationUnspecifiedValue, y: destination.y)))
+    }
+
     func lines(of spans: [PageSpan]) -> [(PDFPage, CGRect)] {
         spans.flatMap { span -> [(PDFPage, CGRect)] in
             guard let page = document?.page(at: span.page),
@@ -174,6 +193,10 @@ extension PDFView {
         let marks = here.compactMap { $0 as? MarkAnnotation }
         return marks.last?.markID
     }
+}
+
+extension PDFAnnotation {
+    var isLinkWithin: Bool { type == "Link" && url == nil && (destination != nil || action is PDFActionGoTo || action is PDFActionNamed) }
 }
 
 extension PDFPage {

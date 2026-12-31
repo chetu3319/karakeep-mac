@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// The one explanation open over a PDF: what is explained, how, and what came of it. Nothing is asked of the model before the
 /// reader wants it, and nothing is kept once this is closed, unless they save it as a note.
 @Observable @MainActor
-final class Explainer {
+final class Explainer: WordsCard {
     enum Phase: Equatable {
         case writing
         case ready(Explanation, source: Source?)
@@ -23,16 +23,11 @@ final class Explainer {
         let spans: [PageSpan]
     }
 
-    /// The words explained. Empty while closed.
     private(set) var spans: [PageSpan] = []
     private(set) var style = ExplainStyle.plain
     private(set) var phase = Phase.writing
-    var isOpen: Bool { !spans.isEmpty }
-    /// Another number for each time it is opened.
     private(set) var opened = 0
-    /// Where the words are in the pane, line by line from its top left, as the view last put them.
     var lines: [CGRect] = []
-    /// Where the card is there.
     @ObservationIgnored var card = CGRect.zero
 
     @ObservationIgnored private weak var reader: PDFReader?

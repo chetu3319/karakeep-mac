@@ -137,4 +137,14 @@ extension ClientTests {
         await #expect(throws: KarakeepError.unauthorized) { try await client.addLink(URL(string: "https://a.test")!) }
         await #expect(throws: KarakeepError.unauthorized) { try await client.addBookmark(id: "b", toList: "l") }
     }
+
+    @Test func asksWhetherAnAddressIsSaved() async throws {
+        respond(body: #"{"bookmarkId":"b1"}"#)
+        let client = try makeClient()
+        #expect(try await client.savedBookmark(at: URL(string: "https://a.test/x?y=1&z=2")!) == "b1")
+        let request = try #require(StubURLProtocol.requests.first)
+        #expect(request.url?.absoluteString == "https://h/api/v1/bookmarks/check-url?url=https%3A%2F%2Fa.test%2Fx%3Fy%3D1%26z%3D2")
+        respond(body: #"{"bookmarkId":null}"#)
+        #expect(try await client.savedBookmark(at: URL(string: "https://a.test")!) == nil)
+    }
 }

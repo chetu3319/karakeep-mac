@@ -94,6 +94,13 @@ final class PDFAPI: KarakeepAPI, @unchecked Sendable {
         lock.withLock { server.removeAll { $0.id == id } }
     }
 
+    func addLink(_ url: URL) async throws(KarakeepError) -> AddedBookmark {
+        if let error = lock.withLock({ failing }) { throw error }
+        return try await base.addLink(url)
+    }
+    func savedBookmark(at url: URL) async throws(KarakeepError) -> Bookmark.ID? { try await base.savedBookmark(at: url) }
+    func bookmark(id: String) async throws(KarakeepError) -> Bookmark { try await base.bookmark(id: id) }
+
     func me() async throws(KarakeepError) -> User { try await base.me() }
     func stats() async throws(KarakeepError) -> UserStats { try await base.stats() }
     func lists() async throws(KarakeepError) -> [BookmarkList] { try await base.lists() }

@@ -44,9 +44,9 @@ import Testing
     }
 }
 
-@MainActor @Suite struct ExplainPlacingTests {
+@MainActor @Suite struct CardPlacingTests {
     private func place(_ first: CGRect, _ last: CGRect? = nil, height: CGFloat = 200, pane: CGSize = CGSize(width: 800, height: 900))
-        -> ExplainPlace { ExplainPlace(first: first, last: last ?? first, height: height, pane: pane, topInset: 50) }
+        -> CardPlace { CardPlace(first: first, last: last ?? first, height: height, pane: pane, topInset: 50) }
 
     @Test func underTheWordsWhereThereIsRoom() {
         let line = CGRect(x: 300, y: 300, width: 200, height: 20)
@@ -63,6 +63,15 @@ import Testing
     @Test func roomIsKeptForAnAnswerStillToCome() {
         // "Reading the passage…" would fit here, but not what follows it.
         #expect(place(CGRect(x: 300, y: 750, width: 200, height: 20), height: 60).side == .above)
+    }
+
+    @Test func itStaysOnItsSideUnlessItNoLongerFits() {
+        let line = CGRect(x: 300, y: 555, width: 26, height: 23)
+        #expect(place(line, height: 100).side(from: .below) == .below)
+        #expect(place(line, height: 443).side(from: .below) == .above)
+        #expect(place(line, height: 517).side(from: .above) == .pinned)
+        // Over its words only for as long as it must be.
+        #expect(place(line, height: 443).side(from: .pinned) == .above)
     }
 
     @Test func neverOffTheSides() {
@@ -117,8 +126,8 @@ import Testing
         try await wait("card") { shown.reader.explainer.phase != .writing && shown.reader.explainer.card.height > 0 }
     }
 
-    private func tints(_ shown: Shown) -> [ExplainedWords] {
-        (0..<2).flatMap { shown.view.document?.page(at: $0)?.annotations ?? [] }.compactMap { $0 as? ExplainedWords }
+    private func tints(_ shown: Shown) -> [CardWords] {
+        (0..<2).flatMap { shown.view.document?.page(at: $0)?.annotations ?? [] }.compactMap { $0 as? CardWords }
     }
 
     @Test func theCardStaysByTheTintedWordsAsTheyScroll() async throws {

@@ -32,9 +32,9 @@ final class TouchPDFView: PDFView {
     private let colorLayers = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { ($0, CAShapeLayer()) })
     private let pendingLayer = CAShapeLayer()
     private let flashLayer = CAShapeLayer()
-    /// Under the words being explained.
-    private let explainLayer = CAShapeLayer()
-    private var explained: (spans: [PageSpan], lines: [(PDFPage, CGRect)]) = ([], [])
+    /// Over the words of the open card.
+    private let heldLayer = CAShapeLayer()
+    private var held: (spans: [PageSpan], isAI: Bool, lines: [(PDFPage, CGRect)]) = ([], false, [])
     private var seen = 0
     /// An explanation's source just gone to.
     private var sighted: [(PDFPage, CGRect)] = []
@@ -45,6 +45,7 @@ final class TouchPDFView: PDFView {
     private var settling: Task<Void, Never>?
     private var hadSelection = false
     private var isOnDark = false
+    private let tapRules = TapRules()
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
     /// The pages as they are in the file, whatever the theme.
     var originalColors = false {
@@ -62,10 +63,11 @@ final class TouchPDFView: PDFView {
         delegate = links
         dots.isUserInteractionEnabled = false
         pendingLayer.fillColor = nil
-        for layer in Array(colorLayers.values) + [explainLayer, flashLayer, pendingLayer] { dots.layer.addSublayer(layer) }
+        for layer in Array(colorLayers.values) + [heldLayer, flashLayer, pendingLayer] { dots.layer.addSublayer(layer) }
         dots.addSubview(beside)
         place.resized = { [weak self] in self?.arrange() }
-        tap.delegate = self
+        tapRules.view = self
+        tap.delegate = tapRules
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
@@ -176,11 +178,18 @@ final class TouchPDFView: PDFView {
         }
     }
 
-    /// Scrolls to an explanation's source, once each time it is asked for, and flashes it.
+    /// Goes to a place, once each time it is asked for. Words are flashed.
     func look(at sight: PDFReader.Sight?) {
         guard let sight, sight.number > seen else { return }
         seen = sight.number
-        sighted = lines(of: sight.spans)
+        guard case .words(let spans) = sight.place else {
+            // Or it would go back to the top.
+            settling?.cancel()
+            settling = nil
+            if case .destination(let destination) = sight.place { go(to: destination) }
+            return arrange()
+        }
+        sighted = lines(of: spans)
         guard let (page, line) = sighted.first else { return }
         reveal(line, on: page)
         Task { [weak self] in
@@ -191,9 +200,9 @@ final class TouchPDFView: PDFView {
         }
     }
 
-    func explain(_ spans: [PageSpan]) {
-        guard spans != explained.spans else { return }
-        explained = (spans, lines(of: spans))
+    func hold(_ spans: [PageSpan], isAI: Bool) {
+        guard spans != held.spans || isAI != held.isAI else { return }
+        held = (spans, isAI, lines(of: spans))
         arrange()
     }
 
@@ -313,7 +322,7 @@ final class TouchPDFView: PDFView {
             kept[mark.id] = view
         }
         flash.addRects(sighted.map { convert($0.1, from: $0.0) })
-        let words = explained.lines.map { convert($0.1, from: $0.0) }
+        let words = held.lines.map { convert($0.1, from: $0.0) }
         let tint = CGMutablePath()
         tint.addRects(words)
         for (id, view) in dotViews where kept[id] == nil { view.removeFromSuperview() }
@@ -324,9 +333,11 @@ final class TouchPDFView: PDFView {
             layer.path = fills[color]
             layer.fillColor = MarkAnnotation.shade("mark-\(color.rawValue)", isOnDark: true).cgColor
         }
-        explainLayer.path = tint
+        heldLayer.path = tint
         // Over the words, unlike the Mac's, so `violet-soft` would hide them.
-        explainLayer.fillColor = MarkAnnotation.shade("violet", isOnDark: isOnDark).withAlphaComponent(isOnDark ? 0.38 : 0.22).cgColor
+        heldLayer.fillColor = held.isAI
+            ? MarkAnnotation.shade("violet", isOnDark: isOnDark).withAlphaComponent(isOnDark ? 0.38 : 0.22).cgColor
+            : DarkFill.flash(isOnDark: isOnDark).cgColor
         flashLayer.path = flash
         flashLayer.fillColor = DarkFill.flash(isOnDark: isOnDark).cgColor
         pendingLayer.path = dashes
@@ -338,7 +349,7 @@ final class TouchPDFView: PDFView {
                                   isOnDark: isOnDark)
         if place.card != card { place.card = card }
         if place.lines != open { place.lines = open }
-        if reader.explainer.isOpen, reader.explainer.lines != words { reader.explainer.lines = words }
+        if let card = reader.openCard, card.lines != words { card.lines = words }
     }
 
     // MARK: Selection
@@ -368,27 +379,59 @@ final class TouchPDFView: PDFView {
 
     // MARK: Taps
 
-    override func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard recognizer === tap else {
-            // A tap on a mark would bring up PDFKit's own menu too, to change or remove what is only a drawing of the highlight.
-            if recognizer is UITapGestureRecognizer, selectedSpans.isEmpty, mark(at: touch.location(in: self)) != nil { return false }
-            return super.gestureRecognizer(recognizer, shouldReceive: touch)
-        }
-        // A tap that drops a selection does nothing else.
-        hadSelection = !selectedSpans.isEmpty
-        return true
-    }
+    /// PDFKit's own recognizers ask the view, and its answers have changed from one system to the next. So the view answers nothing
+    /// itself, and our tap asks this instead.
+    private final class TapRules: NSObject, UIGestureRecognizerDelegate {
+        weak var view: TouchPDFView?
+        /// On a mark or a citation. PDFKit would bring up its menu to change or remove the drawing of the one, and go to the
+        /// references from the other.
+        private var isOurs = false
 
-    override func gestureRecognizer(_ recognizer: UIGestureRecognizer,
-                                    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        recognizer === tap || super.gestureRecognizer(recognizer, shouldRecognizeSimultaneouslyWith: other)
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view else { return false }
+            // A tap that drops a selection does nothing else.
+            view.hadSelection = !view.selectedSpans.isEmpty
+            let point = touch.location(in: view)
+            isOurs = !view.hadSelection && (view.citation(at: point) != nil || view.mark(at: point) != nil)
+            return true
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            isOurs && other is UITapGestureRecognizer && other.view === view
+        }
     }
 
     @objc private func tapped() {
         let point = tap.location(in: self)
         // A long press on marked words selects them, and ends as a tap.
-        let id = hadSelection || !selectedSpans.isEmpty ? nil : mark(at: point)
-        if let id { reader?.openNote(id) } else { reader?.closeNote(save: true) }
+        guard !hadSelection, selectedSpans.isEmpty else {
+            reader?.closeNote(save: true)
+            return
+        }
+        if let citation = citation(at: point) {
+            reader?.open(citation)
+        } else if let id = mark(at: point) {
+            reader?.openNote(id)
+        } else {
+            if link(at: point) != nil { reader?.followedLink() }
+            reader?.closeNote(save: true)
+        }
+    }
+
+    /// The one under the finger, or the nearest within its reach where there is nothing else to tap.
+    private func citation(at point: CGPoint) -> Citation? {
+        if let link = link(at: point) { return reader?.citation(of: link) }
+        guard mark(at: point) == nil, let page = page(for: point, nearest: false) else { return nil }
+        let near = page.annotations.compactMap { link -> (link: PDFAnnotation, distance: CGFloat)? in
+            guard link.isLinkWithin else { return nil }
+            let box = convert(link.bounds, from: page)
+            guard box.insetBy(dx: min(0, (box.width - 44) / 2), dy: min(0, (box.height - 44) / 2)).contains(point) else { return nil }
+            return (link, hypot(box.midX - point.x, box.midY - point.y))
+        }
+        return near.min { $0.distance < $1.distance }.flatMap { reader?.citation(of: $0.link) }
     }
 
     private func mark(at point: CGPoint) -> PDFReader.Mark.ID? { beside.note(at: point) ?? dot(near: point) ?? markID(at: point) }

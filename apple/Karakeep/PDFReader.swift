@@ -43,17 +43,25 @@ final class PDFReader: HighlightKeeper {
         didSet {
             // Others than those explained: those the view may tell of once more before it drops them.
             if explainer.isOpen, !selection.isEmpty, selection != explainer.spans { explainer.close() }
+            if lookup.isOpen, !selection.isEmpty { lookup.close() }
         }
     }
     @ObservationIgnored private(set) lazy var explainer = Explainer(reader: self, model: model)
+    @ObservationIgnored private(set) lazy var lookup = CitationLookup(reader: self, finder: finder, model: model)
+    /// Never more than one.
+    var openCard: (any WordsCard)? { explainer.isOpen ? explainer : lookup.isOpen ? lookup : nil }
 
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var index: Task<PDFText, Never>?
     @ObservationIgnored private let model: any ExplainModel
+    @ObservationIgnored private let finder: any CitedPaperFinding
+    @ObservationIgnored private var citations: PDFCitations?
 
-    init(file: PDFFile, library: Library, explaining model: any ExplainModel = Explaining.model) {
+    init(file: PDFFile, library: Library, explaining model: any ExplainModel = Explaining.model,
+         finding finder: any CitedPaperFinding = CitedPaperFinder.shared) {
         self.file = file
         self.model = model
+        self.finder = finder
         super.init(bookmarkID: file.bookmarkID, library: library)
     }
 
@@ -91,6 +99,7 @@ final class PDFReader: HighlightKeeper {
             return
         }
         self.document = document
+        citations = PDFCitations(document)
         phase = .ready
         let index = Task.detached(priority: .userInitiated) { PDFText(pages: Self.pageText(data)) }
         self.index = index
@@ -126,9 +135,12 @@ final class PDFReader: HighlightKeeper {
     func close() {
         stopReading()
         explainer.close()
+        lookup.close()
+        wayBack = nil
         loading?.cancel()
         phase = .idle
         document = nil
+        citations = nil
         selection = []
     }
 
@@ -152,24 +164,82 @@ final class PDFReader: HighlightKeeper {
         if note { openNote(id) }
     }
 
-    /// Clicking away, or anything else that closes a note, closes an explanation too.
+    /// Clicking away, or anything else that closes a note, closes the card there is too.
     override func closeNote(save: Bool) {
         super.closeNote(save: save)
         explainer.close()
+        lookup.close()
     }
+
+    // MARK: Going to a place
+
+    /// A place to be shown. The number tells one time from the next.
+    struct Sight: Equatable {
+        enum Place: Equatable {
+            /// These flash for a moment.
+            case words([PageSpan])
+            case destination(Destination)
+        }
+        let number: Int
+        let place: Place
+    }
+    private(set) var sight: Sight?
+    /// The citation that the references were shown from, until another place is gone to.
+    private(set) var wayBack: [PageSpan]?
+
+    private func go(to place: Sight.Place) {
+        sight = Sight(number: (sight?.number ?? 0) + 1, place: place)
+        wayBack = nil
+    }
+
+    override func takeJump() {
+        super.takeJump()
+        if soughtID != nil { wayBack = nil }
+    }
+
+    /// Another link within the file was pressed, which PDFKit sees to.
+    func followedLink() { wayBack = nil }
+
+    func goBack() {
+        guard let wayBack else { return }
+        closeNote(save: true)
+        go(to: .words(wayBack))
+    }
+
+    // MARK: Citations
+
+    /// Nil for a link to anything else.
+    func citation(of link: PDFAnnotation) -> Citation? { citations?.citation(for: link) }
+
+    func open(_ citation: Citation) {
+        closeNote(save: true)
+        selection = []
+        dropSelection()
+        lookup.open(citation)
+    }
+
+    /// As a press on the link did before it had a card.
+    func showInReferences() {
+        guard let citation = lookup.citation else { return }
+        lookup.close()
+        go(to: .destination(citation.destination))
+        wayBack = citation.spans
+    }
+
+    /// The paper's title, the citation with what is around it and the reference. Nothing else leaves the app for Gemini.
+    func citationRequest(for citation: Citation, in text: PDFText) -> CitationRequest? {
+        guard let words = text.quote(citation.spans)?.text else { return nil }
+        let around = text.surroundings(of: citation.spans, characters: 2000)
+        return CitationRequest(title: title, before: around.before, words: words, after: around.after, reference: citation.reference)
+    }
+
+    private var title: String? { library.bookmarks.first { $0.id == bookmarkID }?.displayTitle }
 
     // MARK: Explaining
 
-    /// Words to be shown for a moment. The number tells one time from the next.
-    struct Sight: Equatable {
-        let number: Int
-        let spans: [PageSpan]
-    }
-    private(set) var sight: Sight?
-
     func show(_ source: Explainer.Source) {
         explainer.close()
-        sight = Sight(number: (sight?.number ?? 0) + 1, spans: source.spans)
+        go(to: .words(source.spans))
     }
 
     var canExplain: Bool { document != nil && canHighlight }
@@ -196,7 +266,7 @@ final class PDFReader: HighlightKeeper {
             picture = Explainer.picture(of: area, on: page)
         }
         return ExplainRequest(selection: selection, before: around.before, after: around.after,
-                              title: library.bookmarks.first { $0.id == bookmarkID }?.displayTitle,
+                              title: title,
                               abstract: text.abstract, picture: picture)
     }
 

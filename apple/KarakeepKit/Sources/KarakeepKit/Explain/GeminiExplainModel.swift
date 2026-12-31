@@ -25,7 +25,20 @@ public struct GeminiExplainModel: ExplainModel {
     public func explain(_ request: ExplainRequest, style: ExplainStyle) async throws(ExplainError) -> Explanation {
         guard let request = request.trimmed(toCharacters: Self.limit) else { throw .tooLong }
         let prompt = ExplainPrompt(request, style: style)
-        guard let body = try? JSONEncoder().encode(Body(prompt.text, picture: request.picture)) else { throw .failed }
+        let answer = try await ask(prompt.text, as: ExplainPrompt.instructions, picture: request.picture,
+                                   for: ["explanation": "string", "source": "integer"], Answer.self)
+        guard let explanation = answer.explanation.worded else { throw .failed }
+        return Explanation(text: explanation, quote: prompt.source(answer.source))
+    }
+
+    public func reason(for citation: CitationRequest) async throws(ExplainError) -> String? {
+        struct Reason: Decodable { let use: String }
+        return try await ask(CitationPrompt(citation).text, as: CitationPrompt.instructions, for: ["use": "string"], Reason.self).use.worded
+    }
+
+    private func ask<T: Decodable>(_ text: String, as instructions: String, picture: Data? = nil, for fields: [String: String],
+                                   _ type: T.Type) async throws(ExplainError) -> T {
+        guard let body = try? JSONEncoder().encode(Body(text, instructions: instructions, picture: picture, fields: fields)) else { throw .failed }
         var post = URLRequest(url: URL(string: Self.model.absoluteString + ":generateContent")!)
         post.httpMethod = "POST"
         post.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -39,10 +52,9 @@ public struct GeminiExplainModel: ExplainModel {
         case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII": throw .declined
         default: throw .failed
         }
-        let text = candidate.content?.parts?.compactMap(\.text).joined() ?? ""
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: Data(text.utf8)),
-              let explanation = answer.explanation.worded else { throw .failed }
-        return Explanation(text: explanation, quote: prompt.source(answer.source))
+        let answer = candidate.content?.parts?.compactMap(\.text).joined() ?? ""
+        guard let answer = try? JSONDecoder().decode(T.self, from: Data(answer.utf8)) else { throw .failed }
+        return answer
     }
 
     /// Whether Gemini takes the key. Nothing else is sent.
@@ -81,20 +93,23 @@ private struct Body: Encodable {
         struct Schema: Encodable {
             struct Kind: Encodable { let type: String }
             let type = "object"
-            let properties = ["explanation": Kind(type: "string"), "source": Kind(type: "integer")]
-            let required = ["explanation", "source"]
+            let properties: [String: Kind]
+            let required: [String]
         }
         let responseMimeType = "application/json"
-        let responseJsonSchema = Schema()
+        let responseJsonSchema: Schema
         let thinkingConfig = Thinking()
         let maxOutputTokens = 4000
     }
 
-    let systemInstruction = Content(parts: [Part(text: ExplainPrompt.instructions)])
+    let systemInstruction: Content
     let contents: [Content]
-    let generationConfig = Configuration()
+    let generationConfig: Configuration
 
-    init(_ text: String, picture: Data?) {
+    /// `fields` are what the answer has, each with its type.
+    init(_ text: String, instructions: String, picture: Data?, fields: [String: String]) {
+        systemInstruction = Content(parts: [Part(text: instructions)])
+        generationConfig = Configuration(responseJsonSchema: .init(properties: fields.mapValues { .init(type: $0) }, required: fields.keys.sorted()))
         contents = [Content(role: "user", parts: [Part(text: text)] + (picture.map { [Part(inlineData: .init(data: $0))] } ?? []))]
     }
 }

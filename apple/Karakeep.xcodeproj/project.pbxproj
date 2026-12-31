@@ -371,7 +371,6 @@
 				"INFOPLIST_FILE[sdk=iphone*]" = "Karakeep-iOS-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Karakeep;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",
@@ -411,7 +410,6 @@
 				"INFOPLIST_FILE[sdk=iphone*]" = "Karakeep-iOS-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Karakeep;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = (
 					"$(inherited)",

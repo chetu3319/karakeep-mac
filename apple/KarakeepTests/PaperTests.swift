@@ -56,7 +56,7 @@ private func link(_ address: String, title: String? = nil) -> Bookmark {
         let reader = PDFReader(file: file, library: library)
         reader.load()
         for _ in 0..<100 where reader.phase != .ready { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(reader.phase == .ready && reader.document?.pageCount == 2)
+        #expect(reader.phase == .ready && reader.document?.pageCount == PreviewPDF.pages.count)
     }
 
     @Test func withoutArxivTheReaderSaysSo() async throws {

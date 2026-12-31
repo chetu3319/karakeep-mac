@@ -19,6 +19,21 @@ final class StandInExplainer: ExplainModel, @unchecked Sendable {
     func release() { lock.withLock { holding = false } }
     func reply(_ answer: @escaping @Sendable (ExplainStyle) -> Result<Explanation, ExplainError>) { lock.withLock { self.answer = answer } }
 
+    private var _citations: [CitationRequest] = []
+    private var holdingReasons = false
+    private var reason: Result<String?, ExplainError> = .success(nil)
+
+    var citations: [CitationRequest] { lock.withLock { _citations } }
+    func holdReasons() { lock.withLock { holdingReasons = true } }
+    func releaseReasons() { lock.withLock { holdingReasons = false } }
+    func reply(reason: String?, error: ExplainError? = nil) { lock.withLock { self.reason = error.map { .failure($0) } ?? .success(reason) } }
+
+    func reason(for citation: CitationRequest) async throws(ExplainError) -> String? {
+        let reason = lock.withLock { _citations.append(citation); return self.reason }
+        while lock.withLock({ holdingReasons }) { await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value }
+        return try reason.get()
+    }
+
     func explain(_ request: ExplainRequest, style: ExplainStyle) async throws(ExplainError) -> Explanation {
         // What was to be answered when it was asked.
         let answer = lock.withLock { _asked.append((request, style)); return self.answer }
