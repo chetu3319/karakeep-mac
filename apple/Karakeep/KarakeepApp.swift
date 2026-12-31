@@ -6,7 +6,8 @@ struct KarakeepApp: App {
     @State private var session = Self.makeSession()
 
     /// A debug build started with `-sampleLibrary` shows the invented preview bookmarks and contacts nothing.
-    /// `-sampleCount 130` adds plain ones up to that many.
+    /// `-sampleCount 130` adds plain ones up to that many, and
+    /// `-sampleDelay 300` makes the stand-in server take that many milliseconds.
     nonisolated static let usesSampleLibrary: Bool = {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-sampleLibrary")
@@ -20,9 +21,12 @@ struct KarakeepApp: App {
         #if DEBUG
         if usesSampleLibrary {
             let count = UserDefaults.standard.integer(forKey: "sampleCount")
-            return PreviewSession.make(signedIn: true, bookmarks: PreviewBookmarks.many(count))
+            let delay = Duration.milliseconds(UserDefaults.standard.integer(forKey: "sampleDelay"))
+            return PreviewSession.make(signedIn: true, bookmarks: PreviewBookmarks.many(count), delay: delay)
         }
         #endif
+        // The hosted tests must not open the saved library.
+        if isHostingTests { return Session(store: InMemoryCredentialStore()) }
         return Session(store: store)
     }
 

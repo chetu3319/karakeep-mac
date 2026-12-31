@@ -416,3 +416,92 @@ private struct BrokenStore: CredentialStore {
         #expect(await revoked(api) == ["key1"])
     }
 }
+
+/// Opening the app again: the library is there at once, and the key is checked alongside.
+@MainActor
+@Suite struct SessionReopenTests {
+    /// Signed in once, then opened again.
+    private func reopened(_ api: StubAPI) async throws -> (Session, InMemoryCredentialStore, UserDefaults) {
+        let (first, store, defaults) = try seeded(api: StubAPI(.success(alice)))
+        await first.restore()
+        return (makeSession(api: api, store: store, defaults: defaults), store, defaults)
+    }
+
+    @Test func isSignedInBeforeTheServerAnswers() async throws {
+        let api = StubAPI(.success(User(id: "u1", name: "Alice B")))
+        api.holdNextCall()
+        let (session, _, _) = try await reopened(api)
+        #expect(session.state == .signedIn(alice))
+        #expect(session.client != nil)
+        let task = Task { await session.restore() }
+        await api.waitUntilCalled()
+        #expect(session.state == .signedIn(alice))
+        api.release()
+        await task.value
+        #expect(session.state == .signedIn(User(id: "u1", name: "Alice B")))
+    }
+
+    @Test func aRefusedKeyIsDeletedAndTheUserForgotten() async throws {
+        let (session, store, defaults) = try await reopened(StubAPI(.failure(.unauthorized)))
+        await session.restore()
+        #expect(session.state == .failed(.unauthorized))
+        #expect(session.client == nil && !session.hasSavedKey)
+        #expect(defaults.object(forKey: "savedUser") == nil)
+        #expect(makeSession(store: store, defaults: defaults).state == .signedOut)
+    }
+
+    @Test func anUnreachableServerSaysSo() async throws {
+        let (session, _, _) = try await reopened(StubAPI(.failure(.unreachable)))
+        await session.restore()
+        #expect(session.state == .failed(.unreachable))
+        #expect(session.client == nil && session.hasSavedKey)
+    }
+
+    @Test func signingOutForgetsTheUser() async throws {
+        let (session, store, defaults) = try await reopened(StubAPI(.success(alice)))
+        session.signOut()
+        #expect(defaults.object(forKey: "savedUser") == nil)
+        #expect(makeSession(store: store, defaults: defaults).state == .signedOut)
+    }
+
+    @Test(arguments: [Result<User, KarakeepError>.success(alice), .failure(.unauthorized), .failure(.unreachable)])
+    func anAnswerAfterSigningOutChangesNothing(_ answer: Result<User, KarakeepError>) async throws {
+        let api = StubAPI(answer)
+        api.holdNextCall()
+        let (session, store, defaults) = try await reopened(api)
+        let task = Task { await session.restore() }
+        await api.waitUntilCalled()
+        session.signOut()
+        try store.save(key: "kk-next", for: ServerAddress.parse(host))
+        api.release()
+        await task.value
+        #expect(session.state == .signedOut && session.client == nil)
+        #expect(defaults.object(forKey: "savedUser") == nil)
+        #expect(try store.key(for: ServerAddress.parse(host)) == "kk-next")
+    }
+
+    @Test func anotherAccountReplacesTheUser() async throws {
+        let bob = User(id: "u2", name: "Bob", email: "bob@example.com")
+        let (session, store, defaults) = try await reopened(StubAPI(.success(bob)))
+        await session.signIn(address: "https://other.example.ts.net", apiKey: "kk-new")
+        #expect(makeSession(store: store, defaults: defaults).state == .signedIn(bob))
+    }
+
+    @Test func aUserWithoutAKeyIsSignedOut() async throws {
+        let (_, store, defaults) = try await reopened(StubAPI(.success(alice)))
+        try store.deleteKey(for: ServerAddress.parse(host))
+        #expect(makeSession(store: store, defaults: defaults).state == .signedOut)
+    }
+
+    @Test func aCancelledCheckKeepsTheLibrary() async throws {
+        let api = StubAPI(.failure(.unreachable))
+        api.holdNextCall()
+        let (session, _, _) = try await reopened(api)
+        let task = Task { await session.restore() }
+        await api.waitUntilCalled()
+        task.cancel()
+        api.release()
+        await task.value
+        #expect(session.state == .signedIn(alice) && session.client != nil)
+    }
+}

@@ -22,6 +22,8 @@ struct PreviewAPI: KarakeepAPI {
     var libraryError: KarakeepError?
     /// Fails every page but the first.
     var moreError: KarakeepError?
+    /// How long the calls made at launch take.
+    var delay = Duration.zero
 
     /// Any id starting "picture" is a drawn picture, and "page" is the first page of the PDF; there are no others.
     func assetData(id: String) async throws(KarakeepError) -> Data {
@@ -180,6 +182,7 @@ struct PreviewAPI: KarakeepAPI {
     }
 
     func me() async throws(KarakeepError) -> User {
+        try? await Task.sleep(for: delay)
         switch result {
         case .success(let user): return user
         case .failure(let error): throw error
@@ -187,6 +190,7 @@ struct PreviewAPI: KarakeepAPI {
     }
 
     func stats() async throws(KarakeepError) -> UserStats {
+        try? await Task.sleep(for: delay)
         if let libraryError { throw libraryError }
         return UserStats(numBookmarks: allBookmarks.count, numFavorites: allBookmarks.count(where: \.favourited),
                          numArchived: allBookmarks.count(where: \.archived),
@@ -194,6 +198,7 @@ struct PreviewAPI: KarakeepAPI {
     }
 
     func bookmarks(cursor: String?, limit: Int, archived: Bool?, favourited: Bool?) async throws(KarakeepError) -> Page<Bookmark> {
+        try? await Task.sleep(for: delay)
         if let libraryError { throw libraryError }
         var some = self
         some.bookmarks = bookmarks.filter { $0.archived == archived ?? $0.archived && $0.favourited == favourited ?? $0.favourited }
@@ -220,11 +225,13 @@ struct PreviewAPI: KarakeepAPI {
     }
 
     func lists() async throws(KarakeepError) -> [BookmarkList] {
+        try? await Task.sleep(for: delay)
         if let libraryError { throw libraryError }
         return PreviewSidebar.lists
     }
 
     func tags() async throws(KarakeepError) -> [Tag] {
+        try? await Task.sleep(for: delay)
         if let libraryError { throw libraryError }
         return PreviewSidebar.tags
     }
@@ -429,7 +436,8 @@ enum PreviewSession {
     static let user = User(id: "od9g41x", name: "Chaitanya Shah", email: "chait@example.com")
     static let address = "https://karakeep.example.ts.net"
 
-    static func make(signedIn: Bool = false, error: KarakeepError? = nil, bookmarks: [Bookmark] = PreviewBookmarks.all) -> Session {
+    static func make(signedIn: Bool = false, error: KarakeepError? = nil, bookmarks: [Bookmark] = PreviewBookmarks.all,
+                     delay: Duration = .zero) -> Session {
         let defaults = UserDefaults(suiteName: "karakeep.preview")!
         defaults.removePersistentDomain(forName: "karakeep.preview")
         let store = InMemoryCredentialStore()
@@ -437,8 +445,9 @@ enum PreviewSession {
         if signedIn || error != nil, let parsed = try? ServerAddress.parse(address) {
             try? store.save(key: "preview", for: parsed)
             defaults.set(parsed.string, forKey: "serverAddress")
+            if signedIn { defaults.set(["id": user.id, "name": user.displayName], forKey: "savedUser") }
         }
-        return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result, bookmarks: bookmarks) },
+        return Session(store: store, defaults: defaults, makeClient: { _, _ in PreviewAPI(result: result, bookmarks: bookmarks, delay: delay) },
                        issueKey: { _, _, _ throws(KarakeepError) in IssuedKey(id: "preview", key: "preview") })
     }
 }
