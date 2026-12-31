@@ -5,6 +5,7 @@ import SwiftUI
 struct LibraryView: View {
     let library: Library
     @State private var addingBookmark = false
+    @State private var onScreen = PageOnScreen()
     @State private var columns = NavigationSplitViewVisibility.automatic
     #if os(macOS)
     @State private var isPageExpanded = false
@@ -14,7 +15,6 @@ struct LibraryView: View {
     /// Measured, as `columns` is only `automatic` until the first change.
     @State private var showsSidebar = false
     @State private var isWide = true
-    @State private var onScreen = PageOnScreen()
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// One column at a time, each with its own bar.
     private var isNarrow: Bool { sizeClass == .compact }
@@ -67,13 +67,13 @@ struct LibraryView: View {
                     .accessibilityHidden(isCovered)
             }
         }
-        .environment(onScreen)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         #endif
         #if os(macOS)
         // Any narrower, and the page's buttons push + away from the list's edge.
         .frame(minWidth: 800, minHeight: 400)
         #endif
+        .environment(onScreen)
         // The system reopens the app as it was left, but with no bookmark chosen: an empty window.
         .onChange(of: isExpanded.wrappedValue && library.selectedBookmark == nil, initial: true) {
             if $1 { isExpanded.wrappedValue = false }

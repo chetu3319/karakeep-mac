@@ -47,6 +47,24 @@ final class Finger: UITouch {
         let waits = theirs.filter { $0 is UITapGestureRecognizer }.map { ours.delegate?.gestureRecognizer?(ours, shouldBeRequiredToFailBy: $0) ?? false }
         check("PDFKit's taps \(isOurs ? "wait for ours" : "are its own") \(what)", !waits.isEmpty && waits.allSatisfy { $0 == isOurs })
     }
+
+    // A section goes to the top, and there is a way back to the very place.
+    while reader.contents.sections.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+    view.go(to: Destination(page: 0, x: nil, y: 500))
+    view.layoutIfNeeded()
+    let old = reader.placeAtTop()!
+    let section = reader.contents.sections.first { $0.title == "Keeping paper" }!
+    reader.contents.go(to: section)
+    view.look(at: reader.sight)
+    let (titlePage, title) = view.lines(of: section.words)[0]
+    check("a section's title is at the top of the pane", abs(view.convert(title, from: titlePage).minY - PDFReader.headingGap) < 2)
+    reader.contents.open()
+    check("it is where the reader is", reader.contents.hereID == section.id)
+    reader.contents.close()
+    reader.goBack()
+    view.look(at: reader.sight)
+    let back = reader.placeAtTop()!
+    check("back is where they were", back.page == old.page && abs(back.y - old.y) < 2)
     exit(0)
 }
 

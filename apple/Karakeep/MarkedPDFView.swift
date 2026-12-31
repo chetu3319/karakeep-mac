@@ -6,7 +6,7 @@ import SwiftUI
 
 /// `PDFView` with the reader's marks on it, telling the reader what is selected and clicked, and where.
 final class MarkedPDFView: PDFView {
-    private weak var reader: PDFReader?
+    private(set) weak var reader: PDFReader?
     private var drawn: [PDFReader.Mark.ID: (look: MarkAnnotation.Look, spans: [PageSpan], lines: [MarkAnnotation], extras: [PDFAnnotation])] = [:]
     private var selectionsUsed = 0
     private var held: (spans: [PageSpan], isAI: Bool, tints: [CardWords]) = ([], false, [])

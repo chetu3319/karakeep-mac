@@ -23,6 +23,7 @@ struct DetailView: View {
     /// What is loaded, on screen or behind Details.
     @State private var opened: Reading?
     @State private var shelf = ReaderShelf()
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
 
     var body: some View {
         Group {
@@ -76,6 +77,7 @@ struct DetailView: View {
         .toolbar {
             #if os(iOS)
             if let reading = library.selectedBookmark.flatMap(Reading.init), !hasControlsOver {
+                if tab == .web, let contents = onScreen?.contents { ToolbarItem(placement: .primaryAction) { ContentsButton(contents: contents) } }
                 if tab == .web { ToolbarItem(placement: .primaryAction) { ReadingMenu(reading: reading, library: library) } }
                 ToolbarItem(placement: .primaryAction) { DetailTabPicker(tab: $tab, reading: reading) }
                     // The picker has a container of its own, and the toolbar's would show round it.
@@ -90,6 +92,9 @@ struct DetailView: View {
             if let reading = library.selectedBookmark.flatMap(Reading.init) {
                 // At the window's end, beside the search field, where they stay while the panes open and close (`PaneFolder`).
                 ToolbarSpacer(.flexible, placement: .primaryAction)
+                if tab == .web, let contents = onScreen?.contents {
+                    ToolbarItem(placement: .primaryAction) { ContentsButton(contents: contents) }
+                }
                 if tab == .web || isExpanded.wrappedValue {
                     ToolbarItem(placement: .primaryAction) { ExpandButton(isExpanded: isExpanded) }
                 }
@@ -111,11 +116,13 @@ struct ReadingControls: View {
     let library: Library
     @Binding var isExpanded: Bool
     @AppStorage(DetailTab.storageKey) private var tab = DetailTab.details
+    @Environment(PageOnScreen.self) private var onScreen: PageOnScreen?
 
     var body: some View {
         if let reading = library.selectedBookmark.flatMap(Reading.init) {
             HStack(spacing: Metrics.space2) {
                 Group {
+                    if tab == .web, let contents = onScreen?.contents { ContentsButton(contents: contents) }
                     if tab == .web { ReadingMenu(reading: reading, library: library) }
                     // For the page or file. Once expanded it stays beside Details as well, as the way back.
                     if tab == .web || isExpanded { ExpandButton(isExpanded: $isExpanded) }

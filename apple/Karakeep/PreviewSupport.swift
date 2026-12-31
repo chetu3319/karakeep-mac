@@ -90,7 +90,7 @@ struct PreviewAPI: KarakeepAPI {
 
     func pdfData(id: String) async throws(KarakeepError) -> Data {
         guard id == "a1" else { throw .server(status: 404) }
-        return PreviewPDF.data(PreviewPDF.pages)
+        return PreviewPDF.sample
     }
 
     // Highlight writes succeed and are forgotten.
@@ -372,7 +372,26 @@ enum PreviewPDF {
             + "[3] Cy Harrow. What paper sounds like, an invented reference that nobody has online. 1987.",
     ]
 
-    static func data(_ pages: [String]) -> Data {
+    /// With titles over its parts, and an outline.
+    static var sample: Data {
+        data(pages.map { $0.replacing("\nWeight is", with: "\nWeight\n\nWeight is").replacing("\nMaps are", with: "\nMaps\n\nMaps are") },
+             outline: outline)
+    }
+
+    /// Each entry leads to its page. Core Graphics can't say where on it, so the app finds the title there.
+    private static let outline: [Entry] = [
+        Entry(title: "A field guide to paper", page: 0, parts: [Entry(title: "Weight", page: 0)]),
+        Entry(title: "Keeping paper", page: 1, parts: [Entry(title: "Maps", page: 1)]),
+        Entry(title: "References", page: 2),
+    ]
+
+    struct Entry: Sendable {
+        let title: String
+        let page: Int
+        var parts: [Entry] = []
+    }
+
+    static func data(_ pages: [String], outline: [Entry] = []) -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 480, height: 640)
         guard let consumer = CGDataConsumer(data: data),
@@ -388,6 +407,10 @@ enum PreviewPDF {
             cite(page, frame, in: context, isList: page.hasPrefix("References"))
             context.endPDFPage()
         }
+        func outlined(_ entry: Entry) -> [CFString: Any] {
+            [kCGPDFOutlineTitle: entry.title, kCGPDFOutlineDestination: entry.page + 1, kCGPDFOutlineChildren: entry.parts.map(outlined)]
+        }
+        if !outline.isEmpty { CGPDFContextSetOutline(context, [kCGPDFOutlineChildren: outline.map(outlined)] as CFDictionary) }
         context.closePDF()
         return data as Data
     }

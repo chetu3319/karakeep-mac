@@ -46,6 +46,9 @@ final class ContentsList {
         if phase != .ready { ask() }
     }
 
+    /// So that the pages show round the list.
+    var mostHeight: CGFloat { max(240, 0.7 * (reader?.paneHeight() ?? 0)) }
+
     func close() {
         if isOpen { isOpen = false }
     }
