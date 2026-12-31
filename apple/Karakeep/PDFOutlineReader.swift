@@ -32,26 +32,40 @@ enum PDFOutlineReader {
         let pages = leading.compactMap(\.place?.page)
         guard leading.count >= 3, leading.count * 5 >= entries.count * 4, zip(pages, pages.dropFirst()).allSatisfy({ $0 <= $1 }),
               document.pageCount == 1 || Set(pages).count > 1 else { return [] }
-        var lines: [Int: [TextLine]] = [:]
-        func onPage(_ number: Int) -> [TextLine] {
-            if let known = lines[number] { return known }
-            let new = document.page(at: number).map { PDFLines.lines(of: $0, number: number) } ?? []
-            lines[number] = new
+        var pages: [Int: PageLines] = [:]
+        func onPage(_ number: Int) -> PageLines {
+            if let known = pages[number] { return known }
+            let new = PageLines(document.page(at: number).map { PDFLines.lines(of: $0, number: number) } ?? [])
+            pages[number] = new
             return new
         }
         return leading.compactMap { entry in
             guard let place = entry.place else { return nil }
             // A place at the foot of a page may be meant for the top of the next.
             let found = printed(entry.title, near: place, in: onPage(place.page)) ?? printed(entry.title, near: nil, in: onPage(place.page + 1))
-            let lines = found ?? numbered(entry.title, under: place, in: onPage(place.page))
+            let lines = found ?? numbered(entry.title, under: place, in: onPage(place.page).lines)
             guard let first = lines?.first else {
-                return Heading(level: entry.level, title: entry.title, place: place, words: under(place, in: onPage(place.page)))
+                return Heading(level: entry.level, title: entry.title, place: place, words: under(place, in: onPage(place.page).lines))
             }
             // Mathematics is often lost in an outline, and sometimes on the page.
             let shown = Headings.clean(lines?.map(\.text).joined(separator: " ") ?? "")
             return Heading(level: entry.level, title: found == nil && letters(shown).count > letters(entry.title).count ? shown : entry.title,
                            place: Destination(page: first.page, x: first.box.minX, y: first.box.maxY),
                            words: lines?.map { PageSpan(page: $0.page, range: $0.range) } ?? [])
+        }
+    }
+
+    /// A page's lines, and what titles are compared with. Every title on the page is compared with all of them.
+    private struct PageLines {
+        let lines: [TextLine]
+        let letters: [String]
+        /// Without the line's number.
+        let unnumbered: [String]
+
+        nonisolated init(_ lines: [TextLine]) {
+            self.lines = lines
+            letters = lines.map { PDFOutlineReader.letters($0.text) }
+            unnumbered = lines.map { PDFOutlineReader.letters(PDFOutlineReader.unnumbered($0.text)) }
         }
     }
 
@@ -72,18 +86,19 @@ enum PDFOutlineReader {
     }
 
     /// The lines that have the title, with or without its number, nearest to the place.
-    private nonisolated static func printed(_ title: String, near place: Destination?, in lines: [TextLine]) -> [TextLine]? {
+    private nonisolated static func printed(_ title: String, near place: Destination?, in page: PageLines) -> [TextLine]? {
+        let lines = page.lines
         let wanted = letters(title)
         guard wanted.count >= 3 else { return nil }
         var best: (lines: [TextLine], distance: Double)?
         for index in lines.indices {
             var there = "", end = index
             while end < lines.count, end < index + 4, there.count < wanted.count {
-                there += letters(lines[end].text)
+                there += page.letters[end]
                 end += 1
             }
             // "1Introduction" and "Introduction", either way round.
-            guard [there, String(there.drop { $0.isNumber }), letters(unnumbered(lines[index].text)) + there.dropFirst(letters(lines[index].text).count)].contains(where: { $0.hasPrefix(wanted) && $0.count <= wanted.count + 3 })
+            guard [there, String(there.drop { $0.isNumber }), page.unnumbered[index] + there.dropFirst(page.letters[index].count)].contains(where: { $0.hasPrefix(wanted) && $0.count <= wanted.count + 3 })
                     || there == String(wanted.drop { $0.isNumber }) else { continue }
             let line = lines[index]
             let across = place?.x.map { abs($0 - line.box.minX) > 150 ? 1000.0 : 0 } ?? 0
