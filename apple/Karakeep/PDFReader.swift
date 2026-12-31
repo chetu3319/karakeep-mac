@@ -114,7 +114,8 @@ final class PDFReader: HighlightKeeper {
             guard self.index == index else { return }
             self.text = text
             await placeMarks()
-            guard self.index == index else { return }
+            // Closed meanwhile, or opened anew.
+            guard self.document === document else { return }
             await contents.find(in: data, text: text)
         }
     }
@@ -149,7 +150,6 @@ final class PDFReader: HighlightKeeper {
         contents.clear()
         wayBack = nil
         loading?.cancel()
-        index = nil
         phase = .idle
         document = nil
         citations = nil
