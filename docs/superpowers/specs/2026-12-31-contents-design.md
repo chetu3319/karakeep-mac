@@ -15,6 +15,7 @@ A paper is read in the order that suits the question, not from page 1. The list 
 - **You are here:** the section at the top of the pane is marked, and the list opens scrolled to it.
 - **A press on a row** goes to that heading, which flashes. Back to page N appears, as after Show in references.
 - **Kept:** the lines are kept on the device, by the file's contents, so the second opening asks nothing. Remove key in Settings doesn't remove them; signing out does.
+- Since then the lines are also shared between devices: `2026-12-31-shared-lines-design.md`.
 - Nothing is asked before Contents is opened. Without a key: titles only, and at the foot "Add your Gemini key to see a line on each section." + Add key.
 
 ## Finding the sections
