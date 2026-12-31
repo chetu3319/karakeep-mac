@@ -45,6 +45,7 @@ final class TouchPDFView: PDFView {
     private var settling: Task<Void, Never>?
     private var hadSelection = false
     private var isOnDark = false
+    private let tapRules = TapRules()
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
     /// The pages as they are in the file, whatever the theme.
     var originalColors = false {
@@ -65,7 +66,8 @@ final class TouchPDFView: PDFView {
         for layer in Array(colorLayers.values) + [heldLayer, flashLayer, pendingLayer] { dots.layer.addSublayer(layer) }
         dots.addSubview(beside)
         place.resized = { [weak self] in self?.arrange() }
-        tap.delegate = self
+        tapRules.view = self
+        tap.delegate = tapRules
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
@@ -377,24 +379,29 @@ final class TouchPDFView: PDFView {
 
     // MARK: Taps
 
-    override func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard recognizer === tap else {
-            // A tap on a mark would bring up PDFKit's own menu too, to change or remove what is only a drawing of the highlight.
-            // And one on a citation would go to the references.
-            if recognizer is UITapGestureRecognizer, selectedSpans.isEmpty {
-                let point = touch.location(in: self)
-                if citation(at: point) != nil || mark(at: point) != nil { return false }
-            }
-            return super.gestureRecognizer(recognizer, shouldReceive: touch)
-        }
-        // A tap that drops a selection does nothing else.
-        hadSelection = !selectedSpans.isEmpty
-        return true
-    }
+    /// PDFKit's own recognizers ask the view, and its answers have changed from one system to the next. So the view answers nothing
+    /// itself, and our tap asks this instead.
+    private final class TapRules: NSObject, UIGestureRecognizerDelegate {
+        weak var view: TouchPDFView?
+        /// On a mark or a citation. PDFKit would bring up its menu to change or remove the drawing of the one, and go to the
+        /// references from the other.
+        private var isOurs = false
 
-    override func gestureRecognizer(_ recognizer: UIGestureRecognizer,
-                                    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        recognizer === tap || super.gestureRecognizer(recognizer, shouldRecognizeSimultaneouslyWith: other)
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view else { return false }
+            // A tap that drops a selection does nothing else.
+            view.hadSelection = !view.selectedSpans.isEmpty
+            let point = touch.location(in: view)
+            isOurs = !view.hadSelection && (view.citation(at: point) != nil || view.mark(at: point) != nil)
+            return true
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            isOurs && other is UITapGestureRecognizer && other.view === view
+        }
     }
 
     @objc private func tapped() {

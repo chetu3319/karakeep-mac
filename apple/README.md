@@ -67,6 +67,11 @@ small site on this Mac, and is skipped unless that is running:
     TEST_RUNNER_WEB_TAB_SITE_PORT=59997 xcodebuild test -project Karakeep.xcodeproj \
       -scheme Karakeep -destination 'platform=macOS' -only-testing:KarakeepTests/LiveSiteTests
 
+The iPad's PDF view has a check of its own, which runs it on this Mac's PDFKit, as that can be newer than any simulator's. Run it
+after changing its gestures, and after an update of macOS:
+
+    scripts/touch-pdf-check.sh
+
 ## Adding a bookmark
 
 Use **+** over the bookmark list or File ▸ Add Bookmark… (⌘N). Write or paste in the same editor
