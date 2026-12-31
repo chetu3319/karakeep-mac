@@ -7,7 +7,8 @@ struct KarakeepApp: App {
 
     /// A debug build started with `-sampleLibrary` shows the invented preview bookmarks and contacts nothing.
     /// `-sampleCount 130` adds plain ones up to that many, and
-    /// `-sampleDelay 300` makes the stand-in server take that many milliseconds.
+    /// `-sampleDelay 300` makes the stand-in server take that many milliseconds. Before either, write `-sampleLibrary YES`: the Mac
+    /// takes a number left over for a file to open, and shows no window.
     nonisolated static let usesSampleLibrary: Bool = {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-sampleLibrary")
