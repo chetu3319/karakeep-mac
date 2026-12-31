@@ -22,19 +22,19 @@
 
 ### Task 1: The file
 
-- [ ] `KarakeepKit/Contents/SharedLinesFile.swift`: `data(for:)` and `init?(_ data: Data)`, with failing tests first for the round trip, too large, another format, damaged.
+- [x] `KarakeepKit/Contents/SharedLinesFile.swift`: `data(for:)` and `init?(_ data: Data)`, with failing tests first for the round trip, too large, another format, damaged.
 
 ### Task 2: Karakeep
 
-- [ ] What `KarakeepAPI` lacks: upload of a named file with its type, attach as `userUploaded`, replace. Reuse the PDF's upload. Tests with `StubURLProtocol`.
-- [ ] `protocol SharedLines: Sendable { func lines(of: Bookmark.ID, key: String, titles: [String]) async -> [Int: String]?; func save(_: [Int: String], of: Bookmark.ID, key: String, titles: [String]) async }` and the Karakeep one. Tests for every rule under "The order".
+- [x] What `KarakeepAPI` lacks: upload of a named file with its type, attach as `userUploaded`, replace. Reuse the PDF's upload. Tests with `StubURLProtocol`.
+- [x] `protocol SharedLines: Sendable { func lines(of: Bookmark.ID, key: String, titles: [String]) async -> [Int: String]?; func save(_: [Int: String], of: Bookmark.ID, key: String, titles: [String]) async }` and the Karakeep one. Tests for every rule under "The order".
 
 ### Task 3: The store
 
-- [ ] The order of the spec in `SectionLineStore`, with a stand-in that is slow, fails, or has another PDF's lines. The sample library and the hosted tests share nothing.
-- [ ] The note in Settings; `apple/README.md`.
+- [x] The order of the spec in `SectionLineStore`, with a stand-in that is slow, fails, or has another PDF's lines. The sample library and the hosted tests share nothing.
+- [x] The note in Settings; `apple/README.md`.
 
 ### Task 4: Finish
 
-- [ ] Shared and Mac tests once, then re-run only failures. Two stores on one stand-in server show the same lines, and the model is asked once.
-- [ ] A Mac build with the real app id in `apple/build/contents-shared`. Build the iPad app. Review, tick off, commit and push.
+- [x] Shared and Mac tests once, then re-run only failures. Two stores on one stand-in server show the same lines, and the model is asked once.
+- [x] A Mac build with the real app id in `apple/build/contents-shared`. Build the iPad app. Review, tick off, commit and push.
